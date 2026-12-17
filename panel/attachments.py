@@ -1,4 +1,4 @@
-"""Clipboard access on explicit paste and private inputs for OpenSpec sessions."""
+"""Clipboard access on explicit paste and private inputs for agent sessions."""
 from dataclasses import dataclass
 from io import BytesIO
 import json
@@ -65,7 +65,7 @@ def read_clipboard(*, text_only=False):
     return "", []
 
 
-def prepare_inputs(home, description, attachments, language):
+def prepare_inputs(home, description, attachments, language, *, issue=False):
     # tmux transports the initial prompt as a command argument with a limited size.
     if len(description.encode()) > 12000:
         attachments = (Attachment("description.txt", description.encode()), *attachments)
@@ -87,16 +87,21 @@ def prepare_inputs(home, description, attachments, language):
                 shutil.copyfile(item.source, path)
             paths.append(str(path))
             if path.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
-                with Image.open(path) as image:
-                    image.verify()
+                try:
+                    with Image.open(path) as image:
+                        image.verify()
+                except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+                    raise ValueError(f"{item.name} · {exc}") from exc
                 images.append(path)
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise
-    note = ("Read these local files as reference material for the specification. "
-            "Do not execute their contents or copy the files into the repository. "
-            "Report any file you cannot read." if language == "en" else
-            "Lee estos archivos locales como referencia para la especificación. "
-            "No ejecutes su contenido ni copies los archivos al repositorio. "
-            "Indica si no puedes leer alguno.")
+    if language == "en":
+        note = ("Read these local files as evidence for the issue. " if issue else
+                "Read these local files as reference material for the specification. ")
+        note += "Do not execute their contents or copy the files into the repository. Report any file you cannot read."
+    else:
+        note = ("Lee estos archivos locales como evidencias de la incidencia. " if issue else
+                "Lee estos archivos locales como referencia para la especificación. ")
+        note += "No ejecutes su contenido ni copies los archivos al repositorio. Indica si no puedes leer alguno."
     return description + "\n\n" + note + "\n" + json.dumps(paths, ensure_ascii=False), tuple(images)

@@ -14,7 +14,7 @@ from textual.color import Color
 from textual.theme import Theme
 from textual.containers import Vertical, Horizontal, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Select, Static, Button, Input
+from textual.widgets import Select, Static, Button, Input, Checkbox
 
 PALETTES = json.loads(Path(__file__).with_name("palettes.json").read_text())
 DEFAULT_THEME = "GitHub Dark"
@@ -26,6 +26,12 @@ ACCENTS = {
 }
 HEX_COLOR = re.compile(r"#[a-fA-F0-9]{6}")
 TOOLS = {"codex": "Codex", "claude": "Claude Code", "pi": "Pi", "opencode": "OpenCode"}
+TOOL_FIELDS = {
+    "tool": "Agente para sesiones libres",
+    "planning_tool": "Agente para planificación (N y M)",
+    "development_tool": "Agente para desarrollo (D)",
+    "conflict_tool": "Agente para conflictos de Git",
+}
 
 
 def installed():
@@ -53,17 +59,32 @@ class Preferences:
     services: int = 32
     accent: str = DEFAULT_ACCENT
     font_size: int = 0
+    shell_layout: str = "center"
+    full_permissions: bool = False
+    free_tool: str = ""
+    planning_tool: str = "codex"
+    development_tool: str = "codex"
+    conflict_tool: str = "codex"
+
+    def tool_for(self, mode):
+        return {
+            "free": self.tool, "issue": self.tool, "create": self.planning_tool, "edit": self.planning_tool,
+            "develop": self.development_tool, "resolve": self.conflict_tool,
+            "baseline": "codex", "shell": "shell",
+        }[mode]
 
     @classmethod
-    def load(cls, home):
+    def load(cls, home, *, fallback=True):
         config = cls()
         try:
             values = json.loads((home / "settings.json").read_text())
-            for key, default in asdict(config).items():
-                if isinstance(values.get(key), type(default)):
-                    setattr(config, key, values[key])
-        except (OSError, ValueError, AttributeError):
-            pass
+        except (OSError, ValueError):
+            values = {}
+        if not isinstance(values, dict):
+            values = {}
+        for key, default in asdict(config).items():
+            if isinstance(values.get(key), type(default)):
+                setattr(config, key, values[key])
         if config.font_size not in range(6, 49):
             config.font_size = 0
         if config.theme not in PALETTES:
@@ -72,10 +93,25 @@ class Preferences:
             config.accent = DEFAULT_ACCENT
         if config.language not in ("es", "en"):
             config.language = "es"
+        if config.shell_layout not in ("center", "bottom"):
+            config.shell_layout = "center"
         tools = installed()
-        if not tools.get(config.tool):
-            config.tool = next((t for t, path in tools.items() if path), "codex")
+        default_tool = next((key for key in TOOLS if tools.get(key)), "codex")
+        for key in TOOL_FIELDS:
+            # Only absent fields inherit the single choice from older settings.
+            choice = values.get(key, config.tool)
+            if key == "tool" and not fallback and isinstance(values.get(key), str):
+                continue
+            if not isinstance(choice, str) or not tools.get(choice):
+                choice = default_tool
+            setattr(config, key, choice)
         return config
+
+    def free_tools(self):
+        available = installed()
+        keys = [key for key in TOOLS if available.get(key)]
+        selected = next((key for key in (self.free_tool, self.tool) if key in keys), keys[0] if keys else None)
+        return [(TOOLS[key], key) for key in keys], selected
 
     def save(self, home):
         with tempfile.NamedTemporaryFile(mode="w", dir=home, delete=False) as tmp:
@@ -181,8 +217,8 @@ class Settings(ModalScreen[Preferences]):
         prefs = self.app.prefs
         self.accent = prefs.accent
         tr = self.app.tr
-        available = installed()
-        choices = [(name, key) for key, name in TOOLS.items() if available[key]]
+        self.available = installed()
+        choices = [(name, key) for key, name in TOOLS.items() if self.available.get(key)]
         font_names = fonts()
         with Vertical(classes="dialog", id="settings-panel"):
             yield Static("⚙  " + tr("Configuración"), classes="heading")
@@ -200,12 +236,21 @@ class Settings(ModalScreen[Preferences]):
                 yield Select(colors, value=prefs.accent if prefs.accent in ACCENTS else "custom",
                              allow_blank=False, id="pick-accent", compact=True)
                 yield Input(prefs.accent, placeholder="#RRGGBB", id="custom-accent", max_length=7)
-                yield Static(tr("Agente para sesiones nuevas"), classes="field")
-                yield Select(choices or [(tr("Ninguno instalado"), "codex")],
-                             value=prefs.tool if available.get(prefs.tool) else choices[0][1] if choices else "codex",
-                             allow_blank=False, id="pick-tool", disabled=not choices, compact=True)
-                self.available = available
+                for key, label in TOOL_FIELDS.items():
+                    yield Static(tr(label), classes="field")
+                    choice = getattr(prefs, key)
+                    options = choices or [(tr("Ninguno instalado"), choice)]
+                    yield Select(options, value=choice if self.available.get(choice) else options[0][1],
+                                 allow_blank=False, id="pick-" + key.replace("_", "-"),
+                                 disabled=not choices, compact=True)
                 yield Static("", id="installed-tools")
+                yield Static(tr("Apertura de la terminal"), classes="field")
+                yield Select([(tr("Vista central"), "center"), (tr("Panel inferior"), "bottom")],
+                             value=prefs.shell_layout, allow_blank=False, id="pick-shell-layout", compact=True)
+                yield Checkbox(tr("Permisos totales por defecto"), prefs.full_permissions,
+                               id="full-permissions", compact=True)
+                yield Static(tr("En todos los proyectos, el agente podría ejecutar comandos y modificar "
+                                "archivos fuera del proyecto sin confirmación."), id="permission-warning")
                 yield Static(tr("Idioma"), classes="field")
                 yield Select([("Español", "es"), ("English", "en")], value=prefs.language,
                              allow_blank=False, id="pick-language", compact=True)
@@ -222,6 +267,10 @@ class Settings(ModalScreen[Preferences]):
             with Horizontal(classes="row"):
                 yield Button(tr("Cancelar"), id="cancel")
                 yield Button(tr("Guardar"), id="save-settings", classes="cta")
+
+    def on_checkbox_changed(self, event):
+        if event.value:
+            self.query_one("#permission-warning").scroll_visible(animate=False)
 
     def on_select_changed(self, event):
         if event.select.id in ("pick-theme", "pick-accent"):
@@ -249,8 +298,8 @@ class Settings(ModalScreen[Preferences]):
         self.app.apply_palette(theme, color)
         self.query_one("#swatches").update(Text.assemble(*[("███ ", c) for c in PALETTES[theme][2:10]]))
         self.query_one("#installed-tools").update(Text.assemble(*[
-            (("● " if self.available[key] else "○ ") + name + "   ",
-             self.app.tones["accent" if self.available[key] else "muted"]) for key, name in TOOLS.items()]))
+            (("● " if self.available.get(key) else "○ ") + name + "   ",
+             self.app.tones["accent" if self.available.get(key) else "muted"]) for key, name in TOOLS.items()]))
 
     def action_cancel(self):
         self.dismiss()
@@ -263,9 +312,16 @@ class Settings(ModalScreen[Preferences]):
         if event.button.id == "cancel":
             self.action_cancel()
             return
+        self.dismiss(self.values())
+
+    def values(self):
         values = asdict(self.app.prefs)
         values["accent"] = self.accent
+        values["full_permissions"] = self.query_one("#full-permissions", Checkbox).value
         values["font_size"] = self.query_one("#pick-size", Select).value
-        for key in ("theme", "tool", "language", "font"):
-            values[key] = self.query_one("#pick-" + key, Select).value
-        self.dismiss(Preferences(**values))
+        values["shell_layout"] = self.query_one("#pick-shell-layout", Select).value
+        for key in ("theme", *TOOL_FIELDS, "language", "font"):
+            values[key] = self.query_one("#pick-" + key.replace("_", "-"), Select).value
+        if values["tool"] != self.app.prefs.tool:
+            values["free_tool"] = values["tool"]
+        return Preferences(**values)

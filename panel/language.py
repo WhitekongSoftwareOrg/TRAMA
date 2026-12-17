@@ -1,10 +1,57 @@
 """Trama interface copy. Project documents and terminal output are never translated."""
 EN = {
-    "Abrir":"Open", "Avisos":"Alerts", "F11 Abrir pendiente":"F11 Open pending alert",
+    "Avisos":"Alerts", "F11 Abrir pendiente":"F11 Open pending alert",
     "Buscar por aviso, agente, proyecto o especificación…":"Search alerts, agents, projects or specifications…",
     "Todavía no hay avisos":"No alerts yet", "Sin avisos coincidentes":"No matching alerts",
     "El destino del aviso ya no está disponible.":"This alert’s destination is no longer available.",
+    ("Ayuda a programar una tarea en Trama. Espera a que la persona explique el encargo. "
+     "No lo ejecutes. Pregunta solo por lo que falte para concretar instrucciones, "
+     "directorio, fecha futura y zona horaria. Para repetir, concreta el primer inicio "
+     "y el intervalo. Solo con todos los datos sigue la skill indicada una vez y comunica "
+     "el identificador y el próximo inicio devueltos."):
+        ("Help schedule a task in Trama. Wait for the user to describe the task. Do not execute it. "
+         "Ask only for missing instructions, directory, future date, time and time zone. "
+         "For recurring tasks obtain the first start and interval. Only once complete, "
+         "follow the indicated skill once and report the returned ID and next run."),
+    "Tareas programadas": "Scheduled tasks", "Programar tarea": "Schedule task",
+    "Nombre o ID": "Name or ID", "No hay tareas programadas": "No scheduled tasks",
+    "En ejecución": "Running", "Programada": "Scheduled",
+    "Completada": "Completed", "Fallida": "Failed", "Último resultado": "Last result",
+    "Próxima ejecución": "Next run", "Única": "Once", "Periódica": "Periodic",
+    "Agente no disponible": "Agent unavailable", "Interrupción": "Interrupted", "Código de salida": "Exit code",
+    "No se pudieron guardar los ajustes.": "Could not save settings.",
+    "Sigue la trama":"Follow the trama", "Especificación creada":"Specification created",
+    "desde":"from", "Origen desconocido":"Unknown origin", "Desarrollar especificación":"Develop specification",
+    "Remoto sin comprobar":"Remote unchecked", "Remoto con cambios locales":"Remote with local changes",
+    "PR abierta":"Open PR", "PR cerrada":"Closed PR", "PR fusionada":"Merged PR",
+    "Sin solicitud":"No pull request", "Crear pull request":"Create pull request",
+    "Último dato":"Last known", "En rama base":"In base branch",
+    "Esc Cerrar":"Esc Close",
+    "Conexiones":"Connections", "Instancia":"Instance", "Generar código":"Generate code",
+    "Código de un uso":"Single-use code", "Sin conexiones activas":"No active connections",
+    "Preparando conexión…":"Preparing connection…", "Reintentar":"Retry",
+    "Instala Tailscale para generar un código.":"Install Tailscale to generate a code.",
+    "Conecta Tailscale a tu red privada.":"Connect Tailscale to your private network.",
+    "Comprueba MagicDNS y HTTPS en Tailscale.":"Check MagicDNS and HTTPS in Tailscale.",
+    "Faltan permisos para usar Tailscale Serve.":"Permission to use Tailscale Serve is required.",
+    "No se pudo verificar la ruta privada de Tailscale Serve.":"Could not verify the private Tailscale Serve route.",
+    "No hay puertos privados disponibles.":"No private ports are available.",
+    "Hay una ruta pública de Funnel. Revisa Tailscale Serve.":"Public Funnel route detected. Check Tailscale Serve.",
+    "Se perdió la conexión privada. Genera un código nuevo.":"Private connection lost. Generate a new code.",
+    "Anterior":"Previous", "Siguiente":"Next",
     "Copiar":"Copy", "Copiar vista":"Copy screen", "Texto copiado":"Text copied",
+    "Editar":"Edit", "Editar Markdown":"Edit Markdown",
+    "Editar especificación vigente":"Edit current specification",
+    "Ctrl+S guardar · Esc cancelar":"Ctrl+S save · Esc cancel",
+    "Seguir editando":"Keep editing", "Descartar cambios":"Discard changes",
+    "No se pudo leer el archivo. Comprueba los permisos y la codificación UTF-8.":
+        "Could not read the file. Check permissions and UTF-8 encoding.",
+    "El archivo ha cambiado. Copia tu borrador antes de descartarlo.":
+        "The file has changed. Copy your draft before discarding it.",
+    "El archivo ya no existe.":"The file no longer exists.",
+    "No se pudo leer el archivo completo.":"Could not read the entire file.",
+    "No se puede escribir en esta ruta. Comprueba los permisos.":"Cannot write to this path. Check permissions.",
+    "Error al escribir el archivo. Comprueba el espacio disponible.":"Could not write the file. Check free disk space.",
     "F2 Volver a leer la especificación":"F2 Back to specification",
     "F2 Leer especificación":"F2 Read specification", "F2 Leer spec":"F2 Read spec",
     "Responder":"Reply", "Ver resultado":"View result", "Trabajando":"Working",
@@ -20,9 +67,29 @@ EN = {
     "Adjuntar archivo":"Attach file", "Adjuntar":"Attach", "Pegar":"Paste",
     "Elige un archivo o escribe su ruta y pulsa Intro.":"Choose a file or enter its path and press Enter.",
     "Ctrl+V pegar · Ctrl+O adjuntar · Ctrl+S enviar":"Ctrl+V paste · Ctrl+O attach · Ctrl+S send",
+    "Resolver incidencia":"Resolve issue", "Incidencia":"Issue",
+    "No se pudieron preparar los adjuntos":"Could not prepare attachments",
+    "No se pudo iniciar la incidencia en tmux":"Could not start the issue session in tmux",
+    "Describe tu objetivo. El agente solo preparará la especificación.":"Describe your goal. The agent will only prepare a specification.",
+    "Describe el fallo. El agente propondrá una solución y esperará instrucciones.":"Describe the issue. The agent will suggest a fix and wait for instructions.",
+    "Por ejemplo, al guardar se cierra la ventana…":"For example, the window closes when I save…",
     "Pulsa para quitar el archivo":"Click to remove the file",
     "No se pudo pegar. Para texto prueba Ctrl+Mayús+V.":"Paste failed. For text try Ctrl+Shift+V.",
     "Rama base":"Base branch", "Buscar rama…":"Search branches…",
+    "Actualizar":"Update", "Actualizar base":"Update base",
+    "Actualizando la base…":"Updating base…", "Comprobando la base…":"Checking base…",
+    "Base actualizada.":"Base updated.", "La base está al día.":"The base is up to date.",
+    "Actualizaciones disponibles para la base.":"Updates are available for the base.",
+    "La base y el remoto han divergido. Revisa los commits en Git.":"The base and remote have diverged. Review the commits in Git.",
+    "La base tiene commits locales por delante del remoto.":"The base is ahead of the remote.",
+    "Selecciona una rama base válida.":"Choose a valid base branch.",
+    "La rama base no existe o aún no tiene commits.":"The base branch is missing or has no commits yet.",
+    "Configura el remoto de seguimiento de la base.":"Configure the upstream remote for the base.",
+    "Elige una base distinta de las ramas de especificación.":"Choose a base outside the specification branches.",
+    "Hay cambios locales en la base. Revísalos antes de actualizar.":"Review local changes on the base before updating.",
+    "Termina la operación de Git en curso antes de actualizar.":"Finish the ongoing Git operation before updating.",
+    "La base ha cambiado. Vuelve a comprobarla.":"The base changed. Check it again.",
+    "La base está abierta en otra copia de trabajo.":"The base is checked out in another worktree.",
     "Seguir HEAD":"Follow HEAD", "Remota":"Remote",
     "Solo se aplicará a las ramas nuevas de este proyecto.":"Applies only to new branches in this project.",
     "Intro para elegir · Esc para cancelar":"Enter to choose · Esc to cancel",
@@ -55,7 +122,22 @@ EN = {
     "El remoto no tiene un proveedor de pull requests compatible.":"This remote does not have a supported pull request provider.",
     "Comprueba los permisos del repositorio y la sesión de la CLI.":"Check repository permissions and CLI authentication.",
     "Respuesta inesperada del proveedor.":"Unexpected provider response.",
-    "Ya existe una solicitud abierta.":"An open request already exists.", "Solicitud creada.":"Request created.",
+    "Ya existe una solicitud para esta rama.":"A request already exists for this branch.",
+    "No se pudo comprobar si ya existe una PR.":"Could not check for an existing PR.",
+    "Solicitud creada.":"Request created.",
+    "No se pudo cerrar la sesión.":"Could not close the session.",
+    "En main":"In main", "Fuera de main":"Not in main", "Pendiente en main":"Pending in main",
+    "main sin comprobar":"main unchecked", "Sin rama main":"No main branch", "Sin rama remota":"No remote branch",
+    "Conflictos":"Conflicts", "Fusionada":"Merged", "Revisar conflictos":"Review conflicts",
+    "Comprobar conflictos":"Check conflicts", "Sin conflictos":"No conflicts", "Abrir con":"Open with",
+    "Comprobando las ramas publicadas…":"Checking published branches…",
+    "No se pudo comprobar.":"Could not check for conflicts.",
+    "Falta la rama de origen o de destino en el remoto.":"The remote source or target branch is missing.",
+    "Git no pudo simular la fusión. Comprueba el historial y la versión de Git.":
+        "Git could not preview the merge. Check the history and Git version.",
+    "La comprobación no modifica tus archivos.":"This check leaves your files unchanged.",
+    "Destino de la PR sin confirmar. Comparación de Git contra":"PR target unconfirmed. Git comparison against",
+    "La solicitud ha cambiado. Vuelve a comprobarla.":"The request has changed. Check again.",
     "Elige otra rama de destino.":"Choose a different target branch.",
     "La rama de destino no existe en el remoto.":"The target branch does not exist on the remote.",
     "No hay commits ni cambios para enviar a esa rama.":"There are no commits or changes to send to this branch.",
@@ -66,9 +148,32 @@ EN = {
     "Rama subida. Completa la solicitud en el navegador.":"Branch pushed. Finish the request in your browser.",
     "Abrir formulario web":"Open web form",
     "＋ Sesión libre":"＋ Free session", "Sesión libre":"Free session", "F12 Servicios":"F12 Services",
+    "Proyecto actual":"Current project", "Carpeta de Trama":"Trama folder",
+    "Agente":"Agent", "Abrir":"Open",
+    "No hay agentes disponibles.":"No agents available.",
+    "No se pudo guardar el agente de las sesiones libres.":"Could not save the agent for free sessions.",
+    "Tab para cambiar de control · Intro para abrir · Esc para cancelar":
+        "Tab to switch controls · Enter to open · Esc to cancel",
     "SERVICIOS":"SERVICES", "Puertos locales":"Local ports", "Sin puertos en escucha":"No listening ports",
     "No se pudieron leer los puertos con ss.":"Could not read local ports with ss.",
     "Docker no disponible. Revisa el servicio y los permisos.":"Docker unavailable. Check the service and permissions.",
+    "Liberar puerto":"Free port", "Detener contenedor":"Stop container", "Detener":"Stop",
+    "Puertos publicados":"Published ports", "Sin puertos publicados.":"No published ports.",
+    "Se detendrá el proceso completo.":"This will stop the entire process.",
+    "También podrían cerrarse estos puertos":"These ports may also close",
+    "Docker eliminará automáticamente el contenedor al salir.":"Docker will automatically remove the container when it exits.",
+    "No se identifica un único responsable.":"Cannot identify a single owner.",
+    "No se puede verificar el contenedor de Docker.":"Cannot verify the Docker container.",
+    "No se puede verificar la identidad del proceso.":"Cannot verify the process identity.",
+    "Esta instancia de Trama.":"This Trama instance.",
+    "El destino o sus puertos han cambiado. Vuelve a seleccionarlo.":"The target or its ports changed. Select it again.",
+    "Permiso denegado.":"Permission denied.", "Deteniendo…":"Stopping…",
+    "No se pudo verificar la parada.":"Could not verify the stop.",
+    "Falló la solicitud de parada.":"The stop request failed.",
+    "El contenedor sigue activo.":"The container is still running.",
+    "Contenedor detenido.":"Container stopped.", "Puerto libre.":"Port is free.",
+    "El puerto sigue ocupado.":"The port is still in use.",
+    "No se pudo verificar el puerto.":"Could not verify the port.",
     "Docker no instalado":"Docker not installed", "Sin contenedores activos":"No running containers",
     "Abre un proyecto para configurar Git.":"Open a project to configure Git.",
     "Carpeta":"Folder", "⑂ Clonar":"⑂ Clone", "＋ Carpeta":"＋ Folder",
@@ -82,7 +187,7 @@ EN = {
     "A Carpeta   C Clonar   Intro Abrir":"A Folder   C Clone   Enter Open",
     "No se pudo abrir la sesión":"Could not open session",
     "No instalado":"Not installed",
-    "N Crear  M Editar  D Desarrollar":"N New  M Edit  D Develop",
+    "N Crear  M Modificar  D Desarrollar":"N New  M Modify  D Develop",
     "Subiendo":"Pushing", "Archivos para el nuevo commit":"Files for the new commit",
     "nombre@ejemplo.com":"name@example.com",
     "⚠ Falló la subida. Revisa los permisos y el estado del remoto · F9":"⚠ Push failed. Check permissions and remote status · F9",
@@ -99,24 +204,69 @@ EN = {
     "Elegir carpeta  →":"Choose folder  →",
     "Las sesiones siguen abiertas al salir de Trama.":"Agent sessions keep running when you leave Trama.",
     "ESPECIFICACIONES":"SPECIFICATIONS", "＋ Nueva especificación":"＋ New specification",
+    "Pendientes":"Pending", "Sin cambios pendientes.":"No pending changes.",
+    "Pendientes de subir":"Pending push", "Por crear PR":"Needs PR",
     "Todas":"All", "Cambios":"Changes", "Vigentes":"Current", "↑ Subir":"↑ Push",
-    "Modificar":"Edit", "Desarrollar":"Develop", "Retomar":"Resume", "Crear una especificación":"Create a specification",
+    "Modificar":"Modify", "Desarrollar":"Develop", "Retomar":"Resume", "Crear una especificación":"Create a specification",
+    "No se encontró la CLI de OpenSpec.":"OpenSpec CLI not found.",
+    "OpenSpec sin respuesta.":"No response from OpenSpec.",
+    "Respuesta de OpenSpec incompatible.":"Incompatible OpenSpec response.",
+    "El cambio ya no es editable.":"The change is no longer editable.",
+    "El plan ya no está completo.":"The task plan is no longer complete.",
+    "No se pudo completar el cambio.":"Could not complete the change.",
+    "Cambio archivado.":"Change archived.",
+    "No se pueden sincronizar enlaces simbólicos.":"Cannot sync symbolic links.",
+    "OpenSpec no confirmó la raíz del proyecto.":"OpenSpec did not confirm the project root.",
+    "No se pudo verificar la sincronización.":"Could not verify the spec sync.",
+    "Faltan los requisitos del cambio.":"Missing change requirements.",
+    "Los documentos cambiaron durante la comprobación.":"Documents changed during verification.",
+    "No se pudo verificar el archivo.":"Could not verify the archive.",
+    "Marcar como completada":"Mark as completed",
     "Cerrar":"Close", "ACTIVIDAD":"ACTIVITY", "PROGRESO":"PROGRESS", "F2 Especificaciones":"F2 Specifications",
     "F4 Progreso":"F4 Progress", "F7 Archivos":"F7 Files", "ARCHIVOS":"FILES", "F9 Ajustes":"F9 Settings",
-    "Configuración":"Settings", "Tema":"Theme", "Agente para sesiones nuevas":"Agent for new sessions",
+    "Apertura de la terminal":"Terminal layout", "Vista central":"Center view", "Panel inferior":"Bottom panel",
+    "Ocultar":"Hide",
+    "Configuración":"Settings", "Tema":"Theme",
+    "Agente para sesiones libres":"Agent for free sessions",
+    "Agente para planificación (N y M)":"Planning agent (N and M)",
+    "Agente para desarrollo (D)":"Development agent (D)",
+    "Agente para conflictos de Git":"Agent for Git conflicts",
+    "No se pudieron verificar los permisos totales. {agent} usará sus permisos habituales.":
+        "Full permissions could not be verified. {agent} will use its usual permissions.",
+    "Permisos totales por defecto":"Full permissions by default",
+    "En todos los proyectos, el agente podría ejecutar comandos y modificar archivos fuera del proyecto sin confirmación.":
+        "In all projects, the agent could run commands and modify files outside the project without confirmation.",
     "Ninguno instalado":"None installed", "Idioma":"Language", "Fuente monoespaciada":"Monospace font",
     "Usar la del terminal":"Terminal default", "Cambiar la fuente abre Trama en otra ventana de terminal.":"Changing the font opens Trama in a new terminal window.",
+    "Hay un cierre en curso en esta copia.":"A change is being archived in this working copy.",
+    "Hay una edición sin guardar.":"There is an unsaved edit.",
+    "Hay un agente trabajando en esta entrada.":"An agent is working on this entry.",
+    "El destino ha cambiado o ya no es editable.":"The target changed or is no longer editable.",
+    "Error de entrada/salida.":"Input/output error.",
+    "Borrado completado.":"Deletion complete.",
+    "Borrar":"Delete", "Borrar cambio activo":"Delete active change",
+    "Borrar especificación vigente":"Delete current specification",
+    "Copia de trabajo":"Working copy", "Destino":"Target",
+    "Se eliminará toda la carpeta, incluidos los archivos sin seguimiento.":
+        "The entire folder will be deleted, including untracked files.",
+    "Solo se eliminará este archivo spec.md. Se conservarán las capacidades hijas.":
+        "Only this spec.md file will be deleted. Child capabilities will be preserved.",
+    "Trama no puede deshacer esta acción.":"Trama cannot undo this action.",
+    "Revisa de nuevo el destino.":"Review the target again.",
     "Cancelar":"Cancel", "Guardar":"Save", "Fuente aplicada en una ventana nueva.":"Font applied in a new window.",
     "Fuente guardada. Se necesita un terminal compatible.":"Font saved. A supported terminal is required.",
     "Proyecto":"Project", "Rama":"Branch", "No se pudo abrir el archivo.":"Could not open the file.",
     "Carpeta no disponible":"Folder unavailable", "＋ Nueva  N":"＋ New  N", "Todo":"All",
+    "Plan":"Plans", "Base":"Spec", "Proy.":"Proj.", "Des.":"Dev", "ARCH.":"FILES",
     "A Añadir   ↑↓ Elegir   Intro Abrir":"A Add   ↑↓ Select   Enter Open", "F6 Ampliar":"F6 Expand",
-    "N Crear   M Modificar   D Desarrollar":"N New   M Edit   D Develop", "Git · Solo lectura":"Git · Read only",
+    "N Crear   M Modificar   D Desarrollar":"N New   M Modify   D Develop", "Git · Solo lectura":"Git · Read only",
     "Esc Volver":"Esc Back", "Solo lectura":"Read only", "sin copia local":"no checkout",
     "Repositorio sin copia de trabajo":"Repository without checkout", "Sin especificaciones":"No specifications",
     "Abre una copia de trabajo con los archivos del proyecto para usar el agente.":"Open a working copy with project files to use the agent.",
     "Describe tu idea y el agente preparará la propuesta y sus tareas.":"Describe your idea and the agent will prepare a proposal and tasks.",
     "Sin especificaciones vigentes.":"No current specifications.", "Aún no hay cambios.":"No changes yet.",
+    "Buscar nombre o texto…":"Search name or text…", "Sin coincidencias.":"No matches.",
+    "Prueba con otro texto o borra la búsqueda.":"Try another term or clear the search.",
     "Pendiente":"Pending", "En curso":"In progress", "Curso":"Active", "Revisión":"Review", "En revisión":"In review",
     "Hecha":"Done", "Vigente":"Current", "TAREAS":"TASKS", "Sin selección":"Nothing selected",
     "Esperando especificación…":"Waiting for a specification…", "Sin tareas definidas.":"No tasks defined.",
@@ -124,7 +274,7 @@ EN = {
     "Sin rama propia":"No branch yet", "Rama local":"Local branch", "Solo local":"Local only", "Modificada · local":"Changed · local",
     "Sin publicar":"Unpublished", "Sin comprobar":"Unchecked", "Modificada":"Modified", "Sincronizada":"Synced",
     "Remoto distinto":"Remote differs", "⚠ Revisar rama":"⚠ Check branch", "Propuesta":"Proposal", "Diseño":"Design",
-    "Tareas":"Tasks", "Especificación":"Specification", "Nueva especificación":"New specification", "Crear":"Create",
+    "Estado":"Status", "Tareas":"Tasks", "Especificación":"Specification", "Nueva especificación":"New specification", "Crear":"Create",
     "No hay sesiones abiertas.":"No open sessions.", "La sesión ha terminado.":"Session ended.",
     "Añadir proyecto":"Add project", "Abre una carpeta o escribe su ruta y pulsa Intro.":"Open a folder or enter a path and press Enter.",
     "Ruta de la carpeta":"Folder path", "Ocultas":"Hidden", "Usar esta carpeta":"Use this folder",
@@ -139,6 +289,11 @@ EN = {
     "Identidad de Git":"Git identity", "Nombre":"Name", "Correo":"Email", "Nombre para los commits":"Commit author",
     "Remoto origin · opcional":"Remote origin · optional", "URL SSH o HTTPS sin contraseña":"SSH or HTTPS URL without password",
     "Git usa tus credenciales SSH o HTTPS para acceder al remoto.":"Git uses your SSH or HTTPS credentials for remote access.",
+    "GitHub requiere credenciales HTTPS. Configúralas o activa SSH en F9 → Git.":"GitHub requires HTTPS credentials. Set them up or enable SSH in F9 → Git.",
+    "Usar SSH solo para subir a GitHub":"Use SSH only for pushes to GitHub",
+    "Comprobando el acceso a GitHub…":"Checking GitHub access…",
+    "No se pudo verificar SSH. Revisa tu clave y el acceso a GitHub.":"SSH check failed. Check your key and GitHub access.",
+    "El remoto ha cambiado. Abre de nuevo los ajustes de Git.":"The remote changed. Reopen Git settings.",
     "Guardar y comprobar":"Save and check", "Subir rama":"Push branch", "Sin cambios pendientes de commit.":"No uncommitted changes.",
     "Se enviarán los commits de esta rama.":"The commits on this branch will be pushed.",
     "⚠ Sin remoto · F9 Ajustes → Git":"⚠ No remote · F9 Settings → Git",
@@ -146,7 +301,7 @@ EN = {
     "⚠ Sin acceso al remoto. Revisa la red y las credenciales.":"⚠ Remote unavailable. Check your connection and credentials.",
     "⚠ No se pudo verificar el permiso de escritura.":"⚠ Could not verify write permission.",
     "Sin archivos":"No files", "Nueva pestaña":"New tab", "Cambiar de proyecto":"Switch project",
-    "Revisar y subir esta rama  U":"Review and push this branch  U", "Modificar especificación  M":"Edit specification  M",
+    "Revisar y subir esta rama  U":"Review and push this branch  U", "Modificar especificación  M":"Modify specification  M",
     "Desarrollar especificación  D":"Develop specification  D", "Revisar diferencias  F8":"Review changes  F8",
     "Sin cambios":"No changes", "No se pudo iniciar el agente":"Could not launch the agent",
     "Abre una copia de trabajo con los archivos de OpenSpec para iniciar el agente.":"Open a checkout with OpenSpec files to start an agent.",
@@ -162,7 +317,36 @@ class Language:
     def tr(self, text):
         return EN.get(text, text) if self.prefs.language == "en" else text
 
+    def layout_tab_labels(self, left, files, services):
+        compact = left < 28 or self.size.width < 103
+        narrow = files < 22
+        short_ports = services < 24
+        layout = (compact, narrow, short_ports, self.prefs.language)
+        if self.last.get("tab-labels") == layout:
+            return
+        self.last["tab-labels"] = layout
+        self.w("work").set_class(compact, "compact")
+        self.w("create").label = self.tr("＋ Nueva  N" if compact else "Nueva especificación")
+        self.w("files-label").update(self.tr("ARCH.") if narrow else "▸  " + self.tr("ARCHIVOS"))
+        for name, full, short in (
+            ("all", "Todas", None),
+            ("changes", "Cambios", None),
+            ("base", "Vigentes", None),
+            ("pending", "Pendientes", None),
+            ("tree-branch", "Rama", None),
+            ("tree-project", "Proyecto", "Proy." if narrow else None),
+            ("dev-ports", "Desarrollo", "Des." if short_ports else None),
+            ("all-ports", "Todos", None),
+        ):
+            button = self.w(name)
+            button.label = self.tr(short or full)
+            button.tooltip = self.tr(full)
+
     def localize(self):
+        services = self.w("service-list")
+        if services.snapshot is not None:
+            services.render_data(*services.snapshot)
+        self.w("spec-search").placeholder = self.tr("Buscar nombre o texto…")
         for id, text in self.labels.items():
             widget = self.w(id)
             if hasattr(widget, "label"):
@@ -173,5 +357,5 @@ class Language:
                          ("develop", "Desarrollar especificación  D"), ("diff", "Revisar diferencias  F8"),
                          ("new-tab", "Nueva pestaña")):
             self.w(id).tooltip = self.tr(text) + ("  Ctrl+T" if id == "new-tab" else "")
-        for id, icon in (("progress-head", "◉"), ("files-label", "▸"), ("services-label", "◉")):
+        for id, icon in (("progress-head", "◉"), ("services-label", "◉")):
             self.w(id).update(icon + "  " + self.tr(self.labels[id]))

@@ -33,7 +33,7 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 | Agentes | Elegir entre Codex, Claude Code, Pi y OpenCode. Desarrollar en paralelo, retomar conversaciones y abrir sesiones libres. |
 | Seguimiento | Ver tareas, porcentaje y mapa de actividad. Recibir avisos de preguntas, fin de turno y archivado. |
 | Git | Elegir rama de origen, aislar cambios en `worktrees`, consultar diferencias, subir ramas y abrir pull requests. |
-| Entorno | Abrir una shell, explorar archivos, consultar puertos y ver contenedores Docker en ejecución. |
+| Entorno | Abrir una shell, explorar archivos, liberar puertos y detener contenedores Docker. |
 | Interfaz | Usar teclado y ratón, redimensionar paneles, cambiar tema, acento, idioma, fuente y tamaño. |
 
 ## Instalación
@@ -42,7 +42,7 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 
 - **Linux**, Bash, Git con `worktree`, [tmux](https://github.com/tmux/tmux/wiki) y [uv](https://docs.astral.sh/uv/getting-started/installation/) para gestionar Python **3.11 o posterior**.
 - **Node.js 22.20 o posterior** con npm. Trama instala su propia versión de OpenSpec con el archivo de bloqueo.
-- Para trabajar con IA, instala y autentica al menos una CLI disponible en el `PATH`. En **F9 → Agente** verás cuáles ha encontrado Trama. Puedes explorar documentos sin iniciar un agente.
+- Para trabajar con IA, instala y autentica al menos una CLI disponible en el `PATH`. En **F9** verás cuáles ha encontrado Trama. Puedes explorar documentos sin iniciar un agente.
 
 | Agente | Ejecutable | Para qué se utiliza |
 | --- | --- | --- |
@@ -51,7 +51,30 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 | [Pi](https://pi.dev/) | `pi` | Propuestas, desarrollo, sesiones libres e historial. |
 | [OpenCode](https://opencode.ai/) | `opencode` | Propuestas, desarrollo, sesiones libres e historial. |
 
-Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
+Los cuatro agentes pueden ayudarte también con los conflictos de Git. Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
+
+**Acceso remoto opcional.** Puedes trabajar en local sin Tailscale. Para conectar un cliente Android o web, [instala Tailscale](https://tailscale.com/download) en el ordenador Linux y en el dispositivo donde se ejecuta el cliente o navegador. Inicia sesión en ambos, comprueba con `tailscale status` y la lista de dispositivos que pertenecen a la misma red privada (tailnet) y mantén ambos conectados. Un equipo externo compartido no es suficiente.
+
+En Linux necesitas el servicio del sistema `tailscaled`, la CLI y permisos de usuario para [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) en primer plano. Pide al administrador que compruebe MagicDNS, HTTPS y las reglas de acceso TCP desde los clientes previstos a los puertos 8443–8452 del ordenador. Trama elige el primero libre de ese intervalo por instancia. Si hay una ruta pública de Funnel o no se puede verificar el acceso privado, la invitación no estará disponible.
+
+### Permisos de los agentes
+
+**F9 → Permisos totales por defecto** es opcional y viene desactivado. Al activarlo, el agente podría ejecutar comandos y modificar archivos fuera del proyecto sin confirmación. Úsalo solo en entornos aislados. Trama comprueba la interfaz del ejecutable antes de solicitar el modo en cada proceso nuevo, también al recuperar conversaciones.
+
+| Cliente e interfaz de referencia | Inicio interactivo | Reanudación con proceso nuevo |
+| --- | --- | --- |
+| Codex 0.177.4 (`codex --help` y `codex resume --help`) | Sustituye `--sandbox workspace-write` por `--dangerously-bypass-approvals-and-sandbox`. Mantiene `--no-daemon` y `-C`. | Comprueba la opción en `resume` y conserva el ID. |
+| [Claude Code 2.1, referencia de CLI](https://code.claude.com/docs/en/cli-reference) | `--dangerously-skip-permissions` solicita omitir las aprobaciones ordinarias. | La misma opción junto con `--resume ID`. |
+| [OpenCode v1, interfaz interactiva](https://opencode.ai/v1/docs/cli/) | `--auto` autoriza lo que no esté denegado explícitamente. Se mantiene `--prompt` si hay mensaje. | `--auto --session ID`. El soporte exclusivo de `run` no basta. |
+| [Pi 1.10.0](https://pi.dev/) (`pi --help` y `docs/security.md` de la distribución) | Ya ejecuta herramientas con los permisos del proceso. No se añaden opciones ni se acepta la confianza del proyecto. | Conserva `--session archivo` con los mismos permisos nativos. |
+
+Trama comprueba las opciones en la ayuda de la operación o, para Pi, la versión indicada. Si no puede verificarlas, avisa y usa el arranque habitual. Las políticas del cliente siguen vigentes. Si rechaza la solicitud, la terminal conserva el diagnóstico sin reintentar. **R** mantiene la revisión de solo lectura y **F5** abre la shell habitual.
+
+### Control local desde los agentes
+
+Desde una conversación compatible, usa `"$TRAMA_CLI" agent help` para leer la guía incluida con el clon y la instalación. También está en `$TRAMA_AGENT_GUIDE`. Consulta `context` y `actions` antes de enviar JSON por la entrada estándar. El [manual](docs/manual.md#control-local-desde-una-sesión-de-agente) muestra cómo elegir un documento, cerrar Archivos, guardar un tema y comprobar resultados.
+
+**Ctrl+G** permite revisar, revocar o renovar los vínculos de esta instancia. Las solicitudes sensibles requieren tu decisión en la terminal. Las acciones de `trama agent schedule` solo se ejecutan mientras Trama siga abierta. Las tareas de **Alt+J** tienen su propio planificador en tmux. Al salir con F10, las terminales supervivientes necesitan renovar el vínculo y se cancelan las acciones pendientes del vínculo. Este canal usa un socket Unix privado y es independiente de Tailscale. Si el cliente lo bloquea, conserva sus permisos actuales.
 
 ### Ejecutar desde el código fuente
 
@@ -82,7 +105,7 @@ git pull --ff-only
 ./scripts/install.sh
 ```
 
-Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama para usar la versión nueva.
+Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama para usar la versión nueva. Comprueba la instalación con `trama --version`.
 
 <details>
 <summary>Dependencias opcionales por función</summary>
@@ -91,7 +114,8 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 | --- | --- |
 | Pegar imágenes y archivos | `wl-clipboard` en Wayland o `xclip` en X11 |
 | Abrir archivos en su aplicación | `xdg-open` |
-| Consultar puertos y contenedores | `ss` de iproute2 y, opcionalmente, `docker ps` con permisos de usuario |
+| Consultar y liberar puertos | `ss` de iproute2. Para detener un proceso propio se necesita acceso a `/proc`, soporte de `pidfd` en Linux y permiso para enviar `SIGTERM`. |
+| Consultar y detener contenedores | CLI opcional de Docker con acceso al motor. La parada requiere permisos de consulta (`context`, `info`, `ps`, `inspect`) y de `docker stop`. |
 | Avisos del escritorio y sonido | `notify-send`, sonidos freedesktop y `pw-play` o `paplay` |
 | Crear solicitudes por API | `gh` para GitHub.com o `glab` para GitLab.com, con sesión iniciada |
 | Elegir fuente y tamaño en una ventana nueva | Foot en Wayland, Kitty, Ghostty o Alacritty |
@@ -103,9 +127,9 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 ![Inicio de Trama con las carpetas de Lumbre y el historial de los cuatro agentes](docs/inicio.png)
 
 1. **Abre el proyecto.** Pulsa **A** para añadir una carpeta o **C** para clonar desde una URL HTTPS o SSH. Si falta la identidad Git, configura el nombre y el correo en **F9 → Git**. Comprueba el acceso al remoto antes de publicar.
-2. **Elige la base.** Pulsa **⑂ Base** en la barra superior. En el ejemplo usamos `develop`. Las ramas que ya existen conservan su origen.
+2. **Elige la base.** Pulsa **⑂ Base** en la barra superior. En el ejemplo usamos `develop`. Trama comprueba cada minuto si hay commits nuevos. Pulsa **↻** junto al selector para actualizar la base por avance directo antes de crear propuestas. Las ramas que ya existen conservan su origen.
 3. **Escribe la propuesta.** Pulsa **N**, describe el objetivo y envíalo con **Ctrl+S** o **Ctrl+Intro**. Puedes pegar texto o imágenes con **Ctrl+V** y adjuntar documentos con **Ctrl+O**. Trama prepara los archivos de OpenSpec que falten y pide al agente que se limite a planificar.
-4. **Lee y ajusta.** Con **F2** vuelves a la especificación. Recorre la propuesta, el diseño, los requisitos y las tareas. Usa **M** si quieres modificar el plan.
+4. **Lee y ajusta.** Vuelve con **F2** y usa las flechas para recorrer la propuesta, el diseño, los requisitos y las tareas. **Editar** abre el Markdown de la copia seleccionada. Pulsa **Ctrl+S** para guardar o **Esc** para cancelar. En **Vigentes**, guardar corrige directamente el `spec.md` vigente. Para pedir al agente que ajuste el plan o proponga un cambio sobre una capacidad vigente, usa **Modificar (M)**. Los cambios archivados, los archivos protegidos y las consultas de Git sin copia local son de solo lectura.
 5. **Desarrolla.** Pulsa **D** para iniciar directamente la implementación. La confianza en la carpeta y los permisos de las herramientas dependen de la CLI. El agente recibe instrucciones para probar, actualizar las tareas, validar y archivar el cambio.
 6. **Revisa.** Abre **F8**, selecciona un archivo y comprueba el diff. **U** abre la revisión de subida. **P** prepara una pull request. Confirmar la publicación es una acción explícita.
 
@@ -116,7 +140,13 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 ### Si el proyecto ya existe
 
 - **Con OpenSpec.** Selecciona la raíz o una carpeta dentro de `openspec/`. **Todas** reúne cambios activos, archivados y especificaciones vigentes. Trama puede consultar los documentos de `HEAD` en modo de solo lectura cuando falta la copia local.
+- **Buscar especificaciones.** Haz clic en el campo bajo **Todas**, **Cambios**, **Vigentes** y **Pendientes** o pulsa **Mayús+Tab** desde la lista. Al escribir, Trama busca el texto literal en el nombre y en los documentos disponibles del filtro activo. Cada pestaña conserva su consulta al cambiar de filtro. Bórrala para recuperar el orden original.
+
+  Por ejemplo, si la lista contiene `cobros`, `pago-movil`, `pedidos` y `validar-pago`, y los documentos de las tres primeras entradas mencionan «pago», al escribir `PAGO` verás primero `pago-movil` y `validar-pago` por nombre, seguidos de `cobros` y `pedidos` por contenido. Cada entrada aparece una sola vez.
+
 - **Sin especificaciones vigentes.** Usa **R · Revisar con Codex**. La revisión de solo lectura busca comportamientos que ya estén implementados. Trama comprueba las evidencias y valida los documentos en una carpeta temporal antes de añadirlos. Revisa el resultado antes de publicarlo.
+
+En **Pendientes** verás los cambios con estado **Pendiente**, incluso si aún no tienen plan. Por ejemplo, si `reservar-butacas` y `cancelar-reserva` tienen 0/3 tareas completadas y el agente ya trabaja en el segundo, solo aparece el primero. El segundo está **En curso** y puedes consultarlo en **Cambios**.
 
 | Crear con referencias | Importar una base existente |
 | --- | --- |
@@ -128,9 +158,11 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 
 ### 1. Reparte las propuestas entre agentes
 
-Elige `develop` en **⑂ Base**. Para cada fila de la tabla, selecciona el agente en **F9 → Agente**, guarda los ajustes y pulsa **N** para escribir la propuesta. Envíala con **Ctrl+S**. Pulsa **F2** para volver al proyecto antes de crear la siguiente. Cada sesión conserva su agente y sigue trabajando en segundo plano.
+Elige `develop` en **⑂ Base**. Para reservar butacas, abre **F9**, elige Claude Code en **Agente para planificación (N y M)** y Codex en **Agente para desarrollo (D)**. Pulsa **Guardar** una vez. Con **N** escribe la propuesta y envíala con **Ctrl+S**. Vuelve con **F2** para leerla. Puedes ajustarla con **M** en Claude Code y, cuando esté lista, pulsar **D** para desarrollarla con Codex en la misma rama sin volver a F9.
 
-| Propuesta en Lumbre | Agente del ejemplo | Escenario que debe cubrir OpenSpec |
+Para probar las otras filas, cambia solo el agente de planificación antes de pulsar **N**. Cada sesión conserva su agente y sigue trabajando en segundo plano.
+
+| Propuesta en Lumbre | Agente de planificación | Escenario que debe cubrir OpenSpec |
 | --- | --- | --- |
 | Reservar butacas | Claude Code | Dos personas eligen B12 al mismo tiempo. Solo una obtiene el bloqueo de cinco minutos. |
 | Avisar de vacantes | Codex | Al liberarse B12, la primera persona de la lista tiene diez minutos para confirmar. |
@@ -162,16 +194,52 @@ Selecciona la propuesta y pulsa **D · Desarrollar**. Trama crea automáticament
 
 Con **F4** revisas el avance. Si el agente pide una decisión, **F11** te lleva a la pregunta. Al terminar las pruebas y la validación, el agente debe sincronizar los requisitos con `openspec/specs/` y archivar la propuesta. El cambio archivado aparece como **Hecha** en esa copia. La integración en `develop` todavía está pendiente.
 
+En **Todas**, la lista y el mapa muestran primero las especificaciones en estado **Pendiente**. Después aparecen las que figuran como **Hecha** y tienen trabajo que aún falta integrar en la base elegida y subir a GitHub. Puede tratarse de una rama sin publicar, commits locales o archivos modificados que se pueden subir. El resto queda al final, incluidos los casos en que Git no puede confirmar ambas condiciones. Cada grupo conserva su orden anterior. **Cambios** y **Vigentes** mantienen su orden habitual.
+
+Por ejemplo, si **Reservar butacas** y **Avisar de vacantes** ya están archivadas y ambas siguen fuera de `develop`, la primera aparece en el segundo grupo si tiene commits por subir. Si la segunda ya está sincronizada con GitHub, queda en el grupo general. Al subir la primera, la selección y el documento abierto siguen a la misma especificación.
+
 ### 4. Revisa y fusiona
 
 1. **F8 · Rama completa.** Comprueba los archivos y el parche desde el inicio de la rama. Revisa también los requisitos y las pruebas. **Sin commit** acota la vista a los archivos pendientes.
 2. **Prueba la copia correcta.** **F5** abre la raíz del proyecto. Ejecuta `git worktree list` y entra con `cd` en la ruta de la rama que revisas. En Lumbre, simula dos reservas simultáneas, deja expirar el bloqueo y comprueba que la lista tiene prioridad.
-3. **P · Pull request.** Revisa los archivos, el título y la rama de destino. El destino sugerido puede ser la rama predeterminada del remoto. En el ejemplo, selecciona `develop`. Confirma **Subir y crear PR** o usa el formulario web disponible. Con **U** puedes publicar solo la rama.
+3. **P · Pull request.** Revisa los archivos, el título y la rama de destino. El destino sugerido puede ser la rama predeterminada del remoto. En el ejemplo, selecciona `develop`. Confirma **Subir y crear PR** o usa el formulario web disponible. Si Trama ya conoce una solicitud de esa rama en GitHub.com o GitLab.com, verás su enlace **PR #…** y se desactivará **P**. Con **U** puedes publicar solo la rama.
 4. **Merge en GitHub.** Abre la solicitud, revisa las comprobaciones y consigue las aprobaciones requeridas. Selecciona **Merge pull request** y confirma con **Confirm merge** si el repositorio admite ese método. Consulta las [opciones de fusión de GitHub](https://docs.github.com/es/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request). Si otra propuesta cambió las mismas reglas, actualiza la rama y repite las pruebas antes de fusionar.
+
+La lista de especificaciones distingue el estado de subida, la integración en `main` y la PR. **Sincronizada** indica que la rama coincide con su copia remota. **En main** indica que sus cambios ya están integrados.
+
+En una PR abierta, pulsa **Comprobar conflictos**. Git simula la fusión y muestra los archivos afectados sin iniciar un agente ni modificar tu copia de trabajo. Si elegiste OpenCode en **F9 → Agente para conflictos de Git** y hay conflictos, verás **Abrir con OpenCode**. Solo al pulsarlo se abre la conversación en la copia de la propuesta. OpenCode recibe la comparación y la instrucción de esperar tus indicaciones antes de modificar o publicar.
+
+## Resolver una incidencia
+
+En la pestaña del proyecto, pulsa **Resolver incidencia** junto a **＋ Sesión libre**. En una ventana estrecha busca **Incidencia** o **!**. También puedes enfocar el botón con **Tab** y pulsar **Intro**. El formulario muestra el agente de **F9** y la raíz del proyecto, incluso si tienes seleccionada una propuesta con otra copia de trabajo.
+
+1. Describe qué ocurrió y qué esperabas. **Intro** añade una línea. Usa **Ctrl+O** para adjuntar registros y **Ctrl+V** para pegar texto o capturas. Pulsa sobre un adjunto para retirarlo. Puedes enviar solo una captura.
+2. Pulsa **Enviar a** junto al nombre del agente, **Ctrl+S** o **Ctrl+Intro**. **Esc** y **Cancelar** vuelven al proyecto sin enviar. Trama guarda las copias de los adjuntos fuera del repositorio y abre una pestaña independiente por informe. **F3** recupera la conversación activa.
+3. Revisa el diagnóstico. El agente recibe el encargo de contrastar las evidencias con los requisitos, los cambios activos, la configuración, el código y las pruebas. Si falta OpenSpec, puede continuar con los datos disponibles. Debe explicar la causa probable, indicar qué información falta y proponer una corrección con pasos para verificarla. Se le pide esperar instrucciones antes de intervenir. Siguen vigentes los permisos de **F9**.
+
+Puedes informar de un fallo sin seleccionar una especificación ni tener una PR. Usa **N** para crear una propuesta, **Ctrl+N** para elegir agente y carpeta en una sesión libre, y **Comprobar conflictos** para revisar la fusión de una PR en la copia de su propuesta.
+
+### Filtrar Cambios por estado
+
+Cada vez que entras en **Cambios**, **Todos** muestra los borradores y las propuestas activas y archivadas. Elige un filtro con un clic o con **Tab** e **Intro**. La lista y el mapa se actualizan juntos y el documento sigue abierto aunque su fila desaparezca.
+
+- **Trabajando** muestra los cambios con un agente activo. Si Claude Code está editando *Reservar butacas*, también verás esa rama en **Pendientes de subir**.
+- **Pendientes de subir** incluye las ediciones locales y los commits que quedan por publicar. Una rama que solo está atrasada queda fuera.
+- **Por crear PR** muestra ramas sincronizadas con trabajo pendiente de integrar cuando el proveedor confirma que no tienen solicitud asociada. Si *Avisar de vacantes* cumple esas condiciones y *Validar entradas* ya tiene una PR abierta, solo aparece la primera. Una solicitud cerrada sin fusionar tampoco cuenta como ausencia.
+
+Si falla la consulta al proveedor, puedes seguir leyendo todos los cambios en **Todos**.
 
 ## Agentes en paralelo
 
-Cada pestaña conserva su contexto. **Ctrl+N** crea una sesión libre independiente en la raíz de la instalación de Trama. **F5** abre una shell en el proyecto. Cerrar una pestaña o salir con **F10** deja las sesiones en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
+Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independiente. En **Agente** puedes elegir entre los clientes instalados. Por ejemplo, deja **Codex** en **F9** para las especificaciones y elige **Pi** para las sesiones libres. La primera vez se propone el **Agente para sesiones libres** de F9. Si cambias ese ajuste en F9, la próxima sesión propondrá el nuevo agente. Tras abrir la sesión, Trama recuerda tu elección para las siguientes, incluso al cambiar de proyecto o reiniciar.
+
+- Desde un proyecto, confirma con un clic o con las flechas e **Intro** en **Proyecto actual** (la raíz del proyecto, incluso si la propuesta tiene su propia copia de trabajo) o **Carpeta de Trama** (la raíz de la instalación).
+- Desde Inicio u otra sesión libre, revisa la ruta fija de la instalación y confirma con **Abrir** o **Intro**.
+- **Tab** alterna entre el agente y la confirmación. **Esc** cancela sin cambiar la preferencia.
+
+Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina su proceso. **F3** permite recuperar la conversación si el agente guardó el historial. Salir con **F10** conserva las pestañas libres abiertas.
+
+**F5** abre o retoma la shell del proyecto. En **F9 → Apertura de la terminal** elige **Vista central** (inicial) o **Panel inferior** para [consultar un documento o una conversación mientras ejecutas comandos](docs/manual.md#terminal-y-sesiones-libres). Cerrar la pestaña de un proyecto mantiene sus agentes en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
 
 La **campana 🔔** del pie muestra el número de sesiones pendientes y se vuelve azul si hay preguntas. Haz clic o enfócala y pulsa **Intro** para buscar los avisos de esta ejecución, incluidos los ya atendidos. Elige una fila con las flechas e **Intro** o con un clic. **Esc** cierra el visor sin atender ningún aviso.
 
@@ -182,6 +250,15 @@ La **campana 🔔** del pie muestra el número de sesiones pendientes y se vuelv
 | ✓ Turno listo | El agente ha terminado de responder. Puede quedar trabajo en la especificación. |
 | En revisión | Todas las tareas están marcadas y el cambio sigue sin archivar. |
 | ✓ Hecha | El cambio está archivado en OpenSpec. |
+
+**Borrar una entrada local.** Abre la entrada y pulsa **Borrar** en su detalle, con un clic o con **Intro** sobre el botón. Comprueba el nombre, la copia de trabajo y la ruta del diálogo. El destino depende de la entrada abierta, aunque el cursor de la lista esté en otra fila.
+
+- En un **cambio activo**, se elimina toda la carpeta `openspec/changes/<cambio>/`, incluidos los deltas, los archivos ocultos y los archivos sin seguimiento en Git, aunque queden tareas pendientes.
+- En **Vigentes**, solo se elimina `openspec/specs/<capacidad>/spec.md`. Se conservan los demás archivos, las capacidades hijas y los cambios que la mencionan.
+
+**Cancelar** tiene el foco inicial. Pulsa **Esc** o elige **Cancelar** para salir sin borrar nada. Si confirmas con **Borrar**, Trama no puede deshacer la operación. Las demás copias, las ramas, las sesiones y el histórico se conservan.
+
+**Cerrar un cambio importado.** Si sincronizas una propuesta con 3/3 tareas marcadas, en **Cambios** aparecerá **En revisión**. Abre su detalle en una copia editable y pulsa **Marcar como completada**. Trama vuelve a leer las tareas, valida el cambio y ensaya la sincronización. Si todo encaja, OpenSpec incorpora los requisitos a **Vigentes** y archiva la propuesta, que pasa a **Hecha**. No hace falta una rama propia ni una sesión de agente. Si hay un conflicto, corrige el delta y vuelve a intentarlo.
 
 La detección de preguntas y actividad depende del texto visible en cada terminal. Los avisos de escritorio y sonido requieren las herramientas opcionales. El archivado se comprueba por separado y puede generar un sonido incluso después de salir de Trama.
 
@@ -196,7 +273,7 @@ La detección de preguntas y actividad depende del texto visible en cada termina
 | Claude Code espera tu decisión mientras lees otra propuesta | Usa **F11**, responde y vuelve con **F2**. Las demás sesiones siguen abiertas. |
 | Quieres pasar un requisito de reservas a la propuesta de lista de espera | Selecciona el fragmento y pulsa **Ctrl+C**. Abre el otro cambio, pulsa **M** y pégalo con **Ctrl+V** cuando el agente pregunte qué debe modificar. |
 | Cierras Trama y quieres recuperar el hilo | Pulsa **F3** y busca `reservar-butacas`. Si la sesión de tmux sigue activa, recuperarás la misma terminal. |
-| Necesitas probar una idea sin modificar una propuesta | Abre una pestaña independiente con **Ctrl+N**. Su carpeta inicial es la instalación de Trama. |
+| Necesitas probar una idea sin modificar una propuesta | Pulsa **Ctrl+N**, revisa el agente y confirma **Proyecto actual** o **Carpeta de Trama**. Desde Inicio u otra sesión libre, pulsa **Abrir** para usar la instalación. **Esc** cancela. |
 
 ## Git y revisión de código
 
@@ -214,9 +291,29 @@ Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/ma
 
 ![Explorador de la rama y servicios de desarrollo de Lumbre](docs/servicios.png)
 
-**F7** abre el árbol de archivos de la rama o del proyecto. Un clic despliega una carpeta o abre el archivo con su aplicación predeterminada. **F12** muestra los puertos TCP y UDP y los contenedores Docker. Empieza en **Desarrollo**, que filtra por números de puerto habituales. **Todos** muestra el resto. Arrastra los separadores para ajustar las columnas.
+**F7** abre el árbol de archivos de la rama o del proyecto. Un clic despliega una carpeta o abre el archivo con su aplicación predeterminada. Arrastra los separadores para ajustar las columnas.
 
-**F9** permite elegir entre 112 temas, cambiar el acento y seleccionar agente, idioma, fuente y tamaño. El valor inicial es **GitHub Dark** con acento azul. El inicio rota entre 15 escenas locales. Usa `TRAMA_ART=text ./trama` para forzar el modo de texto.
+**F12** abre **Servicios**. El listado puede incluir recursos de otros proyectos. **Desarrollo** muestra los puertos TCP y UDP habituales y **Todos** incluye el resto. Ambos filtros mantienen visibles los contenedores activos.
+
+1. Pulsa **Tab** hasta la fila y luego **Intro**, o haz clic en ella.
+2. En **Liberar puerto**, comprueba la dirección, el protocolo, el nombre y el PID. Trama solicita el cierre del proceso completo con una sola señal `SIGTERM`. También pueden cerrarse otros puertos, incluidos los que oculta el filtro. Si Docker publica ese puerto local y se identifica un único contenedor, se propone detenerlo.
+3. En **Detener contenedor**, revisa el nombre, el ID y los puertos publicados. Puedes elegir un contenedor sin puertos. Si está configurado para eliminarse al salir, Docker lo eliminará automáticamente.
+4. **Cancelar** tiene el foco inicial. Pulsa **Esc** para volver a la fila o elige **Detener** para confirmar. **×** solo oculta el panel.
+
+Trama usa tus permisos actuales. Si falta información para verificar el destino, la fila explica la limitación. Una vez solicitada la parada, Trama actualiza ambas listas y comprueba el resultado. Si el puerto sigue ocupado o no se pudo verificar la parada, pulsa **↻** para consultar de nuevo. Puedes liberar puertos locales independientes aunque Docker no esté disponible.
+
+En **F9** puedes repetir un agente o elegir uno distinto para cada uso. **Guardar** aplica las cuatro elecciones a las conversaciones nuevas de todos tus proyectos. **Cancelar** y **Esc** descartan los cambios. Las conversaciones que retomes conservan su agente original.
+
+| Ajuste | Cuándo se usa |
+| --- | --- |
+| Agente para sesiones libres | **＋ Sesión libre** o **Ctrl+N** |
+| Agente para planificación (N y M) | Crear o modificar una propuesta |
+| Agente para desarrollo (D) | Iniciar la implementación |
+| Agente para conflictos de Git | **Abrir con…** tras detectar conflictos |
+
+Si ya tenías un agente seleccionado y sigue instalado, los cuatro ajustes empiezan con esa elección. Después, cambiar uno deja los demás intactos. Al arrancar, cada elección sin una CLI disponible toma la primera instalada en este orden, Codex, Claude Code, Pi y OpenCode. Si no hay ninguna, los selectores quedan desactivados. Los permisos siguen siendo comunes.
+
+**F9** también permite elegir entre 112 temas, cambiar el acento y seleccionar idioma, fuente y tamaño. El valor inicial es **GitHub Dark** con acento azul. El inicio rota entre 15 escenas locales. Usa `TRAMA_ART=text ./trama` para forzar el modo de texto.
 
 <details>
 <summary>Ver ajustes de apariencia y agente</summary>
@@ -225,13 +322,22 @@ Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/ma
 
 </details>
 
+## Conexiones desde Android o la web
+
+1. Prepara los dos dispositivos según los [requisitos de Tailscale](#requisitos). Necesitas un cliente compatible con el [protocolo T1](docs/conexiones.md). Trama no incluye las aplicaciones Android ni web. Si usas un navegador, abre el cliente desde una página HTTPS de confianza.
+2. Mantén Trama abierta y pulsa **Conexiones** en la barra superior (**⇄** en ventanas estrechas) o **Alt+C**. Pulsa **Generar código**. Si aparece un error, revisa el requisito indicado y pulsa **Reintentar**.
+3. Introduce el código completo en el cliente. El código ya contiene el destino. Comprueba que coinciden la **Instancia** y el identificador de conexión en ambos dispositivos. El panel indica el tipo de cliente que declara cada conexión. El canal solo confirma y mantiene la conexión, sin acceso a los archivos ni al terminal.
+4. Genera un código por cliente. Cada código dura cinco minutos y se consume al conectar. Generar otro invalida el anterior y mantiene las conexiones activas. **Esc** cierra el diálogo. Si no quedan clientes ni invitaciones, se retira la ruta privada.
+
+Si se desconecta un cliente, necesitará otro código. Si se pierde Tailscale o sales con **F10**, se cierran los canales y se anula la invitación. Al volver, genera un código nuevo. Las sesiones locales se pueden recuperar mientras siga activo su servidor tmux.
+
 ## Atajos
 
 | Tecla | Acción | Tecla | Acción |
 | --- | --- | --- | --- |
 | F1 | Proyectos | F2 | Volver a leer la especificación o abrir la lista |
 | F3 | Buscar sesiones | F4 | Progreso y tareas |
-| F5 | Terminal del proyecto | F6 | Ampliar o restaurar el panel central |
+| F5 | Abrir la terminal del proyecto u ocultar el panel inferior enfocado | F6 | Ampliar o restaurar el panel central |
 | F7 | Archivos | F8 | Diferencias Git |
 | F9 | Ajustes y Git | F10 | Salir y conservar las sesiones |
 | F11 | Abrir el aviso pendiente | F12 | Puertos y Docker |
@@ -288,3 +394,17 @@ La segunda ejecución de las pruebas añade sesiones temporales de tmux y agente
 El [diagrama en formato vectorial](docs/flujo.svg) usa los iconos de [Claude](https://lobehub.com/icons/claude) y [Codex](https://lobehub.com/icons/codex) de LobeHub ([licencia MIT](docs/LICENSE-lobe-icons)) y el [logotipo de Pi](https://pi.dev/).
 
 Los paisajes se incluyen desde [bas3line/ascii](https://github.com/bas3line/ascii) bajo su [licencia MIT](panel/scenes/LICENSE). Las paletas proceden de [Terminal Colors](https://terminalcolors.com/). Trama utiliza [OpenSpec](https://github.com/Fission-AI/OpenSpec) para organizar los requisitos y el ciclo de los cambios.
+
+## Programar tareas locales
+
+Abre **Alt+J** y elige **Programar tarea** para conversar con el agente de F9. También puedes registrar el mismo encargo por una de estas tres vías. Usa una sola por encargo.
+
+- **Skill**. Indica al agente que lea [trama-schedule](.agents/skills/trama-schedule/SKILL.md) en el clon o en `~/.local/opt/trama/.agents/skills/trama-schedule/SKILL.md` tras instalar. Por ejemplo, «Programa Revisar pruebas en esta carpeta el 1 de enero de 2030 a las 10:00 UTC».
+- **CLI**. Ejecuta desde la carpeta de destino con `trama` en PATH (o usa la ruta absoluta al lanzador del clon).
+- **MCP**. Configura un servidor local de tipo stdio con el comando `trama` y el argumento `mcp`. Invoca `schedule_job` con el mismo objeto JSON que recibe la CLI, usando una ruta absoluta en `directory`.
+
+```bash
+python3 -c 'import json, os; print(json.dumps(dict(name="Revisar pruebas", instructions="Revisa las pruebas", directory=os.getcwd(), mode="once", start="2030-01-01T10:00:00Z")))' | trama jobs create
+```
+
+Elige una fecha futura con zona explícita. Para repetir cada 15 minutos cambia `mode` a `periodic` y añade `"interval_seconds": 900`. El campo opcional `agent` admite `codex`, `claude`, `pi` y `opencode`. Si lo omites se guarda el agente de F9. La respuesta incluye `id`, `mode` y `next_run` en UTC o un `error`. Consulta el [manual](docs/manual.md#tareas-programadas-con-el-panel-cerrado) antes de cerrar el panel.

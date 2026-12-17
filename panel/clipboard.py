@@ -56,20 +56,21 @@ class Clipboard:
         else:
             raise SkipAction()
 
-    async def action_system_paste(self, *, terminal=False):
+    async def action_system_paste(self):
         screen = self.screen
         # The clone dialog and the specification editor have dedicated handlers
         # (single URL, or rich clipboard content including image attachments).
         if hasattr(screen, "action_clipboard"):
             await screen.action_clipboard()
             return
-        target = self.terminal if terminal else self.focused
+        target = self.focused
         if isinstance(screen, Folder) and not isinstance(target, Input):
             target = screen.query_one(Input)
             target.focus()
             target.select_all()
         if not isinstance(target, (Input, TextArea, Console)) or target.disabled:
             raise SkipAction()
+        project = self.project
         session = target.name_id if isinstance(target, Console) else None
         try:
             text, _ = await asyncio.to_thread(read_clipboard, text_only=True)
@@ -77,12 +78,22 @@ class Clipboard:
             text = ""
         if self.screen is not screen or not target.is_attached or target.disabled:
             return
-        if isinstance(target, Console) and (not self.agent or session != self.agent.name):
-            return
+        if isinstance(target, Console):
+            if (self.project != project or self.focused is not target or not target.is_on_screen
+                    or not session or target.name_id != session or not self.w("center").display):
+                return
+            if target is self.terminal and (not self.agent or self.agent.name != session):
+                return
         text = text or self.clipboard
         if not text:
             self.notify(self.tr("No se pudo pegar. Para texto prueba Ctrl+Mayús+V."), severity="warning")
             return
         screen.clear_selection()
+        if isinstance(target, Console):
+            target.paste(text)
+            return
         target.focus()
-        target.post_message(events.Paste(text))
+        # A synthetic paste must not bubble to App and get forwarded a second time.
+        paste = events.Paste(text)
+        paste.stop()
+        target.post_message(paste)

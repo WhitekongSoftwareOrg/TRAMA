@@ -16,19 +16,38 @@ Trama debe (SHALL) resolver la raíz al elegir una carpeta dentro de OpenSpec.
 
 ### Requirement: Separar capacidades y cambios
 
-Trama debe (SHALL) clasificar cambios activos, cambios archivados y documentos vigentes anidados.
+Trama debe (SHALL) clasificar cambios activos, cambios archivados y documentos vigentes anidados. Trama debe (SHALL) ofrecer las pestañas Todas, Cambios y Vigentes e identificar como activa la que corresponde a la lista mostrada.
 
 #### Scenario: Filtro de especificaciones vigentes
 - **WHEN** se elige el filtro Vigentes
 - **THEN** se muestran los documentos spec.md de openspec/specs sin mezclar las propuestas.
 
+#### Scenario: Recorrer las tres vistas del catálogo
+- **WHEN** en un proyecto con un cambio activo, uno archivado y una especificación vigente se seleccionan Cambios, Vigentes y Todas sucesivamente
+- **THEN** Cambios muestra ambos cambios, Vigentes muestra solo la especificación y Todas reúne las tres entradas
+- **AND** el mapa de actividad corresponde a la lista de la pestaña seleccionada.
+
+#### Scenario: Usar el catálogo compacto
+- **WHEN** se reduce la columna a 22 celdas y se elige una de las etiquetas compactas Todo, Plan o Base
+- **THEN** se aplica respectivamente el filtro Todas, Cambios o Vigentes y se mantiene esa selección al ensanchar la columna.
+
 ### Requirement: Recorrer documentos
 
-Trama debe (SHALL) mostrar la propuesta, el diseño, las tareas y los requisitos disponibles.
+Trama debe (SHALL) mostrar la propuesta, el diseño, las tareas y los requisitos disponibles. Cada documento debe abrirse por defecto en una previsualización de Markdown en el panel central de la terminal, con texto seleccionable y desplazamiento vertical.
 
 #### Scenario: Cambio con varios documentos
 - **WHEN** una propuesta incluye documentos de varias capacidades
 - **THEN** las flechas de la cabecera recorren sus documentos en el panel central.
+
+#### Scenario: Lectura con formato desde el primer momento
+- **WHEN** se abre una especificación con el encabezado `# Reservas`, una lista con `**Fecha**` y un bloque de código
+- **THEN** se ve «Reservas» como título y «Fecha» destacada en una viñeta, sin mostrar los marcadores de título ni de negrita
+- **AND** el bloque conserva sus líneas y sangría, incluidos los caracteres Markdown literales del ejemplo.
+
+#### Scenario: Navegación y copia desde la previsualización
+- **WHEN** se pasa con la flecha de la propuesta a un requisito y se pulsa «Copiar»
+- **THEN** el requisito aparece con formato y el portapapeles recibe su Markdown original con los marcadores
+- **AND** recorrer y copiar los documentos deja intactos los archivos.
 
 ### Requirement: Leer sin checkout
 
@@ -37,3 +56,431 @@ Trama debe (SHALL) consultar los documentos disponibles en HEAD si falta el árb
 #### Scenario: Repositorio sin árbol de trabajo
 - **WHEN** un clon sin copia de trabajo contiene propuestas en el último commit
 - **THEN** el usuario puede leerlas sin restaurar archivos ni iniciar ediciones.
+
+### Requirement: Delimitar las filas del catálogo
+
+Trama debe (SHALL) presentar cada entrada de Todas, Cambios y Vigentes en una fila con título destacado, estado en texto, recuento cuando haya tareas y datos de Git agrupados. Debe separar las filas contiguas con un trazo horizontal visible a lo ancho de la tabla, incluso sin foco ni selección.
+
+#### Scenario: Dos entradas con el mismo título
+- **WHEN** Todas muestra «plano-de-sala» vigente y un cambio archivado homónimo con cinco tareas completadas
+- **THEN** cada fila muestra su propio título en negrita y un separador visible entre ambas permite distinguirlas sin depender del color
+- **AND** la primera muestra «Vigente» sin recuento y la segunda «Hecha» con 5/5.
+
+#### Scenario: Fila con más datos que la siguiente
+- **WHEN** un cambio con rama sincronizada, fuera de main y con la PR #8 en conflicto precede a otro sin rama propia
+- **THEN** la sincronización, la integración, el número y la alerta de conflicto quedan antes del separador
+- **AND** «Sin rama propia» aparece bajo el título siguiente o en su columna de Git, dentro de la segunda fila.
+
+#### Scenario: Filtro sin resultados
+- **WHEN** el filtro seleccionado carece de entradas
+- **THEN** se muestra el mensaje de lista vacía correspondiente sin cabeceras, separadores ni filas seleccionables.
+
+### Requirement: Adaptar la tabla al ancho disponible
+
+Trama debe (SHALL) alinear los campos bajo cabeceras localizadas en la vista amplia y apilarlos en la vista compacta según el espacio disponible en la lista. Ambas disposiciones deben permitir leer todos los campos mediante desplazamiento vertical, sin desplazamiento horizontal ni solapamientos.
+
+#### Scenario: Comparación en vista amplia
+- **WHEN** la lista dispone de 76 celdas útiles y muestra entradas con 3/5 tareas, 5/5 tareas y sin tareas
+- **THEN** los títulos, estados, tareas y datos de Git se alinean bajo «Especificación», «Estado», «Tareas» y «Git» respectivamente
+- **AND** las dos primeras filas muestran junto al recuento una barra parcial y otra completa, y la tercera deja libre el espacio de tareas sin desplazar Git.
+
+#### Scenario: Nombres largos en el lateral
+- **WHEN** el panel izquierdo mide 28 o 22 columnas y contiene «gestionar-reservas-entrada» y «gestionar-reservas-salida»
+- **THEN** ambos títulos se leen completos en sus propias filas, con el estado debajo y los datos de Git a continuación
+- **AND** el recuento se alinea a la derecha junto al estado o pasa entero a la línea siguiente si falta espacio
+- **AND** en español y en inglés se siguen leyendo el número y la alerta de una PR en conflicto.
+
+#### Scenario: Redimensionado durante el trabajo
+- **WHEN** se estrecha y vuelve a ampliar la lista mientras un agente trabaja en una entrada de título largo
+- **THEN** se conservan el filtro, el orden, la entrada abierta y la posición del cursor sobre la misma entrada
+- **AND** el indicador animado permanece junto al estado de su fila sin alterar letras del título, cifras ni otras filas.
+
+### Requirement: Reconocer y activar una fila completa
+
+Trama debe (SHALL) distinguir la entrada abierta y el cursor de teclado con marcas visibles que no dependan solo del color. Cada fila debe ofrecer una única parada de navegación y poder activarse desde cualquiera de sus líneas de contenido.
+
+#### Scenario: Explorar sin perder la referencia
+- **WHEN** con una especificación abierta se baja una fila con la flecha y se pasa el puntero sobre una tercera
+- **THEN** la fila abierta mantiene su marca, la segunda muestra el cursor y el resaltado en toda su altura y la tercera solo recibe el efecto del puntero
+- **AND** el documento sigue abierto hasta activar otra fila y al pulsar Intro se activa la segunda.
+
+#### Scenario: Activación desde los detalles
+- **WHEN** se pulsa la última línea de Git de una fila de varias líneas
+- **THEN** se activa la misma entrada que al pulsar su título o la celda correspondiente del mapa
+- **AND** las cabeceras y los separadores no añaden pasos al navegar con las flechas ni entradas al mapa.
+
+### Requirement: Editar el Markdown del documento abierto
+
+Trama debe (SHALL) ofrecer el botón «Editar» en la barra del documento para abrir el texto fuente completo en un editor multilínea dentro de la terminal. La edición manual debe estar disponible para archivos locales editables de cambios activos y especificaciones vigentes, con controles de teclado y ratón en el idioma de la interfaz.
+
+#### Scenario: Edición de un requisito de un cambio activo
+- **WHEN** se abre el segundo de dos documentos de requisitos y se activa «Editar» con un clic o con Intro sobre el botón
+- **THEN** el editor recibe el foco y muestra el Markdown de ese segundo documento con sus marcadores, líneas en blanco y sangría originales
+- **AND** escribir «m», pulsar Intro y pegar otra línea modifica únicamente el borrador, sin iniciar un agente, abrir otra aplicación ni escribir en disco.
+
+#### Scenario: Edición manual y modificación asistida
+- **WHEN** se consulta una especificación vigente local con permisos de escritura
+- **THEN** «Editar» permite corregir directamente su archivo y muestra qué archivo se va a editar
+- **AND** «Modificar» o M desde la previsualización conserva el flujo del agente para proponer un cambio con las diferencias.
+
+#### Scenario: Documentos protegidos y ausencia de archivo
+- **WHEN** se consulta un cambio archivado, un documento de HEAD sin copia local o un archivo sin permiso de escritura
+- **THEN** se conserva la previsualización del contenido disponible sin habilitar la edición ni restaurar archivos
+- **AND** si todavía no hay documento, el mensaje de espera tampoco se puede editar.
+
+#### Scenario: Interfaz en inglés
+- **WHEN** se abre un documento editable con la interfaz en inglés y se activa «Edit»
+- **THEN** se ofrecen «Save» y «Cancel» y se conserva el idioma original del documento.
+
+### Requirement: Guardar o descartar la edición manual
+
+Trama debe (SHALL) escribir solo al elegir «Guardar» y únicamente en el archivo abierto en su copia de trabajo. Tras guardar o cancelar, debe volver a la previsualización del mismo documento y conservar la selección. Los cambios pendientes deben quedar protegidos frente a salidas involuntarias.
+
+#### Scenario: Guardar en la copia seleccionada
+- **WHEN** existen dos copias de la misma propuesta y se cambia `# Reservas` por `# Butacas` en la copia de la rama del cambio y se pulsa «Guardar»
+- **THEN** la vista muestra el título «Butacas» y al reabrir el editor aparece `# Butacas`
+- **AND** solo cambia esa línea en el archivo de la rama y la copia del proyecto original queda intacta.
+
+#### Scenario: Cancelar una corrección
+- **WHEN** se modifica una lista y se pulsa «Cancelar» y se confirma el descarte
+- **THEN** se vuelve a ver la lista guardada sin haber escrito en el archivo.
+
+#### Scenario: Salida accidental con cambios pendientes
+- **WHEN** se intenta cambiar de documento, cerrar la pestaña o salir de Trama con cambios sin guardar
+- **THEN** se puede seguir editando con el borrador intacto y la salida no descarta ni guarda cambios sin una decisión explícita.
+
+### Requirement: Proteger la edición ante cambios externos y errores
+
+Trama debe (SHALL) conservar el borrador durante los refrescos y evitar sobrescribir un documento que haya cambiado o desaparecido desde que comenzó la edición. Si no puede guardar, debe explicar el motivo y mantener el texto disponible para copiarlo o reintentar.
+
+#### Scenario: Escritura de otro proceso
+- **WHEN** un agente cambia el archivo durante la edición, se refresca el catálogo y se pulsa «Guardar»
+- **THEN** se avisa del conflicto, se conserva el borrador en el editor y se mantiene intacta la versión del agente
+- **AND** al descartar el borrador se previsualiza la versión del agente.
+
+#### Scenario: Error de escritura o pérdida del destino
+- **WHEN** se pulsa «Guardar» después de perder el permiso de escritura o de que se retire el archivo
+- **THEN** se informa del fallo en el idioma activo y se conserva el borrador sin truncar, recrear ni sustituir el archivo por otro.
+### Requirement: Buscar en la lista de especificaciones
+
+Trama debe (SHALL) ofrecer un campo de búsqueda en la lista del proyecto abierto. Al editar la consulta, debe mostrar solo las entradas del filtro activo cuyo nombre visible o alguno de sus documentos disponibles contenga el texto literal buscado, sin distinguir mayúsculas de minúsculas e ignorando los espacios al principio y al final de la consulta.
+
+#### Scenario: Coincidencia parcial en el nombre
+- **WHEN** se escribe «  PAGO  » en Vigentes y la lista contiene `ventas/pagos` y `envios`, con documentos que no mencionan «pago»
+- **THEN** solo aparece `ventas/pagos` sin necesidad de confirmar la consulta.
+
+#### Scenario: Coincidencia en un documento sin abrir
+- **WHEN** se busca «reserva previa» en Todas y cinco entradas distintas contienen esa frase únicamente en su especificación vigente, propuesta, diseño, plan de tareas o requisito anidado de un cambio, respectivamente
+- **THEN** se muestran las cinco entradas aunque esos documentos no se hayan abierto.
+
+#### Scenario: Cambio del filtro con una consulta activa
+- **WHEN** «entrega» coincide con una especificación vigente, un cambio activo y uno archivado, y se pasa de Todas a Cambios
+- **THEN** se mantiene la consulta y solo aparecen los dos cambios
+- **AND** al pasar a Vigentes solo aparece la especificación vigente.
+
+#### Scenario: Consulta en modo de solo lectura
+- **WHEN** la consulta coincide únicamente con el contenido de un documento disponible en HEAD en un proyecto sin copia de trabajo
+- **THEN** la entrada aparece y se puede leer sin restaurar archivos ni habilitar la edición.
+
+### Requirement: Priorizar coincidencias por nombre
+
+Trama debe (SHALL) mostrar primero las entradas cuyo nombre visible coincida y después las que coincidan solo por contenido. Cada entrada debe aparecer una sola vez y conservar su orden relativo dentro de su grupo según la lista sin búsqueda del filtro activo.
+
+#### Scenario: Prioridad y desempate con varias coincidencias
+- **WHEN** la lista inicial contiene en orden `cobros`, `pago-movil`, `pedidos` y `validar-pago`, y se busca «pago»
+- **AND** el texto aparece en varios documentos de `cobros` y `pago-movil`, en el contenido de `pedidos` y solo en el nombre de `validar-pago`
+- **THEN** la lista muestra exactamente `pago-movil`, `validar-pago`, `cobros` y `pedidos`, en ese orden.
+
+### Requirement: Navegar por los resultados de la búsqueda
+
+Trama debe (SHALL) mantener la selección, el lector y el mapa de actividad asociados a los resultados visibles y permitir recuperar la lista completa del filtro activo desde el buscador.
+
+#### Scenario: Selección que deja de coincidir
+- **WHEN** una consulta excluye la entrada seleccionada y deja dos resultados
+- **THEN** se selecciona el primero y el lector muestra su documento disponible
+- **AND** al pulsar la segunda celda del mapa se selecciona y se abre el segundo resultado de la lista.
+
+#### Scenario: Ningún resultado
+- **WHEN** la consulta no coincide con ninguna entrada de una lista con datos
+- **THEN** se indica que no hay coincidencias, el campo sigue editable y no quedan filas, celdas ni documentos de la selección anterior visibles.
+
+#### Scenario: Recuperación de la lista
+- **WHEN** se borra la consulta o se dejan únicamente espacios
+- **THEN** vuelven todas las entradas del filtro activo en su orden original y el mapa vuelve a corresponder a esa lista.
+### Requirement: Paginar las especificaciones del filtro activo
+
+Trama debe (SHALL) dividir el resultado ordenado de Todas, Cambios o Vigentes en páginas consecutivas de 100 especificaciones, salvo la última, que puede contener menos. La lista debe mostrar una sola página a la vez y conservar el orden del filtro sin omisiones ni duplicados.
+
+#### Scenario: Recorrido de tres páginas
+- **WHEN** se abre un filtro con 201 entradas y se avanza dos veces con «Siguiente»
+- **THEN** la lista contiene sucesivamente las posiciones 1 a 100, 101 a 200 y solo la 201
+- **AND** cada avance selecciona la primera especificación de la nueva página y la deja visible.
+
+#### Scenario: Regreso a la página anterior
+- **WHEN** se activa «Anterior» al comienzo de la segunda página
+- **THEN** se recuperan las primeras 100 especificaciones con la número 100 seleccionada y visible.
+
+#### Scenario: Cambio de filtro
+- **WHEN** desde la segunda página de Todas se elige Vigentes con 101 coincidencias
+- **THEN** se muestran las primeras 100 vigentes en su orden habitual y queda seleccionada la primera.
+
+#### Scenario: Selección que cambia de posición
+- **WHEN** al actualizar el catálogo la especificación seleccionada pasa de la posición 100 a la 101
+- **THEN** la lista muestra la segunda página con esa misma especificación seleccionada y conserva el documento abierto si sigue disponible.
+
+#### Scenario: Desaparición de la última página
+- **WHEN** se elimina la única entrada de la segunda página de un filtro con 101 resultados y se actualiza la lista
+- **THEN** se muestra la primera página con las 100 entradas restantes y una selección válida, sin controles de paginación.
+
+### Requirement: Revelar la paginación al final del primer bloque
+
+Trama debe (SHALL) ocultar toda indicación de paginación en la primera página hasta llegar a la especificación 100. Solo debe ofrecer «Siguiente» después de la última entrada si quedan resultados y «Anterior» al principio si hay una página previa. Ambos controles deben poder activarse por teclado y ratón.
+
+#### Scenario: Hasta cien coincidencias
+- **WHEN** el filtro contiene 0, 1, 99 o 100 entradas y se recorre la lista hasta el final
+- **THEN** se conserva el estado vacío o se muestran todas las coincidencias sin controles, contadores ni ayudas de paginación.
+
+#### Scenario: Antes de alcanzar la entrada cien
+- **WHEN** hay 101 resultados y la entrada 100 aún queda por debajo del área visible de la primera página
+- **THEN** no se ve ningún botón, número de página, aviso ni atajo de paginación y el foco no pasa por controles de página antes de esa entrada.
+
+#### Scenario: Primera entrada adicional
+- **WHEN** se llega al final de la primera página con 101 resultados
+- **THEN** «Siguiente» aparece inmediatamente después de la especificación 100
+- **AND** desplazarse hasta ese control mantiene la primera página y activarlo muestra la entrada 101 con «Anterior» y sin «Siguiente».
+
+#### Scenario: Última página completa
+- **WHEN** se llega al final de la segunda página con exactamente 200 resultados
+- **THEN** la entrada 200 cierra la lista sin ofrecer una tercera página.
+### Requirement: Ordenar el filtro Todas por trabajo pendiente
+
+En «Todas», Trama debe (SHALL) mostrar primero las entradas en estado «Pendiente», después las entradas en estado «Hecha» cuyo trabajo esté sin integrar en la base seleccionada y pendiente de subir a GitHub, y finalmente las demás. Debe conservar cada entrada una sola vez y mantener el orden relativo previo dentro de cada grupo.
+
+#### Scenario: Catálogo mixto
+- **WHEN** el orden previo es A en curso, B pendiente, C en revisión, D pendiente, E vigente, F hecha e integrada y G hecha con trabajo sin integrar y sin subir a GitHub
+- **THEN** «Todas» muestra B, D, G, A, C, E, F en ese orden.
+
+#### Scenario: Trabajo local por publicar
+- **WHEN** tres cambios hechos están fuera de la base y tienen respectivamente una rama aún sin publicar en GitHub, commits locales por subir y archivos publicables modificados tras la última subida
+- **THEN** los tres aparecen en el segundo grupo, en su orden relativo anterior.
+
+#### Scenario: Solo falta una de las dos operaciones
+- **WHEN** una rama hecha está sincronizada con GitHub pero fuera de la base y otra ya se integró en la base aunque su rama nunca se publicó en GitHub
+- **THEN** ambas quedan en el grupo general.
+- **AND** una rama que solo está atrasada respecto a GitHub tampoco recibe prioridad por subida.
+
+#### Scenario: La base elegida difiere de main
+- **WHEN** la base es `develop` y una especificación hecha tiene una revisión sin subir a GitHub que ya está en `main` pero falta en `develop`
+- **THEN** la especificación aparece en el segundo grupo y conserva la indicación de integración en `main`.
+- **WHEN** se elige `main` como base y se actualiza la lista
+- **THEN** la misma especificación pasa al grupo general aunque después llegue una comprobación anterior de `develop`.
+
+#### Scenario: Información de Git insuficiente
+- **WHEN** un cambio hecho carece de rama propia, no tiene destino GitHub o no se puede comprobar la integración o la subida pendiente
+- **THEN** permanece visible en el grupo general y las entradas pendientes siguen primero.
+
+#### Scenario: Actualización con la lista enfocada
+- **WHEN** se confirma que el trabajo de la especificación seleccionada del segundo grupo se ha subido a GitHub y sigue fuera de la base
+- **THEN** pasa al grupo general y el resaltado, el documento abierto y la celda seleccionada del mapa siguen correspondiendo a la misma especificación.
+
+#### Scenario: Filtros específicos
+- **WHEN** se cambia de «Todas» a «Cambios» o «Vigentes»
+- **THEN** cada filtro conserva su contenido y orden anteriores sin aplicar las prioridades de «Todas».
+### Requirement: Filtrar por el estado Pendiente
+
+Trama debe (SHALL) ofrecer la pestaña «Pendientes» («Pending» en inglés) junto a Todas, Cambios y Vigentes. Debe mostrar únicamente las filas de Cambios con estado visible «Pendiente», conservando su orden, formato y navegación. Cada refresco debe aplicar el mismo filtro a la lista y al mapa de actividad.
+
+#### Scenario: Selección en un catálogo mixto
+- **WHEN** se abre un proyecto en Todas y se activa Pendientes con clic o teclado
+- **THEN** aparecen los cambios pendientes sin tareas definidas o con 0/3 tareas y estado Pendiente
+- **AND** quedan fuera las entradas en curso, en revisión, en espera de respuesta, hechas y vigentes
+- **AND** al volver a Cambios se recuperan también los cambios excluidos.
+
+#### Scenario: Inicio del trabajo sin marcar tareas
+- **WHEN** una de dos filas pendientes pasa a En curso con 0/3 tareas y se refresca el catálogo
+- **THEN** Pendientes sigue activa y solo queda la otra fila
+- **AND** al pulsar la única celda del mapa se abre esa misma entrada.
+
+#### Scenario: Último resultado retirado
+- **WHEN** la última fila deja de estar pendiente y se actualiza la vista
+- **THEN** Pendientes permanece activa y muestra «Sin cambios pendientes.» o «No pending changes.» según el idioma
+- **AND** no hay cabeceras, separadores, filas ni celdas del mapa seleccionables.
+
+#### Scenario: Panel estrecho en ambos idiomas
+- **WHEN** se reduce la lista a 22 columnas y se cambia de español a inglés
+- **THEN** los cuatro filtros siguen accesibles sin solaparse y se conserva la selección de Pendientes con su etiqueta localizada.
+### Requirement: Elegir una subpestaña en Cambios
+
+Trama debe (SHALL) ofrecer solo dentro de Cambios las subpestañas Todos, Trabajando, Pendientes de subir y Por crear PR, con una única selección visible mediante texto o símbolo. Cada entrada en Cambios debe comenzar en Todos.
+
+#### Scenario: Alcance de Todos
+- **WHEN** se entra en Cambios desde Todas en un proyecto con un borrador, una propuesta activa, una archivada y una especificación vigente
+- **THEN** Todos muestra las tres primeras entradas en el orden habitual de Cambios
+- **AND** al seleccionar Trabajando y pasar a Vigentes o Todas, las subpestañas desaparecen y esas vistas muestran su contenido habitual.
+
+#### Scenario: Acceso en una lista estrecha
+- **WHEN** se reduce la lista a 22 columnas y se cambia entre español e inglés
+- **THEN** se conserva la selección y se puede activar cada opción traducida con teclado y con clic sin solapamientos ni desplazamiento horizontal.
+
+### Requirement: Identificar los cambios por actividad y publicación
+
+Trama debe (SHALL) incluir en Trabajando las filas con el indicador de actividad del agente, en Pendientes de subir las ramas propias con trabajo local por publicar y en Por crear PR las ramas sincronizadas con trabajo propio pendiente de integración y ausencia verificada de solicitud asociada. Debe evaluar la actividad independientemente de Git y del archivo de la propuesta.
+
+#### Scenario: Agente con ediciones locales
+- **WHEN** un agente trabaja en una rama con archivos modificados y otro está inactivo con tareas sin completar y sin rama
+- **THEN** el primero aparece tanto al elegir Trabajando como al elegir Pendientes de subir y el segundo solo en Todos.
+
+#### Scenario: Diferencias con el remoto
+- **WHEN** se elige Pendientes de subir
+- **THEN** aparecen las ramas con ediciones locales, commits exclusivos locales o trabajo propio aún sin publicar, incluso si hay una PR abierta o la propuesta está archivada
+- **AND** se excluyen las ramas limpias solo atrasadas, las recién creadas sin trabajo propio y las versiones ya integradas sin novedades locales.
+
+#### Scenario: Publicación y solicitud sucesivas
+- **WHEN** se confirma la sincronización de una rama con commits propios fuera de su base y el proveedor confirma que no existe solicitud asociada en ese repositorio
+- **THEN** el cambio sale de Pendientes de subir y aparece en Por crear PR
+- **AND** deja de aparecer en Por crear PR al confirmar una solicitud, aunque después se cierre sin fusionar o se integre.
+
+#### Scenario: Información incompleta
+- **WHEN** falla la consulta remota de una rama limpia o no se puede verificar la ausencia de PR para una rama sincronizada
+- **THEN** la incertidumbre por sí sola no incluye el cambio en ninguno de los dos filtros de publicación y sigue disponible en Todos.
+
+### Requirement: Mantener la lectura al actualizar los resultados
+
+Trama debe (SHALL) actualizar la lista y el mapa en el mismo orden al cambiar la subpestaña o recibir nuevos estados, sin abrir otro documento ni iniciar operaciones de publicación. Debe conservar el cursor en la misma entrada si permanece visible y situarlo en la primera coincidencia si desaparece y quedan resultados.
+
+#### Scenario: Fin del último turno activo
+- **WHEN** termina la actividad del único cambio de Trabajando mientras se lee su diseño
+- **THEN** la subpestaña sigue activa, se indica que no hay coincidencias y quedan vacíos la tabla y el mapa, sin selección navegable
+- **AND** el diseño sigue abierto y al volver a Todos su fila recupera la marca de documento abierto.
+
+#### Scenario: Cambio del conjunto visible
+- **WHEN** el filtro contiene A, B y C en ese orden, el cursor está en B y B deja de cumplir el criterio
+- **THEN** la lista y el mapa muestran A y C en ese orden, el cursor queda en A y activar la segunda celda abre C.
+### Requirement: Ofrecer el cierre del cambio abierto
+
+Trama debe (SHALL) mostrar el botón «Marcar como completada» en el detalle de cada cambio activo editable si y solo si su plan contiene al menos una tarea y todas están marcadas según el recuento de Progreso. Debe actualizar su visibilidad al cambiar de entrada o refrescar el plan.
+
+#### Scenario: Cambio sincronizado desde fuera
+- **WHEN** se abre desde «Cambios» o «Todas» un cambio importado con 3/3 tareas, sin rama propia ni sesión de agente
+- **THEN** se muestra el botón y el cambio permanece «En revisión» hasta que se archive.
+
+#### Scenario: Última tarea y reapertura
+- **WHEN** un cambio local pasa de 2/3 a 3/3 y después vuelve a 2/3
+- **THEN** el botón está inicialmente oculto, aparece al completar la última tarea y desaparece al reabrirla.
+
+#### Scenario: Ninguna tarea verificable
+- **WHEN** falta el plan, resulta ilegible, está vacío o solo contiene casillas dentro de bloques de código
+- **THEN** el botón permanece oculto.
+
+#### Scenario: Entrada ajena al cierre
+- **WHEN** se pasa de un cambio completo a un borrador, una capacidad vigente, un cambio archivado o una vista de solo lectura
+- **THEN** el botón deja de mostrarse aunque la nueva entrada tenga tareas marcadas.
+
+### Requirement: Incorporar a Vigentes los requisitos del cambio completado
+
+Trama debe (SHALL) comprobar de nuevo las tareas al activar el botón, validar el cambio y archivar únicamente ese cambio con sincronización de sus deltas. Debe reflejar el resultado real en el catálogo sin iniciar una sesión de desarrollo ni realizar operaciones de escritura en Git.
+
+#### Scenario: Cierre de un cambio con varias capacidades
+- **WHEN** se activa el botón en un cambio válido con todas sus tareas marcadas que añade una capacidad y modifica otra
+- **THEN** sin reiniciar Trama, «Vigentes» muestra la nueva capacidad y la existente actualizada una sola vez, conservando los requisitos y escenarios ajenos al cambio
+- **AND** «Cambios» muestra la propuesta archivada como «Hecha» con sus tareas y deja de ofrecer el botón
+- **AND** al reabrir el proyecto se conserva el resultado y los demás cambios siguen como estaban.
+
+#### Scenario: Plan desactualizado
+- **WHEN** se pulsa el botón después de que una edición externa haya dejado una tarea pendiente
+- **THEN** Trama cancela el cierre, actualiza el recuento, oculta el botón y mantiene intactas las especificaciones vigentes.
+
+#### Scenario: Validación fallida o conflicto de requisitos
+- **WHEN** la validación falla o un delta entra en conflicto con los requisitos vigentes
+- **THEN** Trama identifica el problema antes de sobrescribir contenido, conserva el cambio activo y permite volver a intentarlo tras la corrección.
+
+#### Scenario: Fallo durante el archivado
+- **WHEN** OpenSpec devuelve un error durante el cierre
+- **THEN** Trama informa del fallo y vuelve a leer el catálogo sin anunciar un cierre satisfactorio.
+
+#### Scenario: Doble activación
+- **WHEN** se pulsa dos veces el botón antes de que termine el cierre
+- **THEN** solo se tramita un archivado para ese cambio.
+### Requirement: Abrir un documento concreto por su identidad
+
+Trama debe (SHALL) permitir a un agente autorizado enumerar y abrir en el lector un documento por proyecto, copia u origen, entrada y ruta relativa de catálogo. Debe devolver la identidad del documento visible sin depender del título traducido, el filtro ni el orden de las flechas.
+
+#### Scenario: Entradas homónimas y requisitos anidados
+- **WHEN** hay una capacidad vigente, un cambio activo y un archivo con el mismo título y se pide `specs/sala/butacas/spec.md` del cambio activo desde Vigentes
+- **THEN** se identifica la entrada activa de la copia solicitada, se ajusta el filtro para mostrarla y el lector muestra los requisitos de sala/butacas
+- **AND** se confirma la ruta y la entrada exactas sin alterar la selección de las demás pestañas.
+
+#### Scenario: Diseño durante el desarrollo
+- **WHEN** se pide `design.md` desde una conversación asociada a un cambio con propuesta, diseño y tareas
+- **THEN** el panel central muestra directamente el diseño y la conversación sigue disponible en el mismo proceso.
+
+#### Scenario: Lectura desde HEAD
+- **WHEN** se abre un documento enumerado en un catálogo disponible únicamente en HEAD
+- **THEN** el lector muestra la versión del origen solicitado sin crear una copia de trabajo ni habilitar la edición.
+
+#### Scenario: Referencia inválida o fuera de la raíz
+- **WHEN** el documento desaparece tras enumerarlo, no pertenece a la entrada o su ruta o enlace sale de la raíz autorizada
+- **THEN** la solicitud falla sin mostrar contenido ajeno, abrir el primer documento como sustituto ni cambiar la selección previa.
+
+### Requirement: Confirmar el borrado de la entrada abierta
+
+Trama debe (SHALL) ofrecer «Borrar» por teclado y ratón en el detalle de cambios activos y especificaciones vigentes locales editables. Antes de borrar debe identificar el tipo, nombre, copia de trabajo y ruta, explicar el alcance y solicitar confirmación explícita en el idioma de la interfaz.
+
+#### Scenario: Confirmación desde un documento de la propuesta
+- **WHEN** se lee el diseño de un cambio activo y se pulsa «Borrar» con el cursor de la lista sobre otra fila
+- **THEN** el diálogo identifica el cambio abierto y advierte que se eliminará toda su carpeta, incluidos los archivos sin seguimiento, sin opción de deshacer en Trama
+- **AND** «Cancelar» tiene el foco inicial y todavía no se ha eliminado nada.
+
+#### Scenario: Cancelación en inglés
+- **WHEN** se activa «Delete» con Intro sobre una especificación vigente y se pulsa Esc o se elige «Cancel»
+- **THEN** se cierra el diálogo en inglés y se mantienen los archivos, la selección y el documento abierto.
+
+#### Scenario: Entradas protegidas
+- **WHEN** se abre una propuesta archivada, un borrador sin carpeta, una entrada de solo lectura de HEAD o un destino sin permisos de escritura
+- **THEN** el borrado no está habilitado y no se restauran archivos.
+
+### Requirement: Limitar la eliminación al destino confirmado
+
+Trama debe (SHALL) eliminar exclusivamente la carpeta completa del cambio activo confirmado o el archivo `spec.md` vigente confirmado en la copia indicada. Debe conservar el historial, las sesiones, las ramas y las demás copias sin archivar, sincronizar deltas ni ejecutar operaciones de escritura en Git.
+
+#### Scenario: Descartar un cambio con tareas incompletas
+- **WHEN** se confirma el borrado de `openspec/changes/reservas` con 1/3 tareas
+- **THEN** desaparece la carpeta con los metadatos, propuesta, diseño, tareas, deltas y demás archivos
+- **AND** se conservan la capacidad vigente, el cambio archivado homónimo y el cambio de otra copia.
+
+#### Scenario: Retirar una capacidad con descendientes
+- **WHEN** el diálogo indica que solo se eliminará `openspec/specs/ventas/spec.md` y se confirma
+- **THEN** desaparece ese archivo y se conservan `ventas/notas.md`, `ventas/pagos/spec.md` y las propuestas que contienen deltas de ventas.
+
+### Requirement: Proteger el destino y el trabajo en curso
+
+Trama debe (SHALL) verificar al confirmar que el destino sigue siendo el mismo, editable, seguro y sin modificaciones desde el aviso. Debe impedir el borrado si la entrada tiene una edición sin guardar, un agente trabajando o un cierre en curso, e indicar la causa del bloqueo.
+
+#### Scenario: Cambio externo durante el diálogo
+- **WHEN** antes de confirmar se modifica un delta, aparece otro archivo en la propuesta, desaparece el destino o se pierde el permiso de escritura
+- **THEN** se cancela la operación sin borrar ni recrear archivos y se avisa de que hay que revisar de nuevo el destino.
+
+#### Scenario: Ruta insegura
+- **WHEN** un enlace simbólico sustituye una carpeta de la ruta o el archivo vigente antes de confirmar
+- **THEN** se rechaza la operación sin seguir el enlace ni eliminarlo.
+
+#### Scenario: Actividad en otra pestaña
+- **WHEN** otra pestaña tiene un borrador sin guardar, un turno de agente activo o un archivado en curso sobre la misma entrada de la misma copia
+- **THEN** Trama impide borrar esa entrada y conserva el borrador o la operación en curso.
+
+### Requirement: Reflejar el resultado del borrado en el catálogo
+
+Trama debe (SHALL) actualizar el catálogo, el mapa y el lector tras el intento sin reiniciar, conservando el filtro, la subpestaña y la búsqueda. Solo debe anunciar el éxito cuando haya eliminado el destino completo.
+
+#### Scenario: Último resultado de una búsqueda
+- **WHEN** se elimina la única coincidencia de una búsqueda en Vigentes
+- **THEN** se muestra el estado sin coincidencias, sin celdas ni documento residual
+- **AND** al limpiar la búsqueda y al reabrir el proyecto la entrada eliminada sigue ausente.
+
+#### Scenario: Quedan otras entradas
+- **WHEN** se borra la única fila de la segunda página de 101 resultados
+- **THEN** se vuelve a la primera página con 100 filas, el mapa correspondiente y una selección válida cuyo documento sustituye al eliminado.
+
+#### Scenario: Fallo del sistema de archivos
+- **WHEN** el sistema devuelve un error durante el borrado
+- **THEN** Trama identifica la ruta afectada y el motivo en el idioma activo, vuelve a leer el estado real y no anuncia éxito.

@@ -2,11 +2,25 @@ import os
 import sys
 from pathlib import Path
 
+if sys.argv[1:] == ["--version"]:
+    import tomllib
+    with (Path(__file__).resolve().parents[1] / "pyproject.toml").open("rb") as project:
+        print("Trama", tomllib.load(project)["project"]["version"])
+    raise SystemExit
+if sys.argv[1:2] == ["agent"]:
+    from .agent_cli import main
+    raise SystemExit(main(sys.argv[2:]))
+
 from .preferences import Preferences, open_font
+
+home = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "trama"
+if sys.argv[1:2] in (["jobs"], ["mcp"]):
+    from .job_cli import main
+    raise SystemExit(main(home, sys.argv[1:]))
+
 from .app import Trama
 from .dot_art import detect
 
-home = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "trama"
 prefs = Preferences.load(home)
 desktop = sys.argv[1:] == ["--desktop"]
 if desktop or not os.getenv("TRAMA_FONT_ACTIVE"):

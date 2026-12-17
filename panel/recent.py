@@ -115,7 +115,7 @@ class RecentPanel:
             row.append(title, "bold")
             row.truncate(width, overflow="ellipsis")
             return row
-        folder = Text(self.tr("Sesión libre") if agent and agent.mode == "free" else project.name or "/",
+        folder = Text(self.tr(agent.tab_label) if agent and agent.standalone else project.name or "/",
                       self.tones["muted"])
         folder.truncate(min(16, width-46) if width >= 53 else 0, overflow="ellipsis", pad=True)
         name = Text(title, "bold")
@@ -137,6 +137,7 @@ class RecentPanel:
         compact, narrow, low = height < 32, width < 76, height < 21
         library = self.w("library")
         library.set_class(compact, "short")
+        library.set_class(height < 17, "flat")
         library.set_class(narrow, "narrow")
         library.set_class(width < 40, "tiny")
         self.w("dashboard").set_class(low, "low")
@@ -149,7 +150,7 @@ class RecentPanel:
         self.w("wordmark").display = logo
         self.w("hint").display = hint
         # Reserve a separate scrolling area for each list, including at 80×24.
-        chrome = 3 if low else 5
+        chrome = 5 if low else 7
         margins = 0 if low or width < 40 else 2
         room = height - chrome - (2 if compact or narrow else 4) - 4 - margins - 5*logo - 2*hint
         projects = min(4,len(self.projects)) + 2 if compact else min(3,len(self.projects))*2 + 2
@@ -174,9 +175,14 @@ class RecentPanel:
         self.w("recent").focus()
 
     def resume_live(self, agent):
-        if agent.mode in ("shell", "baseline") and agent.project.is_dir():
+        if agent.mode == "shell":
+            if self.project != agent.project:
+                self.open_project(agent.project)
+            if self.project == agent.project:
+                self.present_shell(agent)
+        elif agent.mode == "baseline" and agent.project.is_dir():
             self.open_project(agent.project, agent)
-        elif agent.mode != "free" and self.store.session_spec(agent.project, agent.key):
+        elif not agent.standalone and self.store.session_spec(agent.project, agent.key):
             self.open_project(agent.project, agent)
         else:
             self.open_free_tab(agent)
@@ -201,9 +207,11 @@ class RecentPanel:
             if not saved.cwd.is_dir():
                 saved = replace(saved, cwd=self.free_root)
                 project, key = saved.cwd, ""
-            name = self.mux.resume(saved, openspec=bool(key))
+            phase = self.store.resume_phase(saved, project, key)
+            name = self.mux.resume(saved, openspec=bool(key), full_permissions=self.prefs.full_permissions)
             mode = "resume" if key else "free"
             self.store.remember(name, project, mode, key, [], saved.tool, saved.key)
+            self.control.associate(name, phase, saved.cwd)
             self.open_project(project, self.store.active({name})[0])
         except (OSError, RuntimeError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
             self.notify(str(exc), title=self.tr("No se pudo abrir la sesión"), severity="error")
@@ -293,7 +301,7 @@ class SessionHistory(ModalScreen[Entry]):
             tool = TOOLS.get(entry.tool, "Terminal")
             cwd = self.folders.get(agent.key, agent.project) if agent else conversation.cwd
             project, spec = self.contexts.get(cwd, (cwd,""))
-            if agent and agent.mode == "free":
+            if agent and agent.standalone:
                 spec = ""
             if agent:
                 mode, _, detail = agent.title.partition(" · ")
@@ -311,7 +319,7 @@ class SessionHistory(ModalScreen[Entry]):
             elif agent and agent.mode in ("shell", "baseline"):
                 context = str(project)
             else:
-                context = tr("Sesión libre") + "  ·  " + str(cwd)
+                context = tr(agent.tab_label if agent else "Sesión libre") + "  ·  " + str(cwd)
             first = Text.assemble((mark + " ", color), (tool.ljust(13), "bold " + tones["primary"]),
                                   (title, "bold"))
             first.truncate(max(12, width-len(when)-1), overflow="ellipsis", pad=True)
@@ -401,7 +409,7 @@ class AlertHistory(ModalScreen):
         self.items = []
         for alert in reversed(self.app.alerts.values()):
             question = alert.status == "Espera respuesta"
-            origin = (tr("Sesión libre") + " " + alert.session[-5:] if alert.free else
+            origin = (tr(alert.tab_label) + " " + alert.session[-5:] if alert.tab_label else
                       alert.project.name + " / " + (alert.spec or tr("Nueva especificación")))
             row = Text.assemble((alert.when.strftime("%d/%m/%Y %H:%M:%S") + "  ", tones["muted"]),
                                 (tr(alert.status), "bold " + tones["question" if question else "finished"]),

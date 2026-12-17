@@ -122,7 +122,7 @@ class Alert:
     project: Path
     key: str
     spec: str
-    free: bool
+    tab_label: str
 
 
 @dataclass
@@ -254,15 +254,17 @@ class Activity:
             self.unread.pop(name, None)
 
     def spec_title(self, agent):
-        if agent.mode == "free":
+        if agent.standalone:
             return ""
         item = self.store.session_spec(agent.project, agent.key)
         return item.title if item else agent.key.partition("/")[2]
 
-    def agent_location(self, agent, spec):
+    def agent_location(self, agent, spec=None):
         tool = TOOLS[agent.tool]
-        if agent.mode == "free":
-            return f"{tool} · {self.tr('Sesión libre')} {agent.name[-5:]}"
+        if agent.standalone:
+            return f"{tool} · {self.tr(agent.tab_label)} {agent.name[-5:]}"
+        if spec is None:
+            spec = self.spec_title(agent)
         return f"{tool} · {agent.project.name} / {spec or self.tr('Nueva especificación')}"
 
     def viewing(self, name):
@@ -275,7 +277,7 @@ class Activity:
             return
         spec = archived or self.spec_title(agent)
         alert = Alert(len(self.alerts) + 1, datetime.now(), status, agent.name, agent.tool,
-                      agent.project, agent.key, spec, agent.mode == "free")
+                      agent.project, agent.key, spec, agent.tab_label if agent.standalone else "")
         self.alerts[alert.id] = alert
         if isinstance(self.screen, AlertHistory) and self.screen.is_mounted:
             self.screen.build_rows()
@@ -343,7 +345,7 @@ class Activity:
         agent = next((a for a in stored if a.project == project and a.tool == alert.tool), None)
         live = agent if agent and agent.name in sessions else None
         item = None
-        if not alert.free and project.is_dir():
+        if not alert.tab_label and project.is_dir():
             key = agent.key if agent else alert.key
             catalog = self.store.catalog(project, self.store.branches(project), include_tasks=False)
             if agent and (not key or key.startswith("specs/")):
@@ -379,7 +381,7 @@ class Activity:
             return
         if pending := self.pending_alerts():
             agent = pending[0]
-            if agent.mode != "free" and agent.project.is_dir() and agent.key.startswith("branch/") and (
+            if not agent.standalone and agent.project.is_dir() and agent.key.startswith("branch/") and (
                     agent.key.removeprefix("branch/") in self.store.branches(agent.project)):
                 self.open_project(agent.project, agent)
             else:

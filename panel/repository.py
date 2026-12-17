@@ -16,6 +16,11 @@ class GitError(RuntimeError):
     pass
 
 
+class GitHubAuthError(GitError):
+    def __init__(self):
+        super().__init__("GitHub requiere credenciales HTTPS. Configúralas o activa SSH en F9 → Git.")
+
+
 def git_env():
     env = {k: v for k, v in os.environ.items() if k not in {
         "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
@@ -41,6 +46,8 @@ def git(path, *args, optional=False, timeout=15):
             return ""
         message = result.stderr.decode(errors="replace").strip()
         message = re.sub(r"(https?://)[^/\s]*@", r"\1", message)
+        if re.search(r"fatal: could not read (?:Username|Password) for 'https://github\.com/?': terminal prompts disabled", message):
+            raise GitHubAuthError()
         raise GitError(message[-450:] or "Git no completó la operación.")
     return os.fsdecode(result.stdout).rstrip("\n")
 
@@ -65,7 +72,7 @@ def init(project):
     return project
 
 
-def configure(project, name, email, url=""):
+def configure(project, name, email, url="", *, ssh_change=None):
     if not name.strip() or not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+", email):
         raise GitError("Escribe tu nombre y un correo válido.")
     if url:
@@ -74,6 +81,8 @@ def configure(project, name, email, url=""):
             raise GitError("El proyecto ya tiene un remoto.")
     if not specs.bare(project):
         init(project)
+    if ssh_change:
+        ssh_change.toggle(project)
     git(project, "config", "--local", "user.name", name.strip())
     git(project, "config", "--local", "user.email", email)
     if url:
@@ -105,6 +114,52 @@ def destination(project, target):
 
 
 @dataclass(frozen=True)
+class GitHubSSH:
+    remote: str
+    url: str
+    enabled: bool
+
+    def toggle(self, project):
+        if not self.enabled:
+            try:
+                check_push(project, self.url)
+            except GitError:
+                raise GitError("No se pudo verificar SSH. Revisa tu clave y el acceso a GitHub.") from None
+        if github_ssh_option(project, self.remote) != self:
+            raise GitError("El remoto ha cambiado. Abre de nuevo los ajustes de Git.")
+        if self.enabled:
+            git(project, "config", "--local", "--fixed-value", "--unset", f"remote.{self.remote}.pushurl", self.url)
+        else:
+            git(project, "remote", "set-url", "--push", self.remote, self.url)
+
+
+def github_ssh_option(project, target):
+    """Only offer the standard GitHub SSH equivalent for a single HTTPS remote."""
+    if not target or target.startswith("-"):
+        return None
+    urls = git(project, "remote", "get-url", "--all", target, optional=True)
+    match = re.fullmatch(r"https://github\.com/([\w.-]+/[\w.-]+)/?", urls)
+    if not match or any(p in (".", "..") for p in match[1].split("/")):
+        return None
+    ssh = f"git@github.com:{match[1].removesuffix('.git')}.git"
+    push = git(project, "config", "--get-all", f"remote.{target}.pushurl", optional=True)
+    if push and push != ssh:
+        return None
+    try:
+        if destination(project, target) == (push or urls):
+            return GitHubSSH(target, ssh, bool(push))
+    except (GitError, ValueError):
+        pass
+    return None
+
+
+def check_push(project, target):
+    git(project, "push", "--dry-run", "--no-verify", "--no-follow-tags",
+        "--recurse-submodules=no", "--", target,
+        "HEAD:refs/heads/spec/trama-access-check-" + uuid.uuid4().hex[:8], timeout=12)
+
+
+@dataclass(frozen=True)
 class Access:
     remote: str = ""
     warning: str = ""
@@ -118,16 +173,62 @@ def probe(project, target):
         refs = git(project, "ls-remote", "--heads", "--", url, timeout=12)
         heads = {ref.removeprefix("refs/heads/"): oid for oid, ref in
                  (line.split("\t", 1) for line in refs.splitlines())}
+    except GitHubAuthError as exc:
+        return Access(target, str(exc))
     except (GitError, ValueError):
         return Access(target, "⚠ Sin acceso al remoto. Revisa la red y las credenciales.")
+    # A branch can track a different base. Fetch just the missing main objects,
+    # leaving HEAD, FETCH_HEAD and every local and tracking ref where they are.
+    if heads.get("main"):
+        try:
+            if not git(project, "--no-lazy-fetch", "cat-file", "-t", heads["main"], optional=True):
+                git(project, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+                    "--refmap=", "--", url, "refs/heads/main", timeout=30)
+        except GitError:
+            pass  # The list reports an unknown integration state if the objects are unavailable.
     try:
         if git(project, "rev-parse", "--verify", "HEAD", optional=True):
-            git(project, "push", "--dry-run", "--no-verify", "--no-follow-tags",
-                "--recurse-submodules=no", "--", target,
-                "HEAD:refs/heads/spec/trama-access-check-" + uuid.uuid4().hex[:8], timeout=12)
+            check_push(project, target)
+    except GitHubAuthError as exc:
+        return Access(target, str(exc), heads)
     except GitError:
         return Access(target, "⚠ No se pudo verificar el permiso de escritura.", heads)
     return Access(target, heads=heads)
+
+
+@dataclass(frozen=True)
+class CatalogState:
+    status: str
+    main: str
+    integrated: bool | None = None
+    pending_push: bool | None = None
+
+
+@dataclass(frozen=True)
+class BranchState:
+    head: str = ""
+    dirty: bool = False
+    publication: str = "unknown"
+    ahead: int | None = None
+    behind: int | None = None
+
+    @property
+    def counts(self):
+        return f"↑{self.ahead} ↓{self.behind}" if self.ahead is not None else ""
+
+    @property
+    def label(self):
+        if not self.head:
+            return "⚠ Revisar rama"
+        if self.publication in ("local", "unknown"):
+            if self.dirty:
+                return "Modificada · local"
+            return "Solo local" if self.publication == "local" else "Sin comprobar"
+        if self.publication == "unpublished":
+            return "Sin publicar"
+        if self.publication == "different":
+            return ("Modif. " if self.dirty else "") + self.counts if self.counts else "Remoto distinto"
+        return "Modificada" if self.dirty else "Sincronizada"
 
 
 @dataclass(frozen=True)
@@ -140,6 +241,7 @@ class Branch:
     generated: tuple[str, ...] = ()
     seed: tuple[tuple[str, tuple], ...] = ()
     base: str = ""
+    base_ref: str = ""
 
     @property
     def key(self):
@@ -169,27 +271,155 @@ class Branch:
         return tuple(sorted(paths))
 
     def status(self, access):
+        return self.inspect(access).label
+
+    def integrated_into(self, revision, head, dirty, review):
+        if not revision:
+            return None
+        if dirty:
+            return False
+        ancestor = git(self.tree, "--no-lazy-fetch", "merge-base", head, revision, optional=True)
+        if ancestor == head:
+            return True
+        # Squash and rebase change hashes. Only the exact submitted revision counts.
+        if (review and review.state == "merged" and review.head == head
+                and re.fullmatch(r"[a-f0-9]{40,64}", review.merge_commit)):
+            merged = git(self.tree, "--no-lazy-fetch", "merge-base", review.merge_commit, revision, optional=True)
+            if merged == review.merge_commit:
+                return True
+            if not merged:
+                return None
+        return False if ancestor else None
+
+    def state(self, access, review=None, *, revision=None, github=False, details=None):
+        details = details or self.inspect(access)
+        pending = integrated = None
+        if details.head:
+            integrated = self.integrated_into(revision, details.head, details.dirty, review)
+            if github and access.remote and access.heads is not None:
+                if details.publication == "unpublished":
+                    pending = True
+                elif details.publication == "matching":
+                    pending = details.dirty
+                elif details.ahead is not None:
+                    pending = details.dirty or details.ahead > 0
+        return CatalogState(details.label, self.main_status(access, details, review), integrated, pending)
+
+    def inspect(self, access):
         try:
             self.check()
             dirty = bool(self.changes())
+            head = git(self.tree, "rev-parse", "HEAD")
             if not access.remote:
-                return "Modificada · local" if dirty else "Solo local"
+                return BranchState(head, dirty, "local")
             if access.heads is None:
-                return "Modificada · local" if dirty else "Sin comprobar"
+                return BranchState(head, dirty)
             other = access.heads.get(self.name)
             if not other:
-                return "Sin publicar"
-            head = git(self.tree, "rev-parse", "HEAD")
+                return BranchState(head, dirty, "unpublished")
             if other == head:
-                return "Modificada" if dirty else "Sincronizada"
+                return BranchState(head, dirty, "matching")
             counts = git(self.tree, "--no-lazy-fetch", "rev-list", "--left-right", "--count",
                          f"{head}...{other}", optional=True)
-            if not counts:
-                return "Remoto distinto"
-            ahead, behind = map(int, counts.split())
-            return ("Modif. " if dirty else "") + f"↑{ahead} ↓{behind}"
+            if counts:
+                ahead, behind = map(int, counts.split())
+                return BranchState(head, dirty, "different", ahead, behind)
+            return BranchState(head, dirty, "different")
         except (GitError, OSError):
-            return "⚠ Revisar rama"
+            return BranchState()
+
+    def summary(self, access, review=None):
+        state = self.inspect(access)
+        status = state.label
+        if status == "Sin publicar" and review:
+            status = "Sin rama remota"
+        return status, self.main_status(access, state, review)
+
+    def main_status(self, access, state, review=None):
+        head = state.head
+        if not head:
+            return "main sin comprobar"
+        try:
+            main = ((access.heads or {}).get("main") if access.remote else
+                    git(self.tree, "rev-parse", "--verify", "refs/heads/main", optional=True))
+            if not main:
+                return "main sin comprobar" if access.remote and access.heads is None else "Sin rama main"
+            if state.dirty or head == self.base:
+                return "Pendiente en main"
+            ancestor = git(self.tree, "--no-lazy-fetch", "merge-base", head, main, optional=True)
+            if ancestor == head:
+                return "En main"
+            # Squash and rebase change the original hashes. Only trust the merge
+            # commit for the exact submitted revision, never for later local changes.
+            if (review and review.state == "merged" and review.head == head
+                    and re.fullmatch(r"[a-f0-9]{40,64}", review.merge_commit)):
+                merged = git(self.tree, "--no-lazy-fetch", "merge-base", review.merge_commit, main, optional=True)
+                if merged == review.merge_commit:
+                    return "En main"
+            return "Fuera de main" if ancestor else "main sin comprobar"
+        except (GitError, OSError):
+            return "main sin comprobar"
+
+
+def integration(branch, state, access, review, verified):
+    """Return the effective base and True, False or None (insufficient evidence)."""
+    ref = branch.base_ref
+    remote_ref = ref.startswith("refs/remotes/")
+    base = review.base if review.number else base_name(ref)
+    if not base or not state.head or not branch.base:
+        return base, None
+    if state.dirty or state.head == branch.base:
+        return base, False
+    try:
+        # A reset behind the starting point is not work on this change.
+        common = git(branch.tree, "--no-lazy-fetch", "merge-base", branch.base, state.head)
+        if common != branch.base:
+            return base, None
+        if verified and review.number and review.state == "merged" and review.head == state.head:
+            return base, True
+        if access.remote:
+            target = base
+            if remote_ref and not review.number:
+                prefix = access.remote + "/"
+                if not base.startswith(prefix):
+                    return base, None
+                target = base.removeprefix(prefix)
+            oid = (access.heads or {}).get(target)
+        elif not remote_ref and not review.number:
+            oid = git(branch.tree, "--no-lazy-fetch", "show-ref", "--verify", "--hash", "--", ref)
+        else:
+            oid = None
+        if not oid:
+            return base, None
+        common = git(branch.tree, "--no-lazy-fetch", "merge-base", state.head, oid)
+        return base, common == state.head
+    except (GitError, OSError):
+        return base, None
+
+
+def publication_work(branch, state, access, review, verified):
+    """Return pending push and synchronized work outside the effective base."""
+    if state.dirty:
+        return True, False
+    if not state.head or state.publication == "unknown":
+        return False, False
+    _, included = integration(branch, state, access, review, verified)
+    if included:
+        return False, False
+    if state.publication == "different":
+        return bool(state.ahead), False
+    if not branch.base or state.head == branch.base:
+        return False, False
+    if state.publication == "matching":
+        return False, included is False
+    if included is None:
+        # The remote may not yet have a base branch (e.g. an empty repository).
+        try:
+            common = git(branch.tree, "--no-lazy-fetch", "merge-base", branch.base, state.head)
+        except (GitError, OSError):
+            return False, False
+        return common == branch.base, False
+    return True, False
 
 
 def private_file(path):
@@ -252,6 +482,7 @@ def create_branch(project, home, item=None, base_ref=""):
     elif not git(repo, "rev-parse", "--verify", "HEAD", optional=True):
         # --only leaves the user's staged files out of the empty base commit.
         git(repo, "commit", "--allow-empty", "--only", "-m", "Inicializar proyecto")
+    initial_ref = base_ref or git(repo, "symbolic-ref", "-q", "HEAD", optional=True)
     token = uuid.uuid4().hex[:10]
     title = unicodedata.normalize("NFKD", item.title).encode("ascii", "ignore").decode() if item else ""
     slug = re.sub("[^a-z0-9]+", "-", title.lower()).strip("-")[:45].rstrip("-")
@@ -303,7 +534,8 @@ def create_branch(project, home, item=None, base_ref=""):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dest)
     initial = tuple(s.key for s in specs.scan(folder, include_tasks=False))
-    return Branch(name, tree, folder, item.key if item else "", initial, seed=seed, base=git(tree, "rev-parse", "HEAD"))
+    return Branch(name, tree, folder, item.key if item else "", initial, seed=seed,
+                  base=git(tree, "rev-parse", "HEAD"), base_ref=initial_ref)
 
 
 @dataclass(frozen=True)

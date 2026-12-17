@@ -1,16 +1,18 @@
 """Small, independent views over the same project list and detached agents."""
 from dataclasses import dataclass, field
+from uuid import uuid4
 import json
 import os
 from pathlib import Path
 import subprocess
 
 from rich.text import Text
-from textual.widgets import OptionList, Static
+from textual.widgets import Input, OptionList, Static
 from textual.binding import Binding
+from textual.geometry import Region
 from textual import work
 
-from . import specs
+from . import base, specs
 from .preferences import TOOLS, Settings, ansi_palette, make_theme, open_font
 
 
@@ -19,6 +21,8 @@ class ProjectTab:
     path: Path | None = None
     key: str = ""
     category: str = "all"
+    query: str = ""
+    deleted_search: tuple[str, str] | None = None
     doc: int = 0
     session: str = ""
     read_session: str = ""
@@ -30,6 +34,16 @@ class ProjectTab:
     expanded: set = field(default_factory=set)
     scroll: tuple = (0, 0)
     file_index: int = 0
+    base_due: float = 0
+    base_status: base.Status | None = None
+    checking_base: bool = False
+    updating_base: bool = False
+    jobs: bool = False
+    origin: Path | None = None
+    hidden: set = field(default_factory=set)
+    previous_focus: object = field(default=None, compare=False)
+    id: str = field(default_factory=lambda: uuid4().hex)
+    sections: dict = field(default_factory=dict, compare=False)
 
     @property
     def free(self):
@@ -37,44 +51,62 @@ class ProjectTab:
 
 
 class TabStrip(Static):
+    def on_resize(self):
+        self.draw()
+
     def draw(self):
         app = self.app
         n = len(app.pages)
-        width = max(10, self.size.width)
+        width = self.size.width
+        self.hits = []
+        if width < 9:
+            self.update("")
+            return
         capacity = max(1, width // 16)
         start = min(max(app.page - capacity + 1, 0), max(0, n - capacity))
         span = min(27, width // min(n, capacity))
-        self.hits = []
-        text = Text(no_wrap=True, overflow="crop")
+        top, middle, bottom = Text(), Text(), Text()
+        line = "─" * (span - 2)
+        tone = app.tones
         for i in range(start, min(start + capacity, n)):
             tab = app.pages[i]
             path = tab.path
             active = i == app.page
             agents = [a for a in app.agents if (a.name == tab.session if tab.free else
-                                                  a.project == path and a.mode != "free")]
+                                                  a.project == path and not a.standalone)]
             dot = "●" if agents else "◆" if active else "◇"
             name = path.name if path else app.tr("Proyectos")
-            if tab.free:
+            if tab.jobs:
+                name = app.tr("Tareas programadas")
+            elif tab.free:
                 tool = TOOLS[agents[0].tool] if agents else app.tr("Cerrada")
+                if agents and agents[0].mode == "issue":
+                    tool = app.tr("Incidencia")
                 name = tool + " · " + tab.session[-5:]
             badge = app.tab_badge(path, agents)
-            title = Text(" " + (badge[0] if badge else dot) + " " + name)
-            title.truncate(span - 3, overflow="ellipsis", pad=True)
-            pos = text.cell_len
-            tone = app.tones
             style = f"bold {tone['accent']} on {tone['selected-row']}" if active else tone['muted']
-            text.append(title.plain + " × ", style)
+            left = middle.cell_len
+            top.append("╭" + line + "╮", style)
+            middle.append("│ ", style)
+            middle.append(badge[0] if badge else dot, style)
             if badge:
-                text.stylize("bold " + badge[1], pos + 1, pos + 2)
-            self.hits.append((pos, text.cell_len, i))
+                middle.stylize("bold " + badge[1], len(middle) - 1)
+            title = Text(name.replace("\n", " ").expandtabs(1))
+            title.truncate(span - 8, overflow="ellipsis", pad=True)
+            middle.append(" " + title.plain, style)
+            close = Region(middle.cell_len, 1, 3, 1)
+            middle.append(" × │", style)
+            bottom.append("│" + " " * (span - 2) + "│" if active else "└" + line + "┘", style)
+            self.hits.append((i, Region(left, 0, span, 3), close))
+        text = Text("\n", no_wrap=True, overflow="crop").join((top, middle, bottom))
         self.update(text)
 
     def on_click(self, event):
-        for left, right, i in self.hits:
-            if left <= event.x < right:
-                if event.x >= right - 3 or event.button == 2:
+        for i, tab, close in self.hits:
+            if tab.contains(event.x, event.y):
+                if event.button == 2 or (event.button == 1 and close.contains(event.x, event.y)):
                     self.app.close_tab(i)
-                else:
+                elif event.button == 1:
                     self.app.switch_tab(i)
                 break
 
@@ -206,9 +238,10 @@ class FileTree(OptionList):
                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if proc.wait(timeout=3):
                 raise OSError("xdg-open")
+            return True
         except subprocess.TimeoutExpired:
             # Some desktop handlers stay attached for as long as their window is open.
-            return
+            return True
         except (OSError, RuntimeError, subprocess.SubprocessError):
             self.notify(self.app.tr("No se pudo abrir el archivo.") + " " + path.name, severity="warning")
 
@@ -220,9 +253,20 @@ class Workspace:
 
     @property
     def at_home(self):
-        return self.project is None and not self.active_page.free
+        return self.project is None and not self.active_page.free and not self.active_page.jobs
+
+    def action_jobs(self):
+        if len(self.screen_stack) != 1 or self.active_page.jobs:
+            return
+        index = next((i for i, t in enumerate(self.pages) if t.jobs), None)
+        if index is None:
+            index = len(self.pages)
+            self.pages.append(ProjectTab(jobs=True))
+        self.switch_tab(index)
 
     def open_free_tab(self, agent):
+        if agent.standalone:
+            self.store.set_free_tab(agent.name, True)
         self.remember_page()
         index = next((i for i, t in enumerate(self.pages) if t.free and t.session == agent.name), None)
         if index is None:
@@ -232,9 +276,13 @@ class Workspace:
 
     def remember_page(self):
         tab = self.active_page
+        if tab.jobs:
+            tab.key = self.w("job-search").value
+            return
         tab.path, tab.key, tab.doc, tab.category = self.project, self.key, self.doc, self.category
         tab.session = self.agent.name if self.agent else ""
         tab.view = self.view
+        tab.sections = self.section_states()
         tab.scroll = (self.w("reader").scroll_y, self.w("right").scroll_y)
         tab.file_index = self.w("tree").highlighted or 0
 
@@ -242,16 +290,29 @@ class Workspace:
         if len(self.screen_stack) > 1:
             return
         if remember:
+            if self.pages[index].jobs and not self.active_page.jobs:
+                self.pages[index].origin = self.project
             self.remember_page()
+        self.hide_shell(refocus=False)
         self.page = index
         tab = self.active_page
-        if tab.free:
+        self.search_cache.clear()
+        field = self.w("spec-search")
+        with field.prevent(Input.Changed):
+            field.value = tab.query
+            field.cursor_position = len(tab.query)
+        if tab.free or tab.jobs:
             self.project = self.agent = None
             self.key, self.items, self.listed = "", [], []
             self.view = "main"
             self.reset_git()
             self.show(git_note=False)
+            if tab.jobs:
+                self.change("crumb", "")
+                self.w("job-search").value = tab.key
             self.poll()
+            if tab.jobs:
+                self.w("job-search").focus()
             return
         if not tab.path or not tab.path.is_dir():
             tab.path, tab.session = None, ""
@@ -260,6 +321,7 @@ class Workspace:
         self.project = tab.path
         self.items = specs.scan(self.project, include_tasks=False)
         self.agent = None
+        self.change_filter = "all"
         self.key, self.doc, self.category = tab.key, tab.doc, tab.category
         self.view = tab.view
         self.inspect_git()
@@ -271,7 +333,7 @@ class Workspace:
             self.view = tab.view
             self.layout_panels()
         else:
-            self.w("specs" if self.current and self.w("left").display else "reader" if self.current else "begin").focus()
+            self.focus_specs()
         for id, y in zip(("reader", "right"), tab.scroll):
             self.w(id).scroll_to(y=y, animate=False, immediate=False)
 
@@ -283,7 +345,7 @@ class Workspace:
     def action_home(self):
         if len(self.screen_stack) > 1:
             return
-        blank = next((i for i, t in enumerate(self.pages) if not t.path and not t.free), None)
+        blank = next((i for i, t in enumerate(self.pages) if not t.path and not t.free and not t.jobs), None)
         if blank is None:
             self.action_new_tab()
         else:
@@ -299,13 +361,26 @@ class Workspace:
         if len(self.screen_stack) != 1:
             return
         self.remember_page()
+        tab = self.pages[index]
+        # A project agent whose folder disappeared can also be shown in a standalone tab.
+        if tab.free and any(a.name == tab.session and a.standalone for a in self.agents):
+            try:
+                self.mux.close(tab.session)
+                if tab.session in self.mux.sessions():
+                    raise RuntimeError("No se pudo cerrar la sesión.")
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                self.notify(self.tr(str(exc)), severity="error")
+                return
+            self.next_history = 0
+        if tab.free:
+            self.store.set_free_tab(tab.session, False)
         self.pages.pop(index)
         if not self.pages:
             self.pages.append(ProjectTab())
         self.switch_tab(min(self.page - int(index < self.page), len(self.pages) - 1), remember=False)
 
     def open_project(self, path, agent=None, *, read_key="", read_session=""):
-        if agent and agent.mode == "free":
+        if agent and agent.standalone:
             self.open_free_tab(agent)
             return
         if not path or not path.is_dir():
@@ -316,12 +391,13 @@ class Workspace:
         self.remember_page()
         index = next((i for i, t in enumerate(self.pages) if t.path == path), None)
         if index is None:
-            if self.active_page.path or self.active_page.free:
+            if not self.at_home:
                 self.pages.append(ProjectTab())
                 self.page = len(self.pages) - 1
             self.active_page.path = path
+            self.active_page.query = ""
             index = self.page
-        elif not self.active_page.path and not self.active_page.free:
+        elif self.at_home:
             self.pages.pop(self.page)
             index -= int(self.page < index)
         if read_key:
@@ -368,8 +444,11 @@ class Workspace:
     def resize_columns(self, changed=None, requested=0):
         width = self.size.width
         if self.view not in ("main", "full"):
+            self.w("filters").set_class(width < 40, "stacked")
+            self.w("change-filters").set_class(width >= 62, "wide")
             for name in ("left", "right", "files", "services"):
                 self.w(name).styles.width = "100%"
+            self.layout_tab_labels(width, width, width)
             return
         visible = [key for key in ("left", "right", "files", "services") if self.w(key).display]
         minimum = {"left": 22, "right": 24, "files": 17, "services": 22}
@@ -383,8 +462,9 @@ class Workspace:
             if changed:
                 setattr(self.prefs, key, size)
             self.w(key).styles.width = size
-        self.w("work").set_class(sizes.get("left", 28) < 28 or width < 103, "compact")
-        self.w("files").set_class(sizes.get("files", 27) < 21, "narrow")
+        self.w("filters").set_class(sizes.get("left", 28) < 40, "stacked")
+        self.w("change-filters").set_class(sizes.get("left", 28) >= 62, "wide")
+        self.layout_tab_labels(sizes.get("left", 28), sizes.get("files", 27), sizes.get("services", 32))
         self.w("right").set_class(sizes.get("right", 30) < 28, "narrow")
         center_width = width - sum(sizes.values()) - len(visible)
         self.w("center").set_class(center_width < 54, "narrow")
@@ -408,11 +488,15 @@ class Workspace:
         self.resize_columns()
         if visible:
             branch = self.branches.get(self.current.branch) if self.current and not (self.agent and self.agent.independent) else None
-            folder = branch.folder if branch and not self.active_page.original else self.project
+            available = bool(branch and branch.folder.is_dir())
+            use_branch = available and not tab.original
+            folder = branch.folder if use_branch else self.project
             self.w("tree").display_root(folder, self.active_page.expanded)
-            self.w("tree-root").label = self.tr("Rama") if folder != self.project else self.tr("Proyecto")
-            self.w("tree-root").disabled = not branch
-            self.w("tree-root").tooltip = Text(str(folder))
+            self.w("tree-branch").disabled = not available
+            self.w("tree-branch").set_class(use_branch, "selected")
+            self.w("tree-project").set_class(not use_branch, "selected")
+            self.w("tree-branch").tooltip = Text(self.tr("Rama") + (f" · {branch.folder}" if available else ""))
+            self.w("tree-project").tooltip = Text(f"{self.tr('Proyecto')} · {self.project}")
 
     terminal_color = None
 
@@ -452,8 +536,13 @@ class Workspace:
             self.layout_panels()
             return
         old_font = self.prefs.font, self.prefs.font_size
+        try:
+            prefs.save(self.store.home)
+        except OSError:
+            self.apply_palette(self.prefs.theme)
+            self.notify(self.tr("No se pudieron guardar los ajustes."), severity="error")
+            return False
         self.prefs = prefs
-        prefs.save(self.store.home)
         self.apply_palette(prefs.theme)
         self.last.clear()
         self.localize()
@@ -465,7 +554,7 @@ class Workspace:
         self.layout_panels()
         if (prefs.font, prefs.font_size) != old_font:
             self.remember_page()
-            state = [[str(t.path) if t.path else "", t.key, t.session] for t in self.pages]
+            state = [[str(t.path) if t.path else "", t.key, t.session, t.jobs] for t in self.pages]
             try:
                 if open_font(prefs.font, prefs.font_size, (state, self.page)):
                     self.notify(self.tr("Fuente aplicada en una ventana nueva."))
@@ -480,10 +569,152 @@ class Workspace:
             return
         try:
             state, index = json.loads(raw)
-            tabs = [ProjectTab(Path(p) if p else None, key, session=session) for p, key, session in state]
+            tabs = [ProjectTab(Path(p) if p else None, key, session=session, jobs=bool(extra and extra[0]))
+                    for p, key, session, *extra in state]
             if not isinstance(index, int) or not 0 <= index < len(tabs):
                 return
         except (TypeError, ValueError):
             return
         self.pages = tabs
         self.switch_tab(index, remember=False)
+
+    def section_states(self):
+        from .agent_protocol import SECTIONS
+        dialogs = {"SessionHistory": "sessions", "Settings": "settings", "ConnectionPanel": "connections",
+                   "DiffViewer": "diff", "NewSpec": "plan", "Clone": "clone", "Folder": "folder",
+                   "FreeSessionFolder": "free", "GitSetup": "git", "BasePicker": "base"}
+        states = dict.fromkeys(SECTIONS, False)
+        for screen in self.screen_stack[1:]:
+            if section := dialogs.get(type(screen).__name__):
+                states[section] = True
+        if self.project:
+            states.update(files=self.w("files").display, services=self.w("services").display,
+                          expanded=self.view == "full", progress=self.w("right").display,
+                          specs=self.w("left").display, terminal=bool(self.w("center").display and
+                          (self.bottom.name_id or self.agent and self.agent.mode == "shell")))
+        return states
+
+    async def set_section(self, section, opened, decision=None):
+        from .agent_protocol import Rejected
+        if self.section_states()[section] == opened:
+            return
+        tab = self.active_page
+        if len(self.screen_stack) > 1:
+            screen = self.screen
+            if opened or len(self.screen_stack) != 2 or not self.section_states()[section]:
+                raise Rejected("dialog")
+            if section == "settings":
+                if not decision and screen.values() != self.prefs:
+                    raise Rejected("dialog")
+                if decision == "save":
+                    if screen.query_one("#save-settings").disabled:
+                        raise Rejected("invalid")
+                    if self.save_settings(screen.values()) is False:
+                        raise Rejected("failed")
+                    screen.dismiss()
+                    return
+            elif section in ("git", "plan", "folder", "clone", "free") and decision != "discard":
+                raise Rejected("dialog")
+            if section == "diff":
+                screen.dismiss()
+            else:
+                screen.action_cancel()
+            if self.screen is screen:
+                raise Rejected("dialog")
+            return
+        if section in ("files", "services", "progress", "specs", "expanded"):
+            if opened:
+                tab.previous_focus = self.focused
+            if section in ("files", "services"):
+                self.toggle_side(section)
+            elif section == "expanded":
+                self.action_expand()
+            else:
+                side = "left" if section == "specs" else "right"
+                if opened:
+                    tab.hidden.discard(side)
+                    self.view = "main"
+                    self.layout_panels()
+                    if not self.w(side).display:
+                        self.view = side
+                else:
+                    tab.hidden.add(side)
+                    self.view = "main"
+                self.layout_panels()
+                self.render_specs(self.current)
+                if opened:
+                    self.w("specs" if side == "left" else "right").focus()
+            if not opened and tab.previous_focus and tab.previous_focus.is_attached:
+                tab.previous_focus.focus(scroll_visible=False)
+                tab.previous_focus = None
+        elif section == "terminal":
+            if opened:
+                self.action_shell()
+            elif self.bottom.name_id:
+                self.hide_shell()
+            else:
+                self.select(self.key, resume=False)
+        elif section == "plan":
+            await self.action_create()
+        else:
+            actions = {"settings": self.action_settings, "connections": self.action_connections,
+                       "sessions": self.action_agents, "diff": self.action_diff, "clone": self.action_clone,
+                       "folder": self.action_add, "free": self.action_free, "git": self.action_git,
+                       "base": self.action_choose_base}
+            actions[section]()
+        if self.section_states()[section] != opened:
+            raise Rejected("unavailable", "section")
+    def on_input_changed(self, event):
+        if event.input.id == "job-search" and self.active_page.jobs:
+            self.render_jobs()
+
+    def render_jobs(self):
+        tr = self.tr
+        search = self.w("job-search")
+        search.placeholder = tr("Nombre o ID")
+        self.change("job-title", "Tareas programadas")
+        self.w("schedule").label = tr("Programar tarea")
+        self.change("job-list", job_list(self.store, search.value, tr, self.tones))
+
+
+def job_list(store, query, tr, tones):
+    from datetime import datetime
+    from .jobs import rows
+
+    jobs = rows(store, """SELECT j.id, j.name, j.directory, j.interval_seconds, j.next_run,
+                          a.finished, a.error, active.pid
+                          FROM jobs j LEFT JOIN job_attempts active
+                          ON active.job_id=j.id AND active.finished IS NULL
+                          LEFT JOIN job_attempts a ON a.rowid=(
+                              SELECT rowid FROM job_attempts WHERE job_id=j.id AND finished IS NOT NULL
+                              ORDER BY due DESC LIMIT 1)
+                          ORDER BY j.rowid DESC""").fetchall()
+    result = Text()
+    needle = query.casefold()
+    for job in jobs:
+        if needle not in job["name"].casefold() and needle not in job["id"].casefold():
+            continue
+        if result:
+            result.append("\n\n")
+        error = job["error"]
+        last = tr("Fallida" if error else "Completada") if job["finished"] else "—"
+        if error:
+            reason = {"agent": "Agente no disponible", "directory": "Carpeta no disponible",
+                      "interrupted": "Interrupción"}.get(error)
+            last += " · " + (tr(reason) if reason else tr("Código de salida") + " " + error.split()[-1])
+        status = tr("En ejecución") if job["pid"] else tr("Programada") if job["next_run"] else last
+        interval = job["interval_seconds"]
+        mode = tr("Única")
+        if interval:
+            length = f"{interval // 60} min" if interval % 60 == 0 else f"{interval} s"
+            mode = tr("Periódica") + " · " + length
+        stamp = job["next_run"]
+        date = datetime.fromisoformat(stamp).astimezone().isoformat(" ") if stamp else "—"
+        result.append(job["name"], "bold " + tones["accent"])
+        result.append("  ·  " + status + "\n")
+        result.append(job["id"] + "  ·  " + mode + "\n", tones["muted"])
+        result.append(job["directory"] + "\n")
+        result.append(tr("Próxima ejecución") + "  " + date)
+        if interval:
+            result.append("\n" + tr("Último resultado") + "  " + last)
+    return result or Text(tr("Sin coincidencias." if jobs else "No hay tareas programadas"))

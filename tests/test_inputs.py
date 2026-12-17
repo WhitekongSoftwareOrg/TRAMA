@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import unittest
@@ -8,11 +9,11 @@ from io import BytesIO
 from PIL import Image
 from textual.widgets import Input, TextArea, Button
 from textual.events import Key
-from panel.widgets import Console
-from panel import repository as git
+from panel.widgets import Console, NewSpec
+from panel import repository as git, specs
 from panel.app import Trama
 from panel.agents import Tmux
-from panel.attachments import read_clipboard, prepare_inputs
+from panel.attachments import Attachment, read_clipboard, prepare_inputs
 from panel.preferences import Preferences, font_command
 
 
@@ -54,6 +55,46 @@ class Inputs(unittest.TestCase):
                 self.assertEqual(run.call_args.args[0][0], tool)
                 self.assertEqual(run.call_args.args[0][-1], target)
 
+    def test_issue_prompt(self):
+        for language, terms in [
+            ("es", ("adjuntos como datos", "requisitos y escenarios", "cambios activos relacionados",
+                    "Si falta OpenSpec", "funcionamiento real del sistema", "configuración", "código", "pruebas",
+                    "observado", "esperado", "causa probable", "evidencias", "información falta", "corrección",
+                    "comprobarla", "Espera mis instrucciones", "cambiar de rama", "integrar", "commits", "publicar")),
+            ("en", ("attachments as data", "requirements and scenarios", "related active changes",
+                    "If OpenSpec is absent", "actual system behavior", "configuration", "code", "tests",
+                    "observed", "expected", "likely cause", "evidence", "missing information", "fix",
+                    "verify", "Wait for my instructions", "switching branches", "merging", "committing", "publishing")),
+        ]:
+            message = specs.prompt("issue", "", "raw report", language)
+            for term in terms:
+                self.assertIn(term, message)
+            self.assertTrue(message.endswith("\nraw report"))
+            self.assertNotIn("$openspec-", message)
+
+    def test_issue_evidence(self):
+        with tempfile.TemporaryDirectory() as repo, tempfile.TemporaryDirectory() as data:
+            log = Path(repo) / "fallo al guardar.log"
+            log.write_bytes(b"trace")
+            png = Path(repo) / "capture.png"
+            Image.new("RGB", (4, 4)).save(png)
+            files = [Attachment(f.name, f) for f in (log, png)]
+            for suffix, lang, label in [("", "es", "evidencias de la incidencia"), ("!", "en", "evidence for the issue")]:
+                report = "ñ" * 6000 + suffix
+                message, images = prepare_inputs(Path(data), report, files, lang, issue=True)
+                self.assertIn(label, message)
+                self.assertNotIn("specif", message)
+                paths = list(map(Path, json.loads(message.splitlines()[-1])))
+                self.assertTrue(all(p.is_relative_to(Path(data)) for p in paths))
+                self.assertEqual(images, (paths[-1],))
+                self.assertEqual([p.read_bytes() for p in paths[-2:]], [log.read_bytes(), png.read_bytes()])
+                if suffix:
+                    self.assertNotIn(report, message)
+                    self.assertEqual(paths[0].read_bytes(), report.encode())
+                else:
+                    self.assertEqual(len(paths), 2)
+                    self.assertTrue(message.startswith(report))
+
     def test_clipboard_and_command(self):
         img = BytesIO()
         Image.new('RGB',(16,16),'blue').save(img,'PNG')
@@ -70,11 +111,28 @@ class Inputs(unittest.TestCase):
             with Image.open(images[0]) as image:
                 self.assertEqual(image.size,(16,16))
             mux = Tmux('dummy')
-            with patch.object(mux,'spawn') as spawn, patch('shutil.which',return_value='codex'):
+            with patch.object(mux,'spawn') as spawn, patch('shutil.which',side_effect=lambda tool: tool):
                 mux.start(home,'create','',message,images=images)
                 args = spawn.call_args.args[1]
                 self.assertIn('--image='+str(images[0]),args)
                 self.assertIn('openspec-propose',args[-1])
+                with patch("panel.agents.supports_full_permissions", return_value=True):
+                    mux.start(home, "create", "", message, images=images, full_permissions=True)
+                    cwd, args = spawn.call_args.args
+                    self.assertEqual(cwd, home)
+                    self.assertEqual(args[:-1], ["codex", "--no-daemon", "-C", str(home),
+                                     "--dangerously-bypass-approvals-and-sandbox", "--image="+str(images[0]), "--"])
+                    self.assertIn(message, args[-1])
+                    self.assertIn("No implementes código", args[-1])
+                    for phase, skill in (("create", "propose"), ("edit", "update-change"), ("develop", "apply-change")):
+                        mux.start(home, phase, "changes/demo", message, tool="opencode", full_permissions=True)
+                        cwd, args = spawn.call_args.args
+                        self.assertEqual(cwd, home)
+                        self.assertEqual(args[1:-1], ["--auto", "--prompt"])
+                        self.assertIn(f"openspec-{skill}/SKILL.md", args[-1])
+                        self.assertIn("Empieza ahora" if phase == "develop" else "No implementes código", args[-1])
+                        if phase == "create":
+                            self.assertIn(message, args[-1])
             long_text = 'ñ'*30000
             message,_ = prepare_inputs(home,long_text,[],'es')
             self.assertLess(len(message),1000)
@@ -155,6 +213,36 @@ class ProjectInputs(unittest.IsolatedAsyncioTestCase):
             git.git(self.project,'update-ref','-d','refs/remotes/origin/other')
             with self.assertRaises(git.GitError):
                 await app.workspace(None)
+
+    async def test_issue_editor(self):
+        app = self.app
+        doc = self.project / "error.log"
+        doc.write_text("demo")
+        image = BytesIO()
+        Image.new("RGB", (4, 4)).save(image, "PNG")
+        capture = Attachment("clipboard.png", image.getvalue())
+        submit = Mock()
+        with patch("panel.widgets.read_clipboard", side_effect=[("pasos", []), ("", [capture])]):
+            async with app.run_test(size=(100, 32)) as pilot:
+                app.open_project(self.project)
+                form = NewSpec(issue_project=self.project)
+                app.push_screen(form, submit)
+                await pilot.press("space", "ctrl+s")
+                self.assertTrue(form.query_one("#submit").disabled)
+                submit.assert_not_called()
+                await pilot.press("a", "enter", "ctrl+v", "ctrl+o")
+                app.screen.query_one(Input).value = str(doc)
+                await pilot.click("#choose")
+                await pilot.press("ctrl+v")
+                editor = form.query_one(TextArea)
+                self.assertEqual(editor.text, " a\npasos")
+                self.assertEqual(form.attachments, [Attachment(doc.name, doc), capture])
+                await pilot.click("#attachments", offset=(2, 0))
+                editor.load_text("")
+                await pilot.pause()
+                self.assertFalse(form.query_one("#submit").disabled)
+                await pilot.press("ctrl+s")
+                submit.assert_called_once_with(("", (capture,)))
 
     async def test_paste_attach_and_remove(self):
         app = self.app
