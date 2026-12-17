@@ -25,7 +25,7 @@ from .workspace import Workspace, ProjectTab, TabStrip, Divider, FileTree
 from .preferences import Preferences, TOOLS
 from .language import Language
 from .diffs import DiffViewer
-from .services import Services
+from .service_ui import Services
 from .clone import Clone
 from .connections import Connections
 from .connection_ui import ConnectionButton, ConnectionPanel

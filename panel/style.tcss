@@ -372,3 +372,10 @@ Folder .dialog, Clone .dialog { max-width: 86%; }
 #connection-status.error { color: $error; }
 #invitation { height: 6; background: $ink; border: round $line; scrollbar-size: 1 1; }
 #invitation:focus { border: round $accent; }
+
+#docker-rows, #port-rows { height: auto; }
+ServiceRow { height: auto; margin-bottom: 1; padding-left: 1; border-left: solid $line; }
+ServiceRow:hover, ServiceRow:focus { background: $soft; border-left: solid $accent; }
+#stop-dialog { height: 21; }
+#stop-details { margin-top: 1; }
+#service-status { dock: top; max-height: 40%; color: $accent; background: $soft; }
