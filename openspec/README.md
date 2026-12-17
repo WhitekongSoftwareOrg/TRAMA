@@ -42,6 +42,8 @@ La columna de cierre enlaza el plan de tareas y la propuesta de cada cambio. Las
 
 - [Pegar una URL de Git](changes/archive/2026-12-17-pegar-url-git/proposal.md) · [✓ 4/4](changes/archive/2026-12-17-pegar-url-git/tasks.md) · [Clonación](specs/clonacion/spec.md) · [Pruebas del formulario](../tests/test_sessions.py)
 
+- [Normalizar escenarios de revisión](changes/archive/2026-12-17-normalizar-escenarios/proposal.md) · [✓ 3/3](changes/archive/2026-12-17-normalizar-escenarios/tasks.md) · [Revisión inicial](specs/revision-inicial/spec.md) · [Pruebas de revisión](../tests/test_baseline.py)
+
 ## Trabajar con el siguiente cambio
 
 - Consulta la capacidad vigente en `specs/<capacidad>/spec.md`. Usa **N** para un cambio nuevo o **M** para proponer una modificación.

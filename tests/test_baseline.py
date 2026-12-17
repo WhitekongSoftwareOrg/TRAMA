@@ -69,6 +69,20 @@ class BaselineTests(Fixture, unittest.TestCase):
             for mode in ('create','edit','develop'):
                 self.assertIn('openspec/specs/',specs.prompt(mode,'changes/editor','nota',lang))
 
+    def test_scenario_fields_and_combined_report(self):
+        for when, then in (("entra", "accede"), ("WHEN entra THEN accede", ""),
+                           ("", "WHEN entra THEN accede"), ("WHEN entra", "THEN accede")):
+            item = capability("perfil")
+            scenario = item["requirements"][0]["scenarios"][0]
+            scenario.update(when=when, then=then)
+            result = baseline.documents(self.project, {"capabilities":[item]})
+            self.assertIn("- **WHEN** entra\n- **THEN** accede", result["perfil"])
+        scenario.update(when="WHEN entra THEN accede", then="")
+        self.assertEqual(baseline.install(self.project, {"capabilities":[item]}, self.root/'stage'), 1)
+        scenario.update(when="entra", then="")
+        with self.assertRaisesRegex(ValueError, "perfil.*Cuenta activa.*THEN"):
+            baseline.documents(self.project, {"capabilities":[item]})
+
     def test_no_partial_or_invalid_output(self):
         self.assertEqual(baseline.install(self.project,{"capabilities":self.report["capabilities"][2:]},
                                           self.root/'nothing'),0)

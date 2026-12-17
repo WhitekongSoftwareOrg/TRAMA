@@ -1,0 +1,3 @@
+- [x] Normalizar condiciones y resultados con etiquetas explícitas.
+- [x] Pedir campos separados y distinguir los fallos de Codex y de OpenSpec.
+- [x] Comprobar escenarios normales, combinados e incompletos sin modificar el código del proyecto.
