@@ -197,6 +197,16 @@ Por ejemplo, si **Reservar butacas** y **Avisar de vacantes** ya están archivad
 
 La lista de especificaciones distingue el estado de subida, la integración en `main` y la PR. **Sincronizada** indica que la rama coincide con su copia remota. **En main** indica que sus cambios ya están integrados. En una PR abierta, pulsa **Comprobar conflictos** para simular la fusión y ver los archivos afectados. Si hay conflictos, puedes abrir el agente elegido en **F9** y dirigir la resolución desde la conversación.
 
+## Resolver una incidencia
+
+En la pestaña del proyecto, pulsa **Resolver incidencia** junto a **＋ Sesión libre**. En una ventana estrecha busca **Incidencia** o **!**. También puedes enfocar el botón con **Tab** y pulsar **Intro**. El formulario muestra el agente de **F9** y la raíz del proyecto, incluso si tienes seleccionada una propuesta con otra copia de trabajo.
+
+1. Describe qué ocurrió y qué esperabas. **Intro** añade una línea. Usa **Ctrl+O** para adjuntar registros y **Ctrl+V** para pegar texto o capturas. Pulsa sobre un adjunto para retirarlo. Puedes enviar solo una captura.
+2. Pulsa **Enviar a** junto al nombre del agente, **Ctrl+S** o **Ctrl+Intro**. **Esc** y **Cancelar** vuelven al proyecto sin enviar. Trama guarda las copias de los adjuntos fuera del repositorio y abre una pestaña independiente por informe. **F3** recupera la conversación activa.
+3. Revisa el diagnóstico. El agente recibe el encargo de contrastar las evidencias con los requisitos, los cambios activos, la configuración, el código y las pruebas. Si falta OpenSpec, puede continuar con los datos disponibles. Debe explicar la causa probable, indicar qué información falta y proponer una corrección con pasos para verificarla. Se le pide esperar instrucciones antes de intervenir. Siguen vigentes los permisos de **F9**.
+
+Puedes informar de un fallo sin seleccionar una especificación ni tener una PR. Usa **N** para crear una propuesta, **Ctrl+N** para elegir agente y carpeta en una sesión libre, y **Comprobar conflictos** para revisar la fusión de una PR en la copia de su propuesta.
+
 ## Agentes en paralelo
 
 Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independiente. En **Agente** puedes elegir entre los clientes instalados. Por ejemplo, deja **Codex** en **F9** para las especificaciones y elige **Pi** para las sesiones libres. La primera vez se propone el agente de F9. Tras abrir la sesión, Trama recuerda tu elección para las siguientes, incluso al cambiar de proyecto o reiniciar.

@@ -17,7 +17,8 @@ from .specs import BIN, prompt
 from .repository import Branch
 from .preferences import TOOLS
 
-MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre", "create": "Crear", "edit": "Modificar", "develop": "Desarrollar", "resolve": "Revisar conflictos"}
+MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre",
+         "issue": "Incidencia", "create": "Crear", "edit": "Modificar", "develop": "Desarrollar", "resolve": "Revisar conflictos"}
 
 
 @dataclass(frozen=True)
@@ -32,8 +33,16 @@ class Agent:
     started: float = 0
 
     @property
+    def standalone(self):
+        return self.mode in ("free", "issue")
+
+    @property
+    def tab_label(self):
+        return "Incidencia" if self.mode == "issue" else "Sesión libre"
+
+    @property
     def independent(self):
-        return self.mode in ("free", "shell", "baseline") or (self.mode == "resume" and not self.key)
+        return self.standalone or self.mode in ("shell", "baseline") or (self.mode == "resume" and not self.key)
 
     @property
     def title(self):
@@ -213,7 +222,7 @@ class Store:
                                  ORDER BY r.started DESC LIMIT 1""", (native,)).fetchone()
         if row:
             project, key, mode = row
-            if mode == "free":
+            if mode in ("free", "issue"):
                 return cwd, ""
             if self.session_spec(Path(project), key):
                 return Path(project), key
@@ -317,7 +326,7 @@ class Tmux:
         if mode == "free":
             return self.spawn(project, [executable, *args])
         message = prompt(mode, key, description, language)
-        if tool != "codex":
+        if tool != "codex" and mode != "issue":
             # Use explicit paths, including for agents with a different skill invocation syntax.
             message = re.sub(r"\$(openspec-[a-z-]+)", r".agents/skills/\1/SKILL.md", message)
         if tool == "codex" and images:
@@ -325,7 +334,7 @@ class Tmux:
             args.append("--")
         if tool == "opencode":
             args.append("--prompt")
-        return self.spawn(project, [executable, *args, message], openspec=True)
+        return self.spawn(project, [executable, *args, message], openspec=mode != "issue")
 
     def resume(self, conversation, openspec=False, *, full_permissions=False):
         executable = shutil.which(conversation.tool) if conversation.tool in TOOLS else None

@@ -211,8 +211,17 @@ class BaseUI(Projects, unittest.IsolatedAsyncioTestCase):
             app.base_ref = "refs/remotes/origin/feature/long-branch-name"
             app.w("crumb").update(" / very-long-project-name-for-the-top-bar")
             tab.base_status = base.Status(behind=132)
-            for width in (160, 135, 118, 96, 80, 64, 48):
-                await pilot.resize_terminal(width, 32)
-                await pilot.pause()
-                self.assertEqual(app.w("update-base").region.height, 1)
-                self.assertLessEqual(app.w("quit" if width >= 80 else "settings").region.right, width)
+            for lang in ("es", "en"):
+                app.prefs.language = lang
+                app.localize()
+                for width in (160, 135, 118, 110, 96, 80, 64, 48, 160):
+                    await pilot.resize_terminal(width, 32)
+                    await pilot.pause()
+                    self.assertEqual(app.w("update-base").region.height, 1)
+                    self.assertIn("↓132", str(app.w("update-base").label))
+                    self.assertLessEqual(app.w("quit" if width >= 80 else "settings").region.right, width)
+                    self.assertEqual(app.w("issue").tooltip, app.tr("Resolver incidencia"))
+                    if width == 160:
+                        for name, label in (("free", "＋ Sesión libre"), ("issue", "Resolver incidencia"),
+                                            ("connections", "Conexiones")):
+                            self.assertEqual(str(app.w(name).label), app.tr(label))

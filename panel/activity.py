@@ -213,8 +213,8 @@ class Activity:
 
     def agent_location(self, agent):
         tool = TOOLS[agent.tool]
-        if agent.mode == "free":
-            return f"{tool} · {self.tr('Sesión libre')} {agent.name[-5:]}"
+        if agent.standalone:
+            return f"{tool} · {self.tr(agent.tab_label)} {agent.name[-5:]}"
         item = self.store.session_spec(agent.project, agent.key)
         spec = item.title if item else agent.key.partition("/")[2] or self.tr("Nueva especificación")
         return f"{tool} · {agent.project.name} / {spec}"
@@ -267,7 +267,7 @@ class Activity:
             return
         if pending := self.pending_alerts():
             agent = pending[0]
-            if agent.mode != "free" and agent.project.is_dir() and agent.key.startswith("branch/") and (
+            if not agent.standalone and agent.project.is_dir() and agent.key.startswith("branch/") and (
                     agent.key.removeprefix("branch/") in self.store.branches(agent.project)):
                 self.open_project(agent.project, agent)
             else:

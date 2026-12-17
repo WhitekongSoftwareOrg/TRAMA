@@ -319,7 +319,7 @@ class GitPanel:
         label = "⑂ Base " if width >= 62 else "⑂ "
         limit = 13 if width >= 80 else 8
         if width >= 135:
-            limit = min(34, width - 125)
+            limit = min(34, max(10, width - 141))
         elif width >= 118:
             limit = min(20, width - 108)
         limit = max(4, limit - (cell_len(text) - 1))
@@ -330,6 +330,7 @@ class GitPanel:
         button.styles.width = cell_len(label + short + " ▾") + 2
         button.tooltip = Text(self.tr("Rama base") + " · " + name + "\n" +
                               self.tr("Solo se aplicará a las ramas nuevas de este proyecto."))
+        return button.styles.width.value + update.styles.width.value + 2  # left margins
 
     def poll_bases(self):
         now = monotonic()
@@ -346,7 +347,7 @@ class GitPanel:
         if not self.project or self.busy or tab.checking_base or specs.read_only(self.project, self.items):
             return
         tab.checking_base = tab.updating_base = True
-        self.render_base(self.size.width)
+        self.layout_bar()
         self.sync_base(tab, self.base_ref, apply=True, checkout=self.checkout)
 
     @work
@@ -377,7 +378,7 @@ class GitPanel:
             if advanced:
                 self.poll()
             else:
-                self.render_base(self.size.width)
+                self.layout_bar()
 
     def action_choose_base(self):
         if not self.project or self.busy or self.active_page.updating_base or specs.read_only(self.project, self.items):

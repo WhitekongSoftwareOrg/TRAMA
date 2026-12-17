@@ -153,6 +153,10 @@ class FreeSessionFolder(ModalScreen[tuple[Path, str]]):
         self.dismiss()
 
 
+class IssueButton(Button):
+    FOCUS_ON_CLICK = False
+
+
 class NewSpec(ModalScreen[tuple]):
     BINDINGS = [
         Binding("escape", "cancel", "Cancelar", priority=True),
@@ -161,18 +165,27 @@ class NewSpec(ModalScreen[tuple]):
         Binding("ctrl+o", "attach", "Adjuntar", priority=True),
     ]
 
-    def __init__(self, draft="", attachments=()):
+    def __init__(self, draft="", attachments=(), *, issue_project=None):
         super().__init__()
         self.draft = draft
         self.attachments = list(attachments)
+        self.issue_project = issue_project
+        self.submitted = False
 
     def compose(self):
         tr = self.app.tr
         with Vertical(classes="dialog", id="new-spec"):
-            yield Static(tr("Nueva especificación"), classes="heading")
-            yield Static(("Describe your goal. The agent will only prepare a specification." if self.app.prefs.language == "en" else "Describe tu objetivo. El agente solo preparará la especificación."), classes="muted")
+            if self.issue_project:
+                yield Static(tr("Resolver incidencia"), classes="heading")
+                yield Static(f"{self.app.tool_name} · {self.issue_project}", markup=False, id="issue-target")
+                yield Static(tr("Describe el fallo. El agente propondrá una solución y esperará instrucciones."), classes="muted")
+                example = "Por ejemplo, al guardar se cierra la ventana…"
+            else:
+                yield Static(tr("Nueva especificación"), classes="heading")
+                yield Static(tr("Describe tu objetivo. El agente solo preparará la especificación."), classes="muted")
+                example = "Por ejemplo, exportar las tareas pendientes a CSV…"
             yield TextArea(self.draft, id="description", highlight_cursor_line=False,
-                           placeholder=tr("Por ejemplo, exportar las tareas pendientes a CSV…"))
+                           placeholder=tr(example))
             yield OptionList(id="attachments")
             yield Static(tr("Ctrl+V pegar · Ctrl+O adjuntar · Ctrl+S enviar"), id="editor-hint")
             with Horizontal(classes="row"):
@@ -189,8 +202,10 @@ class NewSpec(ModalScreen[tuple]):
 
     def on_resize(self, event):
         dialog = self.query_one("#new-spec")
-        dialog.set_class(event.size.width < 102, "small")
-        dialog.set_class(event.size.height < 24, "short")
+        small = event.size.width < 102
+        dialog.set_class(small, "small")
+        # A wrapped project path shares space with two rows of buttons.
+        dialog.set_class(event.size.height < (26 if small and self.issue_project else 24), "short")
 
     def render_files(self):
         items = self.query_one(OptionList)
@@ -214,7 +229,7 @@ class NewSpec(ModalScreen[tuple]):
                 self.attachments.append(Attachment(path.name, path))
                 self.render_files()
             self.query_one(TextArea).focus()
-        self.app.push_screen(Folder(self.app.project, files=True), selected)
+        self.app.push_screen(Folder(self.issue_project or self.app.project, files=True), selected)
 
     async def action_clipboard(self):
         try:
@@ -239,7 +254,8 @@ class NewSpec(ModalScreen[tuple]):
 
     def action_submit(self):
         text = self.query_one(TextArea).text
-        if text.strip() or self.attachments:
+        if not self.submitted and (text.strip() or self.attachments):
+            self.submitted = True
             self.dismiss((text, tuple(self.attachments)))
 
     def action_cancel(self):

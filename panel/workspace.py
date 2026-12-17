@@ -55,11 +55,13 @@ class TabStrip(Static):
             path = tab.path
             active = i == app.page
             agents = [a for a in app.agents if (a.name == tab.session if tab.free else
-                                                  a.project == path and a.mode != "free")]
+                                                  a.project == path and not a.standalone)]
             dot = "●" if agents else "◆" if active else "◇"
             name = path.name if path else app.tr("Proyectos")
             if tab.free:
                 tool = TOOLS[agents[0].tool] if agents else app.tr("Cerrada")
+                if agents and agents[0].mode == "issue":
+                    tool = app.tr("Incidencia")
                 name = tool + " · " + tab.session[-5:]
             badge = app.tab_badge(path, agents)
             title = Text(" " + (badge[0] if badge else dot) + " " + name)
@@ -227,7 +229,7 @@ class Workspace:
         return self.project is None and not self.active_page.free
 
     def open_free_tab(self, agent):
-        if agent.mode == "free":
+        if agent.standalone:
             self.store.set_free_tab(agent.name, True)
         self.remember_page()
         index = next((i for i, t in enumerate(self.pages) if t.free and t.session == agent.name), None)
@@ -313,11 +315,11 @@ class Workspace:
         self.remember_page()
         tab = self.pages[index]
         # A project agent whose folder disappeared can also be shown in a standalone tab.
-        if tab.free and any(a.name == tab.session and a.mode == "free" for a in self.agents):
+        if tab.free and any(a.name == tab.session and a.standalone for a in self.agents):
             try:
                 self.mux.close(tab.session)
                 if tab.session in self.mux.sessions():
-                    raise RuntimeError("No se pudo cerrar la sesión libre.")
+                    raise RuntimeError("No se pudo cerrar la sesión.")
             except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
                 self.notify(self.tr(str(exc)), severity="error")
                 return
@@ -330,7 +332,7 @@ class Workspace:
         self.switch_tab(min(self.page - int(index < self.page), len(self.pages) - 1), remember=False)
 
     def open_project(self, path, agent=None):
-        if agent and agent.mode == "free":
+        if agent and agent.standalone:
             self.open_free_tab(agent)
             return
         if not path or not path.is_dir():

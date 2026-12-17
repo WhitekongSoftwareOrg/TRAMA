@@ -11,9 +11,11 @@ from subprocess import CompletedProcess
 from unittest.mock import patch
 
 from textual.events import Paste
-from textual.widgets import OptionList, Select
+from textual.widgets import OptionList, Select, TextArea
 from panel import repository as git, specs
 from panel.app import Trama
+from panel.agents import Tmux, FULL_PERMISSION_FLAGS
+from panel.attachments import Attachment
 from panel.clone import Clone, clone_repo, repo_name
 from panel.git_ui import GitSetup
 from panel.preferences import Preferences, Settings, TOOLS
@@ -21,7 +23,7 @@ from panel.services import (Container, Engine, Endpoint, Inventory, Listener, Ow
                             StopError, StopRequest, containers, listening_ports, publisher)
 from panel.service_ui import ConfirmStop, ServiceRow, Services
 from panel.recent import SessionHistory
-from panel.widgets import FreeSessionFolder
+from panel.widgets import FreeSessionFolder, NewSpec
 
 
 class ServiceTests(unittest.TestCase):
@@ -170,6 +172,39 @@ class ServiceTests(unittest.TestCase):
         for invalid in ("ext::sh", "--help", "https://user:pass@host/secret.git", "https://host/..", ""):
             with self.assertRaises(git.GitError):
                 repo_name(invalid)
+
+
+class IssueLaunch(unittest.TestCase):
+    def test_clients(self):
+        mux = Tmux("test")
+        project = Path("/project folder")
+        image = Path("/data/screen.png")
+        report = 'error $openspec-demo\n["/data/screen.png", "/data/app log"]'
+        with patch("shutil.which", side_effect=lambda tool: tool), patch.object(mux, "spawn") as spawn, \
+                patch("panel.agents.supports_full_permissions", return_value=True) as supports:
+            for tool in ("codex", "claude", "pi", "opencode"):
+                for full in (False, True):
+                    with self.subTest(tool=tool, full=full):
+                        mux.start(project, "issue", "", report, tool, images=(image,), full_permissions=full)
+                        expected = [tool]
+                        if tool == "codex":
+                            expected.extend(["--no-daemon", "-C", str(project)])
+                            if not full:
+                                expected.extend(["--sandbox", "workspace-write"])
+                        if full:
+                            supports.assert_called_once_with(tool, tool, False)
+                            if tool != "pi":
+                                expected.append(FULL_PERMISSION_FLAGS[tool])
+                        else:
+                            supports.assert_not_called()
+                        if tool == "codex":
+                            expected.extend([f"--image={image}", "--"])
+                        if tool == "opencode":
+                            expected.append("--prompt")
+                        expected.append(specs.prompt("issue", "", report))
+                        spawn.assert_called_once_with(project, expected, openspec=False)
+                        spawn.reset_mock()
+                        supports.reset_mock()
 
 
 class ExtraUI(unittest.IsolatedAsyncioTestCase):
@@ -442,6 +477,163 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
         mux.frame.return_value = "0 0 0 0 0\nIdle"
         mux.run.return_value = "0\nIdle"
         return mux
+
+    async def test_issue_access_and_cancel(self):
+        app = self.app
+        app.prefs.tool = "claude"
+        mux = self.mock_sessions("free")
+        with patch("panel.widgets.read_clipboard", return_value=("", [Attachment("a.log", b"trace")])):
+            async with app.run_test(size=(160, 32)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                self.assertIsNone(app.current)
+                for mouse in (True, False):
+                    if not mouse:
+                        app.w("issue").focus()
+                        await pilot.pause()
+                    origin = app.active_page, app.key, app.focused
+                    if mouse:
+                        self.assertTrue(await pilot.click("#issue"))
+                    else:
+                        await pilot.press("enter")
+                    self.assertIsInstance(app.screen, NewSpec)
+                    self.assertIsInstance(app.focused, TextArea)
+                    target = app.screen.query_one("#issue-target").content
+                    self.assertIn(str(self.project), target)
+                    self.assertIn("Claude Code", target)
+                    await pilot.press("x", "ctrl+v")
+                    if mouse:
+                        await pilot.resize_terminal(48, 24)
+                        await pilot.press("ctrl+v", "ctrl+v")
+                        self.assertGreater(app.screen.query_one(TextArea).content_size.height, 1)
+                        self.assertLessEqual(app.screen.query_one("#submit").region.bottom, 24)
+                        await pilot.click("#cancel")
+                        await pilot.resize_terminal(160, 32)
+                        await pilot.pause()
+                    else:
+                        await pilot.press("escape")
+                    self.assertEqual((app.active_page, app.key, app.focused), origin)
+                    self.assertEqual(len(app.pages), 1)
+                    self.assertFalse(app.store.active({"free"}))
+                    mux.start.assert_not_called()
+                await pilot.press("f1")
+                for context in ("home", "free"):
+                    self.assertTrue(app.at_home if context == "home" else app.active_page.free)
+                    self.assertTrue(app.w("issue").disabled)
+                    app.action_issue()
+                    self.assertEqual(len(app.screen_stack), 1)
+                    await pilot.press("ctrl+n")
+                    self.assertIsInstance(app.screen, FreeSessionFolder)
+                    await pilot.press("enter" if context == "home" else "escape")
+
+    async def test_issue_tabs_and_history(self):
+        app = self.app
+        mux = self.mock_sessions("first", "second")
+        mux.close.side_effect = mux.sessions.return_value.remove
+        with patch("panel.app.shutil.which", return_value="/fake"), patch("panel.recent.history_index", return_value=([], {})):
+            async with app.run_test(size=(120, 32)) as pilot:
+                app.open_project(self.project)
+                for name, report in [("first", "a"), ("second", "b")]:
+                    app.switch_tab(0)
+                    app.action_issue()
+                    await pilot.press(report, "ctrl+s")
+                    self.assertEqual(app.terminal.name_id, name)
+                    self.assertIn("Incidencia", app.w("tabstrip").content.plain)
+                    self.assertIn("Incidencia", app.agent_location(app.agent))
+                self.assertEqual([call.args[3] for call in mux.start.call_args_list], ["a", "b"])
+                self.assertEqual(app.store.free_tabs(), {"first", "second"})
+                (self.project / "openspec/changes/parallel").mkdir(parents=True)
+                app.switch_tab(0)
+                app.poll()
+                self.assertFalse(app.local_agents)
+                self.assertEqual([a.key for a in app.store.active({"first", "second"})], ["", ""])
+                for index, name in [(2, "second"), (1, "first")]:
+                    app.switch_tab(index)
+                    await pilot.press("x")
+                    mux.send.assert_called_with(name, "x", True)
+                await pilot.press("ctrl+w")
+                mux.close.assert_called_once_with("first")
+                self.assertEqual(app.store.free_tabs(), {"second"})
+                app.switch_tab(0)
+                await pilot.press("f3")
+                self.assertEqual(app.screen.selected_entry().key, "second")
+                self.assertIn("Incidencia", app.screen.items[0][2].plain)
+                await pilot.press("enter")
+                self.assertEqual(app.terminal.name_id, "second")
+                self.assertEqual(len(app.pages), 2)
+                self.assertEqual(mux.start.call_count, 2)
+
+    async def test_issue_retry(self):
+        app = self.app
+        log = self.root / "missing.log"
+        files = [Attachment(log.name, log)]
+        mux = self.mock_sessions("success")
+        mux.start.side_effect = [OSError("tmux"), "vanished", "success"]
+        app.prefs.tool = "claude"
+        with patch("panel.app.shutil.which", return_value="/fake") as which, \
+                patch("panel.widgets.read_clipboard", return_value=("", files)), patch.object(app, "notify") as notify:
+            async with app.run_test(size=(110, 30)) as pilot:
+                app.open_project(self.project)
+                origin = app.active_page
+                app.action_issue()
+                await pilot.press("a", "ctrl+v")
+                for failure, lang, reason, calls in [
+                    ("root", "es", "Carpeta no disponible", 0),
+                    ("tool", "en", "Claude Code · Not installed", 0),
+                    ("file", "es", "No se pudieron preparar los adjuntos", 0),
+                    ("tmux", "en", "Could not start", 1),
+                    ("vanished", "es", "No se pudo iniciar", 2),
+                ]:
+                    app.prefs.language = lang
+                    which.side_effect = lambda tool: None if tool == "claude" and failure == "tool" else "/fake"
+                    if calls:
+                        log.write_text("trace")
+                    with patch("panel.app.os.access", return_value=failure != "root"):
+                        await pilot.press("ctrl+s")
+                    self.assertIn(reason, notify.call_args.args[0])
+                    if failure == "file":
+                        self.assertIn(log.name, notify.call_args.args[0])
+                    self.assertEqual(app.screen.query_one(TextArea).text, "a")
+                    self.assertEqual(app.screen.attachments, files)
+                    self.assertIs(app.active_page, origin)
+                    self.assertEqual(len(app.pages), 1)
+                    self.assertEqual(mux.start.call_count, calls)
+                    self.assertEqual(app.store.db.execute("SELECT count(*) FROM agents").fetchone()[0], 0)
+                    self.assertFalse(app.store.free_tabs())
+                await pilot.press("ctrl+enter")
+                self.assertEqual(app.agent.name, "success")
+                self.assertEqual(mux.start.call_count, 3)
+                self.assertEqual(app.store.free_tabs(), {"success"})
+                self.assertIn(log.name, mux.start.call_args.args[3])
+
+    async def test_issue_submission(self):
+        app = self.app
+        app.prefs.tool, app.prefs.free_tool = "claude", "pi"
+        app.prefs.full_permissions = True
+        app.prefs.save(app.store.home)
+        mux = self.mock_sessions("report")
+        with patch("panel.app.shutil.which", return_value="/fake"), patch.object(app, "workspace") as branch, \
+                patch.object(specs, "prepare") as prepare:
+            async with app.run_test() as pilot:
+                app.open_project(self.project)
+                app.action_issue()
+                await pilot.pause()
+                form = app.screen
+                form.query_one(TextArea).load_text("error")
+                form.action_submit()
+                form.action_submit()
+                await pilot.pause()
+                mux.start.assert_called_once_with(self.project, "issue", "", "error", tool="claude",
+                                                  language="es", images=(), full_permissions=True)
+                self.assertEqual((app.agent.tool, app.agent.mode, app.agent.key), ("claude", "issue", ""))
+                self.assertEqual(len(app.pages), 2)
+                branch.assert_not_called()
+                prepare.assert_not_called()
+                await pilot.press("ctrl+n")
+                self.assertEqual(app.screen.query_one(Select).value, "pi")
+                self.assertEqual((app.prefs.tool, app.prefs.free_tool), ("claude", "pi"))
+                saved = Preferences.load(app.store.home)
+                self.assertEqual((saved.tool, saved.free_tool), ("claude", "pi"))
 
     async def test_free_session_without_active_project(self):
         app = self.app

@@ -114,7 +114,7 @@ class RecentPanel:
             row.append(title, "bold")
             row.truncate(width, overflow="ellipsis")
             return row
-        folder = Text(self.tr("Sesión libre") if agent and agent.mode == "free" else project.name or "/",
+        folder = Text(self.tr(agent.tab_label) if agent and agent.standalone else project.name or "/",
                       self.tones["muted"])
         folder.truncate(min(16, width-46) if width >= 53 else 0, overflow="ellipsis", pad=True)
         name = Text(title, "bold")
@@ -180,7 +180,7 @@ class RecentPanel:
                 self.present_shell(agent)
         elif agent.mode == "baseline" and agent.project.is_dir():
             self.open_project(agent.project, agent)
-        elif agent.mode != "free" and self.store.session_spec(agent.project, agent.key):
+        elif not agent.standalone and self.store.session_spec(agent.project, agent.key):
             self.open_project(agent.project, agent)
         else:
             self.open_free_tab(agent)
@@ -297,7 +297,7 @@ class SessionHistory(ModalScreen[Entry]):
             tool = TOOLS.get(entry.tool, "Terminal")
             cwd = self.folders.get(agent.key, agent.project) if agent else conversation.cwd
             project, spec = self.contexts.get(cwd, (cwd,""))
-            if agent and agent.mode == "free":
+            if agent and agent.standalone:
                 spec = ""
             if agent:
                 mode, _, detail = agent.title.partition(" · ")
@@ -315,7 +315,7 @@ class SessionHistory(ModalScreen[Entry]):
             elif agent and agent.mode in ("shell", "baseline"):
                 context = str(project)
             else:
-                context = tr("Sesión libre") + "  ·  " + str(cwd)
+                context = tr(agent.tab_label if agent else "Sesión libre") + "  ·  " + str(cwd)
             first = Text.assemble((mark + " ", color), (tool.ljust(13), "bold " + tones["primary"]),
                                   (title, "bold"))
             first.truncate(max(12, width-len(when)-1), overflow="ellipsis", pad=True)
