@@ -46,6 +46,48 @@ class ProjectTests(unittest.TestCase):
         (nested / "spec.md").write_text("# Acceso")
         self.assertEqual(specs.scan(self.root)[1].key, "specs/user/login")
 
+    def test_search_priority(self):
+        for name in ("cobros", "pago-movil", "pedidos", "validar-pago"):
+            folder = write_change(self.root, name)
+            if name != "validar-pago":
+                (folder / "proposal.md").write_text("Pago")
+            if name in ("cobros", "pago-movil"):
+                (folder / "design.md").write_text("pago pago")
+        items = specs.scan(self.root)
+        with patch.object(specs.Spec, "documents", side_effect=AssertionError):
+            self.assertEqual(specs.search(items, "   "), items)
+        self.assertEqual([s.title for s in specs.search(items, "  PAGO  ")],
+                         ["pago-movil", "validar-pago", "cobros", "pedidos"])
+
+    def test_search_documents(self):
+        for path in ("specs/ventas/pagos/spec.md", "changes/uno/proposal.md",
+                     "changes/dos/design.md", "changes/tres/tasks.md",
+                     "changes/archive/2026-03-01-cuatro/specs/a/b/spec.md"):
+            file = self.root / "openspec" / path
+            file.parent.mkdir(parents=True)
+            file.write_text("Reserva previa")
+        write_change(self.root, "envios")
+        items = specs.scan(self.root) + [specs.Spec("draft", "borrador", self.root)]
+        self.assertEqual([s.title for s in specs.search(items, "reserva previa")],
+                         ["dos", "tres", "uno", "cuatro", "ventas/pagos"])
+        self.assertEqual(specs.search(items, "borrador"), [items[-1]])
+        self.assertEqual([s.title for s in specs.search(items, "  PAGO  ")], ["ventas/pagos"])
+        self.assertEqual([s.title for s in specs.search(items, "[ ]")], ["envios"])
+        for query in ("reserva  previa", "resérva", "2026-03-01"):
+            self.assertEqual(specs.search(items, query), [])
+
+    def test_search_refresh(self):
+        folder = write_change(self.root)
+        cache = {}
+        with patch.object(specs, "read", wraps=specs.read) as read:
+            items = specs.scan(self.root, include_tasks=False)
+            self.assertEqual(specs.search(items, "salida", cache), items)
+            self.assertEqual(specs.search(specs.scan(self.root, include_tasks=False), "archivo", cache), items)
+            read.assert_called_once_with(folder / "proposal.md")
+            (folder / "proposal.md").write_text("Nuevo contrato")
+            self.assertFalse(specs.search(items, "salida", cache))
+            self.assertEqual(specs.search(items, "contrato", cache), items)
+
     def test_skills(self):
         specs.prepare(self.root)
         self.assertEqual(specs.scan(self.root), [])
@@ -207,6 +249,140 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.click("#cancel")
                 self.assertEqual(len(app.screen_stack), 1)
 
+    async def test_search_keyboard_and_language(self):
+        write_change(self.project)
+        app = self.app()
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.open_project(self.project)
+            await pilot.press("shift+tab")
+            field = app.w("spec-search")
+            self.assertIs(app.focused, field)
+            self.assertEqual(field.placeholder, "Buscar nombre o texto…")
+            with patch.object(app, "launch") as launch:
+                await pilot.press("n", "d", "m", "r", "b", "p", "u")
+                launch.assert_not_called()
+            self.assertIs(app.focused, field)
+            self.assertEqual(field.value, "ndmrbpu")
+            self.assertTrue(app.w("empty-list").display)
+            self.assertEqual(app.last["empty-list"], "Sin coincidencias.")
+            app.prefs.language = "en"
+            app.save_settings(app.prefs)
+            await pilot.pause()
+            self.assertEqual(field.placeholder, "Search name or text…")
+            self.assertEqual(app.last["empty-list"], "No matches.")
+            self.assertEqual(field.value, "ndmrbpu")
+
+    async def test_search_categories_and_tabs(self):
+        write_change(self.project, "entrega-rapida")
+        archived = write_change(self.project, "archive/2026-03-01-pedidos")
+        (archived / "design.md").write_text("Fecha de entrega")
+        base = self.project / "openspec/specs/envios"
+        base.mkdir(parents=True)
+        (base / "spec.md").write_text("Entrega a domicilio")
+        write_change(self.project)
+        write_change(self.other, "otro")
+        app = self.app()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#spec-search")
+            await pilot.press(*"entrega")
+            self.assertEqual([s.title for s in app.listed], ["entrega-rapida", "envios", "pedidos"])
+            self.assertEqual(len(app.items), 4)
+            await pilot.click("#changes")
+            self.assertEqual([s.title for s in app.listed], ["entrega-rapida", "pedidos"])
+            await pilot.click("#base")
+            self.assertEqual([s.title for s in app.listed], ["envios"])
+            app.open_project(self.other)
+            await pilot.pause()
+            self.assertEqual(app.w("spec-search").value, "")
+            self.assertEqual([s.title for s in app.listed], ["otro"])
+            app.w("spec-search").value = "otro"
+            await pilot.pause()
+            await pilot.press("ctrl+pageup")
+            self.assertEqual(app.w("spec-search").value, "entrega")
+            self.assertEqual(app.category, "base")
+            self.assertEqual([s.title for s in app.listed], ["envios"])
+            await pilot.press("ctrl+pagedown")
+            self.assertEqual(app.w("spec-search").value, "otro")
+            self.assertEqual(app.current.title, "otro")
+
+    async def test_search_selection_and_map(self):
+        write_change(self.project, "albaranes")
+        folder = write_change(self.project, "cobros")
+        (folder / "proposal.md").write_text("Pago en efectivo")
+        folder = write_change(self.project, "pago-movil")
+        (folder / "proposal.md").write_text("Desde el teléfono")
+        app = self.app()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#next")
+            await pilot.click("#spec-search")
+            field = app.w("spec-search")
+            field.value = "albar"
+            await pilot.pause()
+            self.assertEqual((app.key, app.doc), ("changes/albaranes", 1))
+            self.assertIn("Escribir", app.w("body").source)
+            with patch.object(app, "connect") as connect:
+                field.value = "pago"
+                await pilot.pause()
+                connect.assert_not_called()
+            self.assertIs(app.focused, field)
+            self.assertEqual([s.title for s in app.listed], ["pago-movil", "cobros"])
+            self.assertEqual((app.key, app.doc), ("changes/pago-movil", 0))
+            self.assertEqual(app.w("body").source, "Desde el teléfono")
+            await pilot.click("#map", offset=(2, 0))
+            self.assertEqual(app.key, "changes/cobros")
+            self.assertEqual(app.w("specs").highlighted, 1)
+            self.assertEqual(app.last["map"][1], 1)
+            self.assertEqual(app.w("body").source, "Pago en efectivo")
+            await pilot.click("#next")
+            field.value = "pago en"
+            await pilot.pause()
+            self.assertEqual((app.key, app.doc), ("changes/cobros", 1))
+            self.assertEqual(app.w("specs").highlighted, 0)
+            self.assertEqual(app.last["map"][1], 0)
+
+    async def test_search_empty_and_reset(self):
+        write_change(self.project, "envios")
+        write_change(self.project, "pagos")
+        base = self.project / "openspec/specs/ventas"
+        base.mkdir(parents=True)
+        (base / "spec.md").write_text("Ventas")
+        app = self.app()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#changes")
+            await pilot.click("#spec-search")
+            field = app.w("spec-search")
+            for reset in (("backspace",), ("space", "space", "space")):
+                await pilot.press("x", "y", "z")
+                self.assertEqual(app.last["welcome-title"], "Sin coincidencias.")
+                self.assertEqual(app.w("specs").option_count, 0)
+                self.assertFalse(app.w("map").display)
+                self.assertEqual(app.last["map"][:2], ([], None))
+                self.assertIsNone(app.current)
+                self.assertEqual(app.key, "")
+                self.assertFalse(app.w("body").source)
+                self.assertNotIn("markdown", app.last)
+                self.assertFalse(app.w("detail").display)
+                self.assertEqual(app.last["tasks"], "")
+                await pilot.press("n")
+                self.assertEqual(field.value, "xyzn")
+                await pilot.press("ctrl+a", *reset)
+                self.assertEqual([s.title for s in app.listed], ["envios", "pagos"])
+                self.assertTrue(app.w("map").display)
+                self.assertEqual(len(app.last["map"][0]), 2)
+                self.assertEqual(app.current.title, "envios")
+                self.assertIn("Archivo de salida", app.w("body").source)
+            app.open_project(self.other)
+            field.value = "xyz"
+            await pilot.pause()
+            self.assertEqual(app.last["empty-list"], "Aún no hay cambios.")
+            self.assertTrue(app.w("welcome-action").display)
+
     async def test_mixed_project(self):
         write_change(self.project)
         base = self.project / "openspec/specs/user/login"
@@ -234,6 +410,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
         delta = change / "specs/exportacion"
         delta.mkdir(parents=True)
         (delta / "spec.md").write_text("# Requisitos del cambio")
+        (change / "design.md").write_text("x" * 500_001)
         base = self.project / "openspec/specs/user/login"
         base.mkdir(parents=True)
         (base / "spec.md").write_text("# Acceso")
@@ -252,6 +429,16 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(app.current.done, 1)
             self.assertEqual(len(app.current.tasks), 2)
             self.assertIn("Archivo de salida", app.last["markdown"][2])
+            self.assertIn("no está disponible", app.current.content(app.current.path / "design.md"))
+            field = app.w("spec-search")
+            field.value = "no está disponible"
+            await pilot.pause()
+            self.assertEqual(app.listed, [])
+            field.value = "requisitos del cambio"
+            await pilot.pause()
+            self.assertEqual([s.key for s in app.listed], ["changes/exportar"])
+            await pilot.click("#prev")
+            self.assertIn("Requisitos del cambio", app.w("body").source)
             self.assertTrue(app.w("source").display)
             self.assertFalse(app.w("controls").display)
             self.assertFalse(app.w("create").display)
@@ -260,6 +447,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 start.assert_not_called()
             self.assertEqual([p.name for p in target.iterdir()], [".git"])
             self.assertFalse((target / ".git/index").exists())
+            field.value = ""
             await pilot.click("#base")
             self.assertIn("Acceso", app.last["markdown"][2])
             write_change(target, "local")

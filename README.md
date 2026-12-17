@@ -129,6 +129,10 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 ### Si el proyecto ya existe
 
 - **Con OpenSpec.** Selecciona la raíz o una carpeta dentro de `openspec/`. **Todas** reúne cambios activos, archivados y especificaciones vigentes. Trama puede consultar los documentos de `HEAD` en modo de solo lectura cuando falta la copia local.
+- **Buscar especificaciones.** Haz clic en el campo bajo **Todas**, **Cambios** y **Vigentes** o pulsa **Mayús+Tab** desde la lista. Al escribir, Trama busca el texto literal en el nombre y en los documentos disponibles del filtro activo. Cada pestaña conserva su consulta al cambiar de filtro. Bórrala para recuperar el orden original.
+
+  Por ejemplo, si la lista contiene `cobros`, `pago-movil`, `pedidos` y `validar-pago`, y los documentos de las tres primeras entradas mencionan «pago», al escribir `PAGO` verás primero `pago-movil` y `validar-pago` por nombre, seguidos de `cobros` y `pedidos` por contenido. Cada entrada aparece una sola vez.
+
 - **Sin especificaciones vigentes.** Usa **R · Revisar con Codex**. La revisión de solo lectura busca comportamientos que ya estén implementados. Trama comprueba las evidencias y valida los documentos en una carpeta temporal antes de añadirlos. Revisa el resultado antes de publicarlo.
 
 | Crear con referencias | Importar una base existente |
