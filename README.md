@@ -189,7 +189,7 @@ Las letras se aplican en su vista correspondiente. Cuando escribes dentro de un 
 
 Abre este mismo clon en Trama. El filtro **Vigentes** muestra el comportamiento esperado de cada capacidad. En **Cambios** puedes leer las propuestas archivadas con sus tareas completadas. El [índice de especificaciones](openspec/README.md) enlaza cada capacidad con su implementación, sus pruebas y el cambio archivado.
 
-El catálogo inicial documenta retrospectivamente las funciones existentes. Para los cambios siguientes, parte de los requisitos vigentes y registra solo las diferencias de comportamiento en la nueva propuesta.
+Para preparar este catálogo usamos el módulo de ramas de Trama y comprobamos el resultado en su propia interfaz. El registro inicial documenta retrospectivamente **20 capacidades y 78 escenarios**, con **141 tareas y comprobaciones marcadas como hechas**. Para los cambios siguientes, parte de los requisitos vigentes y registra solo las diferencias de comportamiento en la nueva propuesta.
 
 **Documentación oficial de OpenSpec** · [Primeros pasos](https://github.com/Fission-AI/OpenSpec/blob/main/docs/getting-started.md) · [Conceptos y ciclo de vida](https://github.com/Fission-AI/OpenSpec/blob/main/docs/concepts.md) · [Índice de documentación](https://github.com/Fission-AI/OpenSpec/tree/main/docs)
 

@@ -1,0 +1,14 @@
+schema: spec-driven
+context: |
+  Trama es una interfaz de terminal para Linux. Usamos Python 3.11+, Textual,
+  Git, tmux y SQLite. La interfaz se traduce al español y al inglés.
+  Redacta la propuesta, el diseño, los requisitos y las tareas en español.
+  Conserva las palabras estructurales de OpenSpec en inglés.
+  Consulta openspec/README.md y los requisitos vigentes antes de proponer un cambio.
+  Los datos de sesiones, credenciales, adjuntos y worktrees son locales.
+rules:
+  specs:
+    - Describe comportamiento observable con escenarios WHEN y THEN.
+    - Conserva los escenarios vigentes al modificar un requisito existente.
+  tasks:
+    - Incluye una comprobación reproducible y usa datos de ejemplo aislados.
