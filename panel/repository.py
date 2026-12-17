@@ -201,7 +201,12 @@ class BranchState:
     head: str = ""
     dirty: bool = False
     publication: str = "unknown"
-    counts: str = ""
+    ahead: int | None = None
+    behind: int | None = None
+
+    @property
+    def counts(self):
+        return f"↑{self.ahead} ↓{self.behind}" if self.ahead is not None else ""
 
     @property
     def label(self):
@@ -278,8 +283,8 @@ class Branch:
                          f"{head}...{other}", optional=True)
             if counts:
                 ahead, behind = map(int, counts.split())
-                counts = f"↑{ahead} ↓{behind}"
-            return BranchState(head, dirty, "different", counts)
+                return BranchState(head, dirty, "different", ahead, behind)
+            return BranchState(head, dirty, "different")
         except (GitError, OSError):
             return BranchState()
 
@@ -350,6 +355,31 @@ def integration(branch, state, access, review, verified):
         return base, common == state.head
     except (GitError, OSError):
         return base, None
+
+
+def publication_work(branch, state, access, review, verified):
+    """Return pending push and synchronized work outside the effective base."""
+    if state.dirty:
+        return True, False
+    if not state.head or state.publication == "unknown":
+        return False, False
+    _, included = integration(branch, state, access, review, verified)
+    if included:
+        return False, False
+    if state.publication == "different":
+        return bool(state.ahead), False
+    if not branch.base or state.head == branch.base:
+        return False, False
+    if state.publication == "matching":
+        return False, included is False
+    if included is None:
+        # The remote may not yet have a base branch (e.g. an empty repository).
+        try:
+            common = git(branch.tree, "--no-lazy-fetch", "merge-base", branch.base, state.head)
+        except (GitError, OSError):
+            return False, False
+        return common == branch.base, False
+    return True, False
 
 
 def private_file(path):

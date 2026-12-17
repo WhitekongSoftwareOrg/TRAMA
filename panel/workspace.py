@@ -266,6 +266,7 @@ class Workspace:
         self.project = tab.path
         self.items = specs.scan(self.project, include_tasks=False)
         self.agent = None
+        self.change_filter = "all"
         self.key, self.doc, self.category = tab.key, tab.doc, tab.category
         self.view = tab.view
         self.inspect_git()
@@ -395,6 +396,7 @@ class Workspace:
             if changed:
                 setattr(self.prefs, key, size)
             self.w(key).styles.width = size
+        self.w("change-filters").set_class(sizes.get("left", 28) >= 62, "wide")
         self.w("work").set_class(sizes.get("left", 28) < 28 or width < 103, "compact")
         self.w("files").set_class(sizes.get("files", 27) < 21, "narrow")
         self.w("right").set_class(sizes.get("right", 30) < 28, "narrow")

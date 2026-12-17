@@ -46,6 +46,8 @@ FOOTER_ACTIONS = {
 
 
 class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Progress, App):
+    change_filters = {"all": "Todos", "working": "Trabajando", "push": "Pendientes de subir", "pr": "Por crear PR"}
+    change_filter = "all"
     free_root = Path(__file__).resolve().parents[1]
     normalize_project = staticmethod(specs.project_root)
 
@@ -159,6 +161,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                     yield Button("Todas", id="all")
                     yield Button("Cambios", id="changes")
                     yield Button("Vigentes", id="base")
+                with Vertical(classes="tabs", id="change-filters"):
+                    for status in self.change_filters:
+                        yield Button("", id="filter-" + status)
                 yield Static("", id="spec-header")
                 yield SpecList(id="specs")
                 yield Static("", classes="muted", id="empty-list")
@@ -491,6 +496,18 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                     return agent
         return self.development(item) or next(iter(linked), None)
 
+    def is_working(self, agent):
+        return agent is not None and agent.name in self.working
+
+    def matches_change(self, item, status):
+        if status == "working":
+            return self.is_working(self.preferred_agent(item))
+        if status == "push":
+            return self.pending_push(item.branch)
+        if status == "pr":
+            return self.needs_pr(item.branch)
+        return True
+
     spin_index = 0
     frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
@@ -643,15 +660,19 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.key = item.key
             if self.category != "all" and (item.kind == "specs") != (self.category == "base"):
                 self.category = "all"
-        if self.category == "all":
-            self.listed = sorted(self.items, key=lambda s: s.kind == "archive")
-        else:
-            self.listed = [s for s in self.items if (s.kind == "specs") == (self.category == "base")]
+        self.listed = self.visible_specs()
         if not item and self.listed and not self.agent:
             item = self.listed[0]
             self.key = item.key
         self.layout_panels()
         self.render_specs(item)
+
+    def visible_specs(self):
+        if self.category == "all":
+            return sorted(self.items, key=lambda s: s.kind == "archive")
+        if self.category == "base":
+            return [s for s in self.items if s.kind == "specs"]
+        return [s for s in self.items if s.kind != "specs" and self.matches_change(s, self.change_filter)]
 
     def render_spec_table(self, item):
         widget = self.w("specs")
@@ -664,7 +685,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             status = state
             mark = {"Hecha": "✓", "Espera respuesta": "?"}.get(state, "●" if agent else "▪")
             color = self.state_colors[state]
-            working = agent and agent.name in self.working
+            working = self.is_working(agent)
             if working:
                 mark, color, status = self.frames[0], self.tones["accent"], "Trabajando"
             elif agent and agent.name in self.completed and s.kind != "archive":
@@ -678,7 +699,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             rows.append(widget.compose_row(len(rows), s, label, git_info, working))
         keys = [s.key for s in self.listed]
         opened = item.key if item else None
-        index = keys.index(opened) if item else None
+        index = keys.index(opened) if opened in keys else None
         if rows != self.last.get("specs") or keys != self.last.get("spec-keys"):
             widget.set_rows(keys, rows, opened)
             self.last["specs"] = rows
@@ -688,6 +709,45 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         widget.opened = opened
         self.show(specs=bool(rows), empty_list=not rows)
         return states, index
+
+    def refresh_catalog(self):
+        self.listed = self.visible_specs()
+        self.render_catalog(self.current)
+
+    def render_catalog(self, item):
+        self.w("change-filters").display = self.category == "changes"
+        if self.category == "changes":
+            for status, label in self.change_filters.items():
+                button = self.w("filter-" + status)
+                selected = status == self.change_filter
+                button.set_class(selected, "selected")
+                button.label = ("✓" if selected else "") + self.tr(label)
+        states, index = self.render_spec_table(item)
+        empty = "Sin especificaciones vigentes." if self.category == "base" else "Aún no hay cambios."
+        filtered = self.category == "changes" and self.change_filter != "all"
+        self.change("empty-list", "Sin coincidencias." if filtered else empty)
+        self.w("map").display = bool(states) or not filtered
+        for category in ("all", "base", "changes"):
+            self.w(category).set_class(self.category == category, "selected")
+        columns = max(8, min(15, (int(self.w("right").styles.width.value) - 5) // 2))
+        if (states, index, columns) != self.last.get("map"):
+            self.w("map").columns = columns
+            self.w("map").draw(states, index)
+            self.last["map"] = (states, index, columns)
+        legend = Text()
+        labels = [("Pendiente","Pendiente"),("En curso","Curso"),("En revisión","Revisión"),("Hecha","Hecha")]
+        if self.category == "base":
+            labels = []
+        if "Espera respuesta" in states:
+            labels.append(("Espera respuesta", "Espera respuesta"))
+        if "Vigente" in states:
+            labels.append(("Vigente", "Vigente"))
+        for i, (state, label) in enumerate(labels):
+            if i:
+                legend.append("  " if i % 2 else "\n")
+            legend.append("■ ", self.state_colors[state])
+            legend.append(self.tr(label), self.tones["muted"])
+        self.change("legend", legend)
 
     def render_specs(self, item):
         locked = specs.read_only(self.project, self.items)
@@ -711,29 +771,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 description = "Instala Codex para generar las especificaciones del código existente."
         self.change("welcome-title", title)
         self.change("welcome-text", description)
-        states, index = self.render_spec_table(item)
-        self.change("empty-list", "Sin especificaciones vigentes." if self.category == "base" else "Aún no hay cambios.")
-        for category in ("all", "base", "changes"):
-            self.w(category).set_class(self.category == category, "selected")
-        columns = max(8, min(15, (int(self.w("right").styles.width.value) - 5) // 2))
-        if (states, index, columns) != self.last.get("map"):
-            self.w("map").columns = columns
-            self.w("map").draw(states, index)
-            self.last["map"] = (states, index, columns)
-        legend = Text()
-        labels = [("Pendiente","Pendiente"),("En curso","Curso"),("En revisión","Revisión"),("Hecha","Hecha")]
-        if self.category == "base":
-            labels = []
-        if "Espera respuesta" in states:
-            labels.append(("Espera respuesta", "Espera respuesta"))
-        if "Vigente" in states:
-            labels.append(("Vigente", "Vigente"))
-        for i, (state, label) in enumerate(labels):
-            if i:
-                legend.append("  " if i % 2 else "\n")
-            legend.append("■ ", self.state_colors[state])
-            legend.append(self.tr(label), self.tones["muted"])
-        self.change("legend", legend)
+        self.render_catalog(item)
         self.track_change(item)
         self.render_trail(item)
         self.render_tasks(item)
@@ -836,7 +874,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                     and (agent.name in self.waiting or agent.mode == "develop" and agent.name not in self.failed)):
                 self.connect(agent)
                 return
-        if self.current and self.w("left").display:
+        if self.current in self.listed and self.w("left").display:
             self.w("specs").highlighted = self.listed.index(self.current)
             self.w("specs").focus()
         elif self.current:
@@ -1191,7 +1229,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             case "tree-root":
                 self.active_page.original = not self.active_page.original
                 self.arrange_sidebars()
+            case "filter-all" | "filter-working" | "filter-push" | "filter-pr":
+                self.change_filter = id.removeprefix("filter-")
+                self.refresh_catalog()
             case "all" | "base" | "changes":
+                self.change_filter = "all"
                 self.category = id
                 self.select("")
                 if self.size.width < 80:

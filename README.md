@@ -188,6 +188,16 @@ Con **F4** revisas el avance. Si el agente pide una decisión, **F11** te lleva 
 
 La lista de especificaciones distingue el estado de subida, la integración en `main` y la PR. **Sincronizada** indica que la rama coincide con su copia remota. **En main** indica que sus cambios ya están integrados. En una PR abierta, pulsa **Comprobar conflictos** para simular la fusión y ver los archivos afectados. Si hay conflictos, puedes abrir el agente elegido en **F9** y dirigir la resolución desde la conversación.
 
+### Filtrar Cambios por estado
+
+Cada vez que entras en **Cambios**, **Todos** muestra los borradores y las propuestas activas y archivadas. Elige un filtro con un clic o con **Tab** e **Intro**. La lista y el mapa se actualizan juntos y el documento sigue abierto aunque su fila desaparezca.
+
+- **Trabajando** muestra los cambios con un agente activo. Si Claude Code está editando *Reservar butacas*, también verás esa rama en **Pendientes de subir**.
+- **Pendientes de subir** incluye las ediciones locales y los commits que quedan por publicar. Una rama que solo está atrasada queda fuera.
+- **Por crear PR** muestra ramas sincronizadas con trabajo pendiente de integrar cuando el proveedor confirma que no tienen solicitud asociada. Si *Avisar de vacantes* cumple esas condiciones y *Validar entradas* ya tiene una PR abierta, solo aparece la primera. Una solicitud cerrada sin fusionar tampoco cuenta como ausencia.
+
+Si falla la consulta al proveedor, puedes seguir leyendo todos los cambios en **Todos**.
+
 ## Agentes en paralelo
 
 Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independiente. En **Agente** puedes elegir entre los clientes instalados. Por ejemplo, deja **Codex** en **F9** para las especificaciones y elige **Pi** para las sesiones libres. La primera vez se propone el agente de F9. Tras abrir la sesión, Trama recuerda tu elección para las siguientes, incluso al cambiar de proyecto o reiniciar.

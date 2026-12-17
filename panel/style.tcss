@@ -195,6 +195,12 @@ ModalScreen { align: center middle; background: $ink 70%; }
 #work.compact #tasks { margin-top: 0; }
 #work.compact #welcome { padding: 0 1; }
 #source { height: 3; color: $warning; content-align: left middle; }
+#change-filters { height: 4; margin: 0 0 1 0; }
+#change-filters Button { width: 100%; }
+#change-filters.wide { layout: horizontal; height: 1; }
+#change-filters.wide Button { width: 1fr; }
+#change-filters.wide #filter-all { width: 9; }
+#change-filters.wide #filter-push { width: 22; }
 #filters #all { width: 7; }
 #filters #changes { width: 9; }
 #filters #base { width: 10; }

@@ -213,6 +213,8 @@ class GitPanel:
         self.branches = {}
         self.git_states = {}
         self.branch_details = {}
+        self.publication = {}
+        self.publication_access = None
         self.remote_url = ""
         self.status_cache = {}
         self.status_pending = set()
@@ -434,6 +436,7 @@ class GitPanel:
         self.next_probe = self.next_status = 0
         self.git_states.clear()
         self.branch_details.clear()
+        self.publication.clear()
         self.status_cache.clear()
         self.main_states.clear()
         self.comparisons.clear()
@@ -466,18 +469,19 @@ class GitPanel:
     @work(exclusive=True, group="git-reviews")
     async def refresh_reviews(self, epoch, forge, names, heads):
         cached = self.review_cache.get(forge)
-        revision = {name: (heads or {}).get(name) for name in names | {"main"}}
+        revision = (frozenset(names), heads)
         if cached and monotonic() < cached[0] and revision == cached[1]:
             due, _, reviews = cached
         else:
             try:
                 reviews = await asyncio.to_thread(forge.reviews, names)
-            except git.GitError:
+            except (git.GitError, OSError):
                 return
             due = monotonic() + 240
-            self.review_cache[forge] = due, revision, reviews
-        if epoch != self.git_epoch or self.forge != forge:
+        if (epoch != self.git_epoch or self.forge != forge or names != self.branches.keys()
+                or heads != self.access.heads):
             return
+        self.review_cache[forge] = due, revision, reviews
         self.reviews = reviews
         for name, review in reviews.items():
             result = self.comparisons.get(name)
@@ -488,26 +492,62 @@ class GitPanel:
         for name in names:
             self.review_due[forge, name] = due
         self.next_status = 0
+        self.refresh_publication_filter()
+
+    def refresh_publication_filter(self):
+        if self.project and self.category == "changes" and self.change_filter in ("push", "pr"):
+            self.refresh_catalog()
+
+    def pending_push(self, name):
+        return (self.publication_access == self.access
+                and self.publication.get(name, (False, False))[0])
+
+    def needs_pr(self, name):
+        if (self.publication_access != self.access or not self.publication.get(name, (False, False))[1]
+                or not self.forge or name in self.reviews or self.store.review(self.forge, name)):
+            return False
+        cached = self.review_cache.get(self.forge)
+        return bool(cached and monotonic() < cached[0]
+                    and cached[1] == (self.branches.keys(), self.access.heads)
+                    and name not in cached[2])
 
     @work(exclusive=True, group="git-status", exit_on_error=False)
     async def branch_states(self, epoch, branches, access):
         reviews = self.reviews.copy()
+        known = {}
+        for name in branches:
+            review = reviews.get(name)
+            if review:
+                known[name] = ReviewStatus(review.target, int(review.number), review.state, review.head)
+            elif self.forge:
+                known[name] = self.store.review_status(self.project, name, self.forge)
+            else:
+                known[name] = ReviewStatus()
+        verified = {name for name, review in known.items()
+                    if (entry := self.status_cache.get(((epoch, name, review.head), review)))
+                    and entry[1] and monotonic() < entry[0]}
 
         def inspect():
             states = {name: b.inspect(access) for name, b in branches.items()}
             main = {name: b.main_status(access, states[name], reviews.get(name)) for name, b in branches.items()}
-            return states, main
+            publication = {name: git.publication_work(b, states[name], access, known[name],
+                                                       name in reviews or name in verified)
+                           for name, b in branches.items()}
+            return states, main, publication
 
-        states, main = await asyncio.to_thread(inspect)
+        states, main, publication = await asyncio.to_thread(inspect)
         if self.is_running and epoch == self.git_epoch:
             self.reading_status = False
-            if access != self.access:
+            if access != self.access or branches != self.branches or reviews != self.reviews:
                 self.next_status = 0
                 self.update_git()
                 return
+            self.publication = publication
+            self.publication_access = access
             self.branch_details = states
             self.main_states = main
             self.git_states = {name: state.label for name, state in states.items()}
+            self.refresh_publication_filter()
             self.track_change(self.current)
             self.render_trail(self.current)
 
@@ -567,6 +607,7 @@ class GitPanel:
                 result = None
         if result and result.number:
             self.store.save_review(self.project, branch.name, forge, result)
+            self.refresh_publication_filter()
             self.render_review(branch.name)
             known = result
         # A form is only a hint, even if the API has not found its PR yet.
@@ -715,6 +756,7 @@ class GitPanel:
             key = forge, branch
             self.review_pending.discard(key)
             self.review_due[key] = monotonic() + 120
+            self.refresh_publication_filter()
             if self.current and self.current.branch == branch and self.forge == forge:
                 self.render_review(branch)
                 self.render_trail(self.current)
