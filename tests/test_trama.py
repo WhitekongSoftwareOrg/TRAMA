@@ -62,6 +62,73 @@ class ProjectTests(unittest.TestCase):
         self.addCleanup(dirs.cleanup)
         self.root = Path(dirs.name)
 
+    def test_delete_target(self):
+        folder, current = imported_change(self.root)
+        change, base = specs.scan(self.root)
+        self.assertEqual(change.deletion_target(self.root), folder)
+        self.assertEqual(base.deletion_target(self.root), current)
+        for item in (replace(change, kind="archive"), replace(change, kind="draft"),
+                     replace(change, source=specs.Snapshot("HEAD", {})),
+                     replace(change, name="archive", path=folder.parent / "archive"),
+                     replace(change, name="../changes/exportar")):
+            self.assertIsNone(item.deletion_target(self.root))
+        current.chmod(0o444)
+        self.assertIsNone(base.deletion_target(self.root))
+        (folder / ".linked").symlink_to(current)
+        self.assertIsNone(change.deletion_target(self.root))
+        current.unlink()
+        current.symlink_to(folder / "tasks.md")
+        self.assertIsNone(base.deletion_target(self.root))
+
+    def test_delete_stale(self):
+        folder, current = imported_change(self.root)
+        change, base = specs.scan(self.root)
+        delta = folder / "specs/informes/spec.md"
+        for alter in (lambda: delta.write_text("changed"),
+                      lambda: (folder / ".new").touch(),
+                      lambda: delta.chmod(0o444)):
+            request = specs.Deletion.prepare(change, self.root)
+            alter()
+            with self.assertRaises(specs.DocumentConflict), request.verified_parent():
+                self.fail("stale confirmation")
+            self.assertTrue((folder / "proposal.md").exists())
+        request = specs.Deletion.prepare(base, self.root)
+        original = current.rename(current.with_suffix(".old"))
+        current.write_bytes(original.read_bytes())
+        with self.assertRaises(specs.DocumentConflict), request.verified_parent():
+            self.fail("replaced file")
+        request = specs.Deletion.prepare(base, self.root)
+        moved = current.parent.rename(current.parent.with_name("moved"))
+        current.parent.symlink_to(moved)
+        with self.assertRaises(specs.DocumentConflict), request.verified_parent():
+            self.fail("replaced directory")
+        self.assertTrue(current.is_file())
+
+    def test_delete_scope(self):
+        folder, current = imported_change(self.root)
+        other, copy = imported_change(self.root / "other")
+        archived = write_change(self.root, "archive/exportar")
+        child = current.parent / "pagos/spec.md"
+        child.parent.mkdir()
+        note = current.parent / "notas.md"
+        child.write_text("child")
+        note.write_text("note")
+        base = specs.locate(specs.scan(self.root), "specs/informes")
+        specs.Deletion.prepare(base, self.root).delete()
+        self.assertFalse(current.exists())
+        self.assertEqual(child.read_text(), "child")
+        self.assertEqual(note.read_text(), "note")
+        self.assertTrue((folder / "specs/informes/spec.md").exists())
+        current.write_text("restored")
+        (folder / ".openspec.yaml").touch()
+        (folder / "untracked").touch()
+        (folder / "tasks.md").write_text("- [x] A\n- [ ] B\n- [ ] C")
+        specs.Deletion.prepare(specs.scan(self.root)[0], self.root).delete()
+        self.assertFalse(folder.exists())
+        self.assertEqual(current.read_text(), "restored")
+        for path in (other / "proposal.md", copy, archived / "tasks.md"):
+            self.assertTrue(path.is_file())
+
     def test_complete_guards(self):
         folder, current = imported_change(self.root)
         prior = current.read_text()
@@ -348,6 +415,133 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(app.store.db.close)
         app.start = self.project
         return app
+
+    async def test_delete_cancel(self):
+        folder, current = imported_change(self.project)
+        (folder / "design.md").write_text("Diseño")
+        app = self.app()
+        async with app.run_test(size=(120, 38)) as pilot:
+            app.open_project(self.project)
+            app.select("changes/exportar")
+            await pilot.pause()
+            await pilot.click("#next")
+            app.w("specs").focus()
+            await pilot.press("down")
+            self.assertNotEqual(app.w("specs").highlighted_option.id, app.key)
+            self.assertTrue(await pilot.click("#delete-spec"))
+            self.assertEqual(app.focused.id, "cancel")
+            message = str(app.screen.query_one("#delete-message").content)
+            self.assertIn(str(folder), message)
+            self.assertIn("sin seguimiento", message)
+            await pilot.click("#cancel")
+            self.assertEqual(app.w("body").source, "Diseño")
+            self.assertTrue(folder.exists())
+            app.prefs.language = "en"
+            app.localize()
+            await pilot.click("#base")
+            app.w("delete-spec").focus()
+            await pilot.press("enter")
+            self.assertEqual(str(app.focused.label), "Cancel")
+            message = str(app.screen.query_one("#delete-message").content)
+            self.assertIn(str(current), message)
+            self.assertIn("Only this spec.md", message)
+            await pilot.press("escape")
+            self.assertEqual(app.current.name, "informes")
+            self.assertEqual(app.w("body").source, current.read_text())
+
+    async def test_delete_blockers(self):
+        folder = write_change(self.project)
+        app = self.app()
+        async with app.run_test(size=(120, 38)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            item = app.current
+            await pilot.click("#edit-doc")
+            await pilot.press("x")
+            self.assertIn("sin guardar", app.delete_blocker(item, self.project))
+            self.assertFalse(app.delete_blocker(item, self.other))
+            await pilot.press("escape")
+            await pilot.click("#discard")
+            await pilot.pause()
+            for reason in ("agente", "cierre"):
+                app.delete_spec()
+                await pilot.pause()
+                request = app.pending_delete
+                if reason == "agente":
+                    app.agents = [Agent("busy", self.project, "develop", item.key, "[]")]
+                    app.working.add("busy")
+                else:
+                    app.closing_roots.add(self.project)
+                with patch.object(app, "notify") as notify:
+                    app.confirm_delete(request)
+                    self.assertIn(reason, notify.call_args.args[0])
+                self.assertTrue(folder.exists())
+                app.working.clear()
+                app.agents = []
+                app.closing_roots.clear()
+                await pilot.press("escape")
+            app.delete_spec()
+            await pilot.pause()
+            request = app.pending_delete
+            with patch.object(specs.Deletion, "delete") as delete:
+                await pilot.click("#confirm-delete")
+                app.confirm_delete(request)
+                delete.assert_called_once()
+
+    async def test_delete_search(self):
+        app = self.catalog_app(1, current=1)
+        async with app.run_test(size=(120, 38)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            self.assertTrue(await pilot.click("#base"))
+            app.w("spec-search").value = "base-001"
+            await pilot.pause()
+            await pilot.click("#delete-spec")
+            await pilot.click("#confirm-delete")
+            self.assertEqual(app.category, "base")
+            self.assertEqual(app.active_page.query, "base-001")
+            self.assertEqual(app.last["empty-list"], "Sin coincidencias.")
+            self.assertEqual(app.w("map").keys, [])
+            self.assertFalse(app.w("body").source)
+            self.assertIsNone(app.current)
+            app.w("spec-search").value = ""
+            await pilot.pause()
+            self.assertFalse(app.listed)
+        again = self.app()
+        async with again.run_test(size=(120, 38)):
+            again.open_project(self.project)
+            self.assertEqual([s.kind for s in again.items], ["changes"])
+
+    async def test_delete_page(self):
+        app = self.catalog_app(101)
+        async with app.run_test(size=(120, 38)) as pilot:
+            app.open_project(self.project)
+            await pilot.click("#changes")
+            await pilot.press("end", "enter")
+            self.assertEqual(app.key, "changes/cambio-101")
+            await pilot.click("#delete-spec")
+            await pilot.click("#confirm-delete")
+            self.assertEqual(app.w("specs").option_count, 100)
+            self.assertEqual(len(app.w("map").keys), 100)
+            self.assertEqual(app.key, "changes/cambio-001")
+            self.assertEqual(app.last["markdown"][1], app.current.path / "proposal.md")
+
+    async def test_delete_failure(self):
+        folder = write_change(self.project)
+        app = self.app()
+        app.prefs.language = "en"
+        async with app.run_test(size=(120, 38)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#delete-spec")
+            with patch("panel.specs.os.unlink", side_effect=OSError(5, "disk error")), patch.object(app, "notify") as notify:
+                await pilot.click("#confirm-delete")
+                message = notify.call_args.args[0]
+                self.assertIn(str(folder / "proposal.md"), message)
+                self.assertIn("Input/output error", message)
+                self.assertNotIn("Deletion complete", str(notify.call_args_list))
+            self.assertEqual(app.current.path, folder)
+            self.assertEqual(app.w("body").source, (folder / "proposal.md").read_text())
 
     async def test_complete_imported_change(self):
         folder, current = imported_change(self.project)
