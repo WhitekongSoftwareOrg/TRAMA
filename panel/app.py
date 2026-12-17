@@ -9,6 +9,7 @@ import subprocess
 from rich.text import Text
 from textual.app import App
 from textual.binding import Binding
+from textual.css.scalar import Scalar
 from textual.containers import Vertical, Horizontal, VerticalScroll, Center
 from textual.widgets import Button, OptionList, Static
 
@@ -184,6 +185,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                         yield Button("Cerrar", id="close-dead")
                         yield Button("⛶ F6", id="expand")
                     yield Console(id="terminal", markup=False)
+                with Vertical(id="shell-panel"):
+                    with Horizontal(classes="tabs", id="shell-tools"):
+                        yield Static("Terminal", id="shell-title")
+                        yield Button("Copiar", id="copy-shell", tooltip="Ctrl+C")
+                        yield Button("Pegar", id="paste-shell", tooltip="Ctrl+V")
+                        yield Button("Ocultar", id="hide-shell", tooltip="F5")
+                    yield Console(id="shell-terminal", markup=False)
             yield Divider("┃", name="right", id="split-right")
             with VerticalScroll(id="right"):
                 yield Static("ACTIVIDAD", id="activity-label", classes="section")
@@ -223,12 +231,14 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             yield Static("", id="credit", markup=False)
 
     def on_mount(self):
-        self.terminal = self.query_one(Console)
+        self.terminal = self.w("terminal")
+        self.bottom = self.w("shell-terminal")
         self.w("scenery").start_playback()
         self.labels = {}
         for id in ("home", "settings", "quit", "add", "first", "create", "edit", "develop", "resume",
                    "close-dead", "upload", "begin", "show-specs", "progress", "show-files", "projects-label",
                    "first-copy", "hint", "specs-label", "activity-label", "progress-head",
+                   "copy-shell", "paste-shell", "hide-shell",
                    "files-label", "no-files", "services-label", "show-services", "dev-ports", "all-ports", "clone", "free", "no-recent"):
             widget = self.w(id)
             self.labels[id] = str(widget.label) if isinstance(widget, Button) else str(widget.content)
@@ -515,6 +525,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         except ERRORS:
             sessions = {a.name for a in self.agents}
         self.agents = self.store.active(sessions)
+        if self.bottom.name_id and self.bottom.name_id not in sessions:
+            self.hide_shell()
         self.update_activity()
         if self.active_page.free:
             self.poll_free_tab()
@@ -807,6 +819,17 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.push_screen(SessionHistory(), lambda entry: self.resume_recent(entry) if entry else None)
 
     def action_shell(self):
+        if not self.project or len(self.screen_stack) != 1:
+            return
+        if self.bottom.name_id:
+            if self.focused is self.bottom:
+                self.hide_shell()
+            else:
+                if self.view != "full":
+                    self.view = "main"
+                    self.layout_panels()
+                self.bottom.focus(scroll_visible=False)
+            return
         self.open_independent("shell")
 
     def action_free(self):
@@ -821,27 +844,61 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             return
         self.open_independent("baseline")
 
+    def independent_session(self, mode):
+        if mode != "free":
+            for agent in self.store.active(self.mux.sessions()):
+                if agent.project == self.project and agent.mode == mode:
+                    return agent
+        tool = {"shell": "shell", "baseline": "codex"}.get(mode, self.prefs.tool)
+        folder = self.free_root if mode == "free" else self.project
+        name = self.mux.start(folder, mode, "", tool=tool, language=self.prefs.language)
+        self.store.remember(name, folder, mode, "", [], tool)
+        return self.store.active({name})[0]
+
     def open_independent(self, mode):
         if (not self.project and mode != "free") or len(self.screen_stack) != 1:
             return
         try:
-            if mode in ("shell", "baseline"):
-                current = next((a for a in self.local_agents if a.mode == mode
-                                and a.name in self.mux.sessions()), None)
-                if current:
-                    self.connect(current)
-                    return
-            tool = {"shell": "shell", "baseline": "codex"}.get(mode, self.prefs.tool)
-            folder = self.free_root if mode == "free" else self.project
-            name = self.mux.start(folder, mode, "", tool=tool, language=self.prefs.language)
-            self.store.remember(name, folder, mode, "", [], tool)
-            agent = self.store.active({name})[0]
+            agent = self.independent_session(mode)
             if mode == "free":
                 self.open_free_tab(agent)
+            elif mode == "shell":
+                self.present_shell(agent)
             else:
                 self.connect(agent)
         except ERRORS as exc:
             self.notify(self.tr(str(exc)), title=self.tr("No se pudo abrir la sesión"), severity="error")
+
+    def present_shell(self, agent):
+        if self.prefs.shell_layout == "center":
+            self.hide_shell(refocus=False)
+            self.connect(agent)
+            return
+        if self.terminal.name_id == agent.name:
+            self.agent = None
+            self.terminal.connect(self.mux, "", clear_selection=False)
+        if self.view != "full":
+            self.view = "main"
+        panel = self.w("shell-panel")
+        if self.bottom.name_id != agent.name:
+            self.bottom.connect(self.mux, agent.name, clear_selection=False)
+            panel.display = True
+            panel.styles.height = 1
+            # Compacting the toolbar before the panel takes up space briefly
+            # enlarges the reader and clamps its scroll position near the end.
+            panel.styles.animate("height", Scalar.parse("30vh"), duration=.18, easing="out_cubic",
+                                 on_complete=lambda: self.w("center").set_class(panel.display, "split"))
+        self.poll()
+        self.bottom.focus(scroll_visible=False)
+
+    def hide_shell(self, *, refocus=True):
+        if self.bottom.name_id:
+            self.bottom.connect(self.mux, "", clear_selection=False)
+            self.w("shell-panel").display = False
+            self.w("center").remove_class("split")
+            if refocus and self.w("center").display:
+                upper = self.terminal if self.agent else self.w("reader" if self.current else "begin")
+                upper.focus(scroll_visible=False)
 
     def connect(self, agent):
         self.agent = agent
@@ -858,7 +915,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
     def paint(self):
         if self.terminal.is_attached and self.at_home and self.history_scan and self.history_scan.done():
             self.finish_history()
-        if self.terminal.is_attached and self.agent and self.w("center").display and len(self.screen_stack) == 1:
+        if not self.terminal.is_attached or len(self.screen_stack) != 1 or not self.w("center").display:
+            return
+        if self.bottom.name_id:
+            self.bottom.paint()
+        if self.agent:
             self.terminal.paint()
             if self.terminal.dead:
                 self.show(close_dead=True)
@@ -962,12 +1023,16 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             case "copy-doc":
                 if self.current and self.w("body").source:
                     self.copy_to_clipboard(self.w("body").source)
-            case "copy-terminal":
-                self.copy_to_clipboard(str(self.terminal.content).rstrip())
-                self.terminal.focus()
-            case "paste-terminal":
-                await self.action_system_paste(terminal=True)
-                self.terminal.focus()
+            case "copy-terminal" | "copy-shell":
+                console = self.bottom if id == "copy-shell" else self.terminal
+                self.copy_to_clipboard(str(console.content).rstrip())
+                console.focus()
+            case "hide-shell":
+                self.hide_shell()
+            case "paste-terminal" | "paste-shell":
+                console = self.bottom if id == "paste-shell" else self.terminal
+                self.screen.set_focus(console)
+                await self.action_system_paste()
             case "agent-alert":
                 self.action_alert()
             case "new-tab":

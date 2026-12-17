@@ -1,3 +1,4 @@
+import asyncio
 import os
 from pathlib import Path
 import tempfile
@@ -57,6 +58,57 @@ class ClipboardUI(unittest.IsolatedAsyncioTestCase):
                     await pilot.press("ctrl+v","ctrl+a","ctrl+c")
                 self.assertEqual(app.clipboard, "uno\ndos")
                 await pilot.press("escape")
+
+    async def test_two_consoles_and_pending_paste(self):
+        app = self.app
+        app.prefs.shell_layout = "bottom"
+        app.store.remember("chat", self.project, "edit", "changes/imagen", [], "codex")
+        app.store.remember("shell", self.project, "shell", "", [], "shell")
+        other = self.root / "otro"
+        other.mkdir()
+        git.configure(other, "Test", "test@example.org")
+        with patch.object(app.mux, "sessions", return_value={"chat", "shell"}), \
+                patch.object(app.mux, "frame", side_effect=lambda name, *_: "0 0 0 0 0\nTexto " + name), \
+                patch.object(app.mux, "send") as send, patch.object(app.mux, "paste") as paste, \
+                patch("panel.clipboard.read_clipboard", return_value=("entrada", [])):
+            async with app.run_test(size=(148, 38)) as pilot:
+                app.open_project(self.project)
+                app.connect(next(a for a in app.agents if a.name == "chat"))
+                await pilot.press("f5")
+                await pilot.pause(.3)
+                for console, name in ((app.bottom, "shell"), (app.terminal, "chat")):
+                    await pilot.click(console)
+                    await pilot.press("a")
+                    send.assert_called_once_with(name, "a", True)
+                    send.reset_mock()
+                    await pilot.mouse_down(console, offset=(1, 0))
+                    await pilot.hover(console, offset=(5, 0))
+                    await pilot.mouse_up(console, offset=(5, 0))
+                    await pilot.press("ctrl+c")
+                    self.assertEqual(app.clipboard, "Texto")
+                    send.assert_not_called()
+                    await pilot.press("ctrl+c", "ctrl+v")
+                    send.assert_called_once_with(name, "C-c", False)
+                    paste.assert_called_once_with(name, "entrada")
+                    send.reset_mock()
+                    paste.reset_mock()
+                await pilot.click("#copy-shell")
+                self.assertEqual(app.clipboard, "Texto shell")
+                await pilot.click("#paste-shell")
+                paste.assert_called_once_with("shell", "entrada")
+                paste.reset_mock()
+                for switch in (lambda: app.screen.set_focus(app.terminal), lambda: app.open_project(other)):
+                    app.screen.set_focus(app.bottom)
+                    pending = asyncio.get_running_loop().create_future()
+                    with patch("panel.clipboard.asyncio.to_thread", new_callable=unittest.mock.Mock, return_value=pending) as read:
+                        task = asyncio.create_task(app.action_system_paste())
+                        await asyncio.sleep(0)
+                        read.assert_called_once()
+                        switch()
+                        pending.set_result(("descartar", []))
+                        await task
+                    await pilot.pause()
+                    paste.assert_not_called()
 
     async def test_select_text_and_paste_into_session(self):
         app = self.app

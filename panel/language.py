@@ -100,6 +100,8 @@ EN = {
     "Cerrar":"Close", "ACTIVIDAD":"ACTIVITY", "PROGRESO":"PROGRESS", "F2 Especificaciones":"F2 Specifications",
     "F4 Progreso":"F4 Progress", "F7 Archivos":"F7 Files", "ARCHIVOS":"FILES", "F9 Ajustes":"F9 Settings",
     "Configuración":"Settings", "Tema":"Theme", "Agente para sesiones nuevas":"Agent for new sessions",
+    "Apertura de la terminal":"Terminal layout", "Vista central":"Center view", "Panel inferior":"Bottom panel",
+    "Ocultar":"Hide",
     "Ninguno instalado":"None installed", "Idioma":"Language", "Fuente monoespaciada":"Monospace font",
     "Usar la del terminal":"Terminal default", "Cambiar la fuente abre Trama en otra ventana de terminal.":"Changing the font opens Trama in a new terminal window.",
     "Cancelar":"Cancel", "Guardar":"Save", "Fuente aplicada en una ventana nueva.":"Font applied in a new window.",

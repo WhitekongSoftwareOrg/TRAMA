@@ -171,7 +171,7 @@ Con **F4** revisas el avance. Si el agente pide una decisión, **F11** te lleva 
 
 ## Agentes en paralelo
 
-Cada pestaña conserva su contexto. **Ctrl+N** crea una sesión libre independiente en la raíz de la instalación de Trama. **F5** abre una shell en el proyecto. Cerrar una pestaña o salir con **F10** deja las sesiones en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
+Cada pestaña conserva su contexto. **Ctrl+N** crea una sesión libre independiente en la raíz de la instalación de Trama. **F5** abre o retoma la shell del proyecto. En **F9 → Apertura de la terminal** elige **Vista central** (inicial) o **Panel inferior** para [consultar un documento o una conversación mientras ejecutas comandos](docs/manual.md#terminal-y-sesiones-libres). Cerrar una pestaña o salir con **F10** deja las sesiones en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
 
 ![Un agente trabaja en las reservas mientras otro solicita una decisión sobre la lista de espera](docs/avisos.png)
 
@@ -231,7 +231,7 @@ Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/ma
 | --- | --- | --- | --- |
 | F1 | Proyectos | F2 | Volver a leer la especificación o abrir la lista |
 | F3 | Buscar sesiones | F4 | Progreso y tareas |
-| F5 | Terminal del proyecto | F6 | Ampliar o restaurar el panel central |
+| F5 | Abrir la terminal del proyecto u ocultar el panel inferior enfocado | F6 | Ampliar o restaurar el panel central |
 | F7 | Archivos | F8 | Diferencias Git |
 | F9 | Ajustes y Git | F10 | Salir y conservar las sesiones |
 | F11 | Abrir el aviso pendiente | F12 | Puertos y Docker |

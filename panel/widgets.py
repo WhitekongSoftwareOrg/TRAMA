@@ -281,9 +281,11 @@ class Console(Static, can_focus=True):
     history = 0
     dead = False
 
-    def connect(self, mux, name):
-        if self.is_mounted:
+    def connect(self, mux, name, *, clear_selection=True):
+        if self.is_mounted and clear_selection:
             self.screen.clear_selection()
+        elif self.is_mounted and self in self.screen.selections:
+            self.screen.selections = {w: s for w, s in self.screen.selections.items() if w is not self}
         self.mux = mux
         self.name_id = name
         self.update("")
@@ -355,6 +357,8 @@ class Console(Static, can_focus=True):
     def on_key(self, event: events.Key):
         event.stop()
         event.prevent_default()
+        if not self.name_id or (self.is_mounted and self.app.focused is not self):
+            return
         key = event.key
         if key in ("shift+pageup", "shift+pagedown"):
             self.scroll_history(self.size.height * (1 if key.endswith("up") else -1))
@@ -379,8 +383,12 @@ class Console(Static, can_focus=True):
 
     def on_paste(self, event: events.Paste):
         event.stop()
+        if self.name_id and self.app.focused is self:
+            self.paste(event.text)
+
+    def paste(self, text):
         self.offset = 0
         try:
-            self.mux.paste(self.name_id, event.text)
+            self.mux.paste(self.name_id, text)
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
             self.notify(str(exc), severity="error")

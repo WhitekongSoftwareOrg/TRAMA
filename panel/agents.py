@@ -206,7 +206,7 @@ class Tmux:
     def start(self, project, mode, key, description="", tool="codex", language="es", *, images=()):
         if mode == "shell":
             shell = shutil.which(os.environ.get("SHELL", "")) or "/bin/sh"
-            return self.spawn(project, [shell, "-i"])
+            return self.spawn(project, [shell, "-i"], keep_failed=False)
         if mode == "baseline":
             codex = shutil.which("codex")
             if not codex:
@@ -237,13 +237,13 @@ class Tmux:
             raise FileNotFoundError(conversation.tool)
         return self.spawn(conversation.cwd, [executable, *conversation.arguments], openspec=openspec)
 
-    def spawn(self, project, argv, openspec=False):
+    def spawn(self, project, argv, openspec=False, *, keep_failed=True):
         env = [f"PATH={BIN}:{os.environ['PATH']}", "OPENSPEC_TELEMETRY=0"] if openspec else []
         name = "cx-" + uuid.uuid4().hex[:16]
         # Multiple arguments use exec directly, without interpreting a path or prompt as shell.
         self.run("new-session", "-d", "-s", name, "-c", str(project), "-x", "90", "-y", "26",
                  "/usr/bin/env", *env, "TERM=tmux-256color", *argv,
-                 ";", "set-option", "-w", "-t", name, "remain-on-exit", "failed")
+                 ";", "set-option", "-w", "-t", name, "remain-on-exit", "failed" if keep_failed else "off")
         return name
 
     def frame(self, name, size, offset=0):

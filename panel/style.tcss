@@ -99,8 +99,16 @@ OptionList:focus > .option-list--option-highlighted { background: $selected-row;
 #tools { height: 3; margin: 0; background: $card; }
 #tools Button { height: 1; margin: 1 0; }
 #agent-title { padding: 0 1; color: $foreground; text-style: bold; }
-#terminal { height: 1fr; padding: 0 1; }
-#terminal:focus { background: $ink; }
+Console { height: 1fr; padding: 0 1; }
+Console:focus { background: $ink; }
+#shell-panel { display: none; max-height: 40%; overflow: hidden; }
+#shell-tools { margin: 0; background: $soft; }
+#shell-title { width: 1fr; height: 1; padding-left: 1; text-style: bold; color: $secondary; }
+#shell-tools Button { width: auto; padding: 0 1; }
+#center.narrow #shell-tools Button { padding: 0; }
+#shell-tools #hide-shell { color: $accent; }
+#center.split #spec-title { max-height: 2; }
+#center.split #git-row, #center.split #branch, #center.split #git-row Button { height: 1; border: none; }
 #right { width: 31; padding: 1 2; background: $card;  scrollbar-size: 1 1; }
 #legend { margin-top: 1; color: $muted; }
 #progress-head { border-top: solid $line; height: 3; padding-top: 1; margin-top: 1; }
@@ -261,6 +269,8 @@ Divider:hover, Divider.drag { background: $accent; color: $ink; }
 #center.narrow #controls.linked Button { width: 100%; max-width: 100%; margin: 0; }
 #center.narrow #controls.linked #resume { column-span: 2; }
 #detail.spacious #docs { margin-top: 1; }
+#center.split.narrow #controls.linked { grid-rows: 1 1; height: 2; }
+#center.split.narrow #controls.linked Button { height: 1; border: none; }
 #clone-panel Input { margin-bottom: 0; }
 #clone-address { height: 3; margin-bottom: 1; }
 #clone-address #repo-url { width: 1fr; }
