@@ -197,6 +197,14 @@ def probe(project, target):
 
 
 @dataclass(frozen=True)
+class BranchState:
+    status: str
+    main: str
+    integrated: bool | None = None
+    pending_push: bool | None = None
+
+
+@dataclass(frozen=True)
 class Branch:
     name: str
     tree: Path
@@ -238,49 +246,63 @@ class Branch:
         return self.summary(access)[0]
 
     def summary(self, access, review=None):
+        state = self.state(access, review)
+        return state.status, state.main
+
+    def integrated_into(self, revision, head, dirty, review):
+        if not revision:
+            return None
+        if dirty:
+            return False
+        ancestor = git(self.tree, "--no-lazy-fetch", "merge-base", head, revision, optional=True)
+        if ancestor == head:
+            return True
+        # Squash and rebase change hashes. Only the exact submitted revision counts.
+        if (review and review.state == "merged" and review.head == head
+                and re.fullmatch(r"[a-f0-9]{40,64}", review.merge_commit)):
+            merged = git(self.tree, "--no-lazy-fetch", "merge-base", review.merge_commit, revision, optional=True)
+            if merged == review.merge_commit:
+                return True
+            if not merged:
+                return None
+        return False if ancestor else None
+
+    def state(self, access, review=None, *, revision=None, github=False):
         try:
             self.check()
             dirty = bool(self.changes())
             head = git(self.tree, "rev-parse", "HEAD")
-            status = self.sync_label(access, dirty, head)
-            if status == "Sin publicar" and review:
-                status = "Sin rama remota"
+            status, pending = self.sync_status(access, dirty, head, review)
             main = ((access.heads or {}).get("main") if access.remote else
                     git(self.tree, "rev-parse", "--verify", "refs/heads/main", optional=True))
+            integrated = self.integrated_into(revision, head, dirty, review)
             if not main:
-                return status, "main sin comprobar" if access.remote and access.heads is None else "Sin rama main"
-            if dirty or head == self.base:
-                return status, "Pendiente en main"
-            ancestor = git(self.tree, "--no-lazy-fetch", "merge-base", head, main, optional=True)
-            if ancestor == head:
-                return status, "En main"
-            # Squash and rebase change the original hashes. Only trust the merge
-            # commit for the exact submitted revision, never for later local changes.
-            if (review and review.state == "merged" and review.head == head
-                    and re.fullmatch(r"[a-f0-9]{40,64}", review.merge_commit)):
-                merged = git(self.tree, "--no-lazy-fetch", "merge-base", review.merge_commit, main, optional=True)
-                if merged == review.merge_commit:
-                    return status, "En main"
-            return status, "Fuera de main" if ancestor else "main sin comprobar"
+                label = "main sin comprobar" if access.remote and access.heads is None else "Sin rama main"
+            elif dirty or head == self.base:
+                label = "Pendiente en main"
+            else:
+                in_main = integrated if main == revision else self.integrated_into(main, head, dirty, review)
+                label = {True: "En main", False: "Fuera de main", None: "main sin comprobar"}[in_main]
+            return BranchState(status, label, integrated, pending if github else None)
         except (GitError, OSError):
-            return "⚠ Revisar rama", "main sin comprobar"
+            return BranchState("⚠ Revisar rama", "main sin comprobar")
 
-    def sync_label(self, access, dirty, head):
+    def sync_status(self, access, dirty, head, review):
         if not access.remote:
-            return "Modificada · local" if dirty else "Solo local"
+            return ("Modificada · local" if dirty else "Solo local"), None
         if access.heads is None:
-            return "Modificada · local" if dirty else "Sin comprobar"
+            return ("Modificada · local" if dirty else "Sin comprobar"), None
         other = access.heads.get(self.name)
         if not other:
-            return "Sin publicar"
+            return ("Sin rama remota" if review else "Sin publicar"), True
         if other == head:
-            return "Modificada" if dirty else "Sincronizada"
+            return ("Modificada" if dirty else "Sincronizada"), dirty
         counts = git(self.tree, "--no-lazy-fetch", "rev-list", "--left-right", "--count",
                      f"{head}...{other}", optional=True)
         if not counts:
-            return "Remoto distinto"
+            return "Remoto distinto", True if dirty else None
         ahead, behind = map(int, counts.split())
-        return ("Modif. " if dirty else "") + f"↑{ahead} ↓{behind}"
+        return ("Modif. " if dirty else "") + f"↑{ahead} ↓{behind}", dirty or ahead > 0
 
 
 def private_file(path):

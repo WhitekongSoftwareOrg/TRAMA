@@ -404,6 +404,20 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             return "Espera respuesta"
         return item.state(any(a.name in self.working for a in self.linked(item)))
 
+    def catalog_order(self, item):
+        # Use OpenSpec progress before transient agent badges or translation.
+        progress = item.state()
+        state = self.git_states.get(item.branch)
+        if progress == "Pendiente":
+            priority = 0
+        elif (progress == "Hecha" and item.branch and state
+              and state.integrated is False and state.pending_push is True):
+            priority = 1
+        else:
+            priority = 2
+        # Keep the previous archive-last order within each stable group.
+        return priority, item.kind == "archive"
+
     def preferred_agent(self, item):
         linked = self.linked(item)
         for group in (self.waiting, self.working, self.completed):
@@ -569,7 +583,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             if self.category != "all" and (item.kind == "specs") != (self.category == "base"):
                 self.category = "all"
         if self.category == "all":
-            self.listed = sorted(self.items, key=lambda s: s.kind == "archive")
+            self.listed = sorted(self.items, key=self.catalog_order)
         else:
             self.listed = [s for s in self.items if (s.kind == "specs") == (self.category == "base")]
         if not item and self.listed and not self.agent:
@@ -625,7 +639,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             row.append("\n ")
             rows.append(row)
         index = self.listed.index(item) if item else None
-        self.options("specs", rows, index if self.w("specs") != self.focused or self.agent else None)
+        selection = (item.key, index) if item else None
+        # Leave arrow-key navigation alone until the selected entry moves.
+        moved = selection != self.last.get("selection")
+        self.options("specs", rows, index if moved or self.w("specs") != self.focused or self.agent else None)
+        self.last["selection"] = selection
         self.show(specs=bool(rows), empty_list=not rows)
         self.change("empty-list", "Sin especificaciones vigentes." if self.category == "base" else "Aún no hay cambios.")
         for category in ("all", "base", "changes"):

@@ -119,6 +119,8 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         p = self.project
         branch = git.create_branch(p, self.app.store.home, specs.scan(p)[0])
         base = git.git(p, "rev-parse", "main")
+        git.git(p, "branch", "develop")
+        develop = git.git(p, "rev-parse", "develop")
         (branch.tree/"first").write_text("one")
         git.git(branch.tree, "add", "first")
         git.git(branch.tree, "commit", "-qm", "change")
@@ -133,12 +135,20 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(branch.summary(access, review)[1], "Fuera de main")
         access = git.Access("origin", heads={"main":merged})
         self.assertEqual(branch.summary(access, review)[1], "En main")
+        state = branch.state(access, review, revision=develop)
+        self.assertEqual(state.main, "En main")
+        self.assertIs(state.integrated, False)
+        self.assertIs(branch.state(access, review, revision=merged).integrated, True)
+        self.assertIsNone(branch.state(access, review, revision="a" * 40).integrated)
         (branch.tree/"first").write_text("two")
         self.assertEqual(branch.summary(access, review)[1], "Pendiente en main")
+        self.assertIs(branch.state(access, review, revision=merged).integrated, False)
         git.git(branch.tree, "commit", "-qam", "another")
         self.assertEqual(branch.summary(access, review)[1], "Fuera de main")
+        self.assertIs(branch.state(access, review, revision=merged).integrated, False)
         git.git(p, "merge", "--no-ff", "-m", "merge", "-Xtheirs", branch.name)
         self.assertEqual(branch.summary(git.Access())[1], "En main")
+        self.assertIs(branch.state(access, revision=git.git(p, "rev-parse", "main")).integrated, True)
 
     def test_remote_main_without_moving_local_refs(self):
         p = self.project
