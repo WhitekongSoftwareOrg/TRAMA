@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual.app import App
 from textual.binding import Binding
@@ -17,7 +18,7 @@ from .git_ui import GitPanel
 from .spec_table import SpecList
 from .agents import Store, Tmux
 from .attachments import prepare_inputs
-from .widgets import Folder, NewSpec, Map, Console, Document, short
+from .widgets import Folder, FreeSessionFolder, NewSpec, Map, Console, Document, short
 from .clipboard import Clipboard
 from .workspace import Workspace, ProjectTab, TabStrip, Divider, FileTree
 from .preferences import Preferences, TOOLS
@@ -25,12 +26,21 @@ from .language import Language
 from .diffs import DiffViewer
 from .services import Services
 from .clone import Clone
+from .connections import Connections
+from .connection_ui import ConnectionButton, ConnectionPanel
 from .scenery import Scenery, GlassColumn, GlassRow, GlassCenter, GlassLabel, GlassList
 from .recent import RecentPanel, SessionHistory
 from .activity import Activity
 from .watch import archives
 
 ERRORS = (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError)
+FOOTER_ACTIONS = {
+    "show-specs": ("≡", "F2 Especificaciones"),
+    "show-history": ("↩", "F3 Sesiones"),
+    "progress": ("◔", "F4 Progreso"),
+    "show-files": ("◫", "F7 Archivos"),
+    "show-services": ("↔", "F12 Servicios"),
+}
 
 
 class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App):
@@ -57,6 +67,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             ("f5", "shell", "Terminal"), ("f6", "expand", "Ampliar"), ("f10", "quit", "Salir"),
             ("f7", "files", "Archivos"), ("f8", "diff", "Diff"), ("f9", "settings", "Ajustes"),
             ("f11", "alert", "Abrir aviso"), ("f12", "services", "Servicios"), ("ctrl+n", "free", "Sesión libre"),
+            ("alt+c", "connections", "Conexiones"),
             ("ctrl+t", "new_tab", "Nueva pestaña"), ("ctrl+w", "close_tab", "Cerrar pestaña"),
             ("ctrl+pageup", "cycle(-1)", "Anterior"), ("ctrl+pagedown", "cycle(1)", "Siguiente"),
         ]
@@ -69,6 +80,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         data = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "trama"
         self.reset_git()
         self.store = Store(home or data)
+        self.connections = Connections()
         self.prefs = Preferences.load(self.store.home)
         self.apply_palette(self.prefs.theme)
         self.pages = [ProjectTab()]
@@ -104,6 +116,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             yield Static("", id="bar-space")
             yield Button("＋ Sesión libre", id="free", tooltip="Ctrl+N")
             yield Button("F5 Terminal", id="shell")
+            yield ConnectionButton("Conexiones", id="connections")
             yield Button("F9 Ajustes", id="settings")
             yield Button("F10 Salir", id="quit")
         with Horizontal(id="tab-line"):
@@ -161,7 +174,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     with Horizontal(id="controls"):
                         yield Button("Modificar", id="edit", classes="secondary", tooltip="Modificar especificación  M")
                         yield Button("Desarrollar", classes="cta", id="develop", tooltip="Desarrollar especificación  D")
-                        yield Button("Resolver conflictos", classes="cta", id="resolve")
+                        yield Button("Comprobar conflictos", classes="secondary", id="check-conflicts")
                         yield Button("Retomar", id="resume", classes="secondary")
                     with Horizontal(classes="tabs", id="docs"):
                         yield Button("‹", id="prev")
@@ -218,11 +231,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     yield Button("Todos", id="all-ports")
                 yield Services(id="service-list")
         with Horizontal(id="footer"):
-            yield Button("F2 Especificaciones", id="show-specs")
-            yield Button("F3 Sesiones", id="show-history")
-            yield Button("F4 Progreso", id="progress")
-            yield Button("F7 Archivos", id="show-files")
-            yield Button("F12 Servicios", id="show-services")
+            for id in FOOTER_ACTIONS:
+                yield Button("", id=id)
             yield Static("", id="keys")
             yield Static("", id="credit", markup=False)
 
@@ -231,9 +241,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.w("scenery").start_playback()
         self.labels = {}
         for id in ("home", "settings", "quit", "add", "first", "create", "edit", "develop", "resume",
-                   "close-dead", "upload", "begin", "show-specs", "progress", "show-files", "projects-label",
+                   "close-dead", "upload", "begin", "projects-label",
                    "first-copy", "hint", "specs-label", "activity-label", "progress-head",
-                   "files-label", "no-files", "services-label", "show-services", "dev-ports", "all-ports", "clone", "free", "no-recent"):
+                   "files-label", "no-files", "services-label", "dev-ports", "all-ports", "clone", "free", "no-recent"):
             widget = self.w(id)
             self.labels[id] = str(widget.label) if isinstance(widget, Button) else str(widget.content)
         self.apply_palette(self.prefs.theme)
@@ -260,7 +270,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         finally:
             super()._end_update()
 
-    def on_unmount(self):
+    async def on_unmount(self):
+        await self.connections.close()
         self.sync_terminal(None)
         self.alert_pool.shutdown(wait=False, cancel_futures=True)
         self.activity_pool.shutdown(wait=False, cancel_futures=True)
@@ -304,7 +315,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                   left=not free and (self.view == "left" or (self.view == "main" and width >= (111 if self.agent else 80))),
                   center=self.view in ("main", "full"),
                   right=self.view == "right" or (self.view == "main" and not independent and width >= (76 if self.agent else 80)))
-        self.show(show_files=bool(self.project), show_services=bool(self.project), credit=home, keys=not home or width >= 58)
+        self.show(show_files=bool(self.project), show_services=bool(self.project), credit=home)
         self.w("footer").set_class(home, "home")
         self.w("bar").set_class(home and self.size.height < 21, "low")
         if home or free:
@@ -328,7 +339,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if with_base:
             self.render_base(width)
         self.w("bar").set_class(width < (118 if with_base else 85), "compact")
-        self.w("footer").set_class(width < 92, "compact")
         self.w("shell").label = "F5 >_" if width < 73 else "F5 Terminal"
         self.w("free").label = self.tr("＋ Sesión libre") if width >= 60 else "＋ AI"
         self.w("brand").display = width >= (135 if with_base else 93 if not home else 83)
@@ -337,17 +347,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if reading:
             self.w("leave").label = "‹ " + self.tr("F2 Leer spec" if self.w("center").has_class("tight")
                                                    else "F2 Volver a leer la especificación")
-            self.w("show-specs").label = self.tr("F2 Leer spec" if width < 76 else "F2 Leer especificación")
         else:
             self.w("leave").label = "‹ " + self.tr("F2 Especificaciones")
-            self.w("show-specs").label = "F2 Specs" if width < 98 else self.tr("F2 Especificaciones")
         self.w("leave").tooltip = self.tr("F2 Volver a leer la especificación" if reading else "F2 Especificaciones")
         self.w("copy-doc").label = self.tr("Copiar")
         self.w("copy-terminal").label = self.tr("Copiar vista")
         self.w("paste-terminal").label = self.tr("Pegar")
         self.w("copy-terminal").display = free or not self.w("center").has_class("narrow")
-        self.w("show-history").label = "F3" if width < 80 else self.tr("F3 Sesiones")
-        self.w("show-services").label = "F12" if width < 60 else self.tr("F12 Servicios")
         self.w("settings").label = "⚙ F9" if width < 65 else self.tr("F9 Ajustes")
         self.w("detail").set_class(self.size.height > 26, "spacious")
         self.w("crumb").display = not home and width >= (96 if with_base else 88)
@@ -359,6 +365,12 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.w("home").label = "F1" if width < 64 else self.tr("F1 Proyectos")
         else:
             self.w("home").label = self.tr("F1 Proyectos")
+        if with_base and width <= 64:
+            self.w("shell").label = "F5"
+            self.w("free").label = "＋"
+        connections = self.w("connections")
+        connections.tooltip = self.tr("Conexiones") + "  Alt+C"
+        connections.label = self.tr("Conexiones") if width >= (148 if with_base else 104) else "⇄"
         if home:
             self.size_library()
         hint = "A Carpeta  C Clonar  S Recientes" if home else (
@@ -369,11 +381,51 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             hint = "R Revisar   N Crear"
         if not home and not self.agent and specs.read_only(self.project, self.items):
             hint = "Git · Solo lectura"
-        if not self.agent and self.conflict(self.current):
-            hint = "Resolver conflictos"
         if free:
             hint = "Ctrl+N Nueva sesión"
-        self.change("keys", hint if self.view in ("main", "full") else "Esc Volver")
+        self.layout_footer(reading, hint if self.view in ("main", "full") else "Esc Volver")
+
+    def layout_footer(self, reading, hint):
+        available = self.size.width - self.w("footer").styles.padding.width
+        labels = {}
+        for id, (icon, label) in FOOTER_ACTIONS.items():
+            button = self.w(id)
+            if not button.display:
+                continue
+            available -= cell_len(icon + " ") + button.styles.margin.width
+            if id == "show-specs" and reading:
+                label = "F2 Leer especificación"
+            labels[id] = self.tr(label)
+
+        credit = self.w("credit")
+        if credit.display:
+            available -= cell_len(str(credit.content)) + 1
+        self.change("keys", hint)
+        hint_width = cell_len(self.last["keys"])
+        keys = {id: label.partition(" ")[0] for id, label in labels.items()}
+        self.w("keys").display = sum(map(cell_len, keys.values())) + hint_width <= available
+        if self.w("keys").display:
+            available -= hint_width
+
+        def fits(extra=0):
+            return sum(map(cell_len, labels.values())) + extra * len(labels) <= available
+
+        padding = 2 if fits(2) else 0
+        if not fits() and "show-specs" in labels:
+            labels["show-specs"] = self.tr("F2 Leer spec") if reading else "F2 Specs"
+        for id in ("show-history", "show-services"):
+            if not fits() and id in labels:
+                labels[id] = keys[id]
+        if not fits():
+            labels = keys
+
+        for id, label in labels.items():
+            icon, _ = FOOTER_ACTIONS[id]
+            key, space, name = label.partition(" ")
+            text = Text.assemble(icon + " ", (key, "bold"), space + name)
+            button = self.w(id)
+            button.label = text
+            button.styles.width = text.cell_len + padding
 
     def on_resize(self):
         self.call_after_refresh(self.refresh_layout)
@@ -707,18 +759,16 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.w("branch").tooltip = Text(label + "\n" + str(path))
         for button in ("upload", "make-branch", "pull-request"):
             self.w(button).disabled = self.busy
-        conflict = self.conflict(item) if ready else None
-        self.show(controls=editable or linked or bool(conflict), edit=editable,
-                  develop=editable and not conflict and not self.development(item),
-                  resolve=bool(conflict), resume=linked)
-        self.w("controls").set_class(linked and editable and not conflict, "linked")
-        self.w("controls").set_class(bool(conflict), "conflict")
-        if conflict:
-            button = self.w("resolve")
-            button.label = self.tr("Resolver conflictos")
-            button.disabled = self.busy
-            button.tooltip = Text(self.tr("El agente resolverá los conflictos, hará commit y actualizará la PR.")
-                                  + f"\n#{conflict.number} · {conflict.source} → {conflict.target}")
+        checkable = ready and bool(self.checkable_review(item))
+        self.show(controls=editable or linked or checkable, edit=editable,
+                  develop=editable and not self.development(item),
+                  check_conflicts=checkable, resume=linked)
+        self.w("controls").set_class(linked and editable and not checkable, "linked")
+        self.w("controls").set_class(checkable, "conflict")
+        button = self.w("check-conflicts")
+        button.label = self.tr("Comprobar conflictos")
+        button.disabled = self.busy
+        button.tooltip = self.tr("La comprobación no modifica tus archivos.")
         docs = item.documents()
         self.show(docs=bool(docs), prev=len(docs) > 1, next=len(docs) > 1)
         if docs:
@@ -759,7 +809,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.poll()
         if resume and key and self.current and self.current.kind != "archive":
             agent = self.preferred_agent(self.current)
-            if (agent and not self.conflict(self.current)
+            if (agent and not self.checkable_review(self.current)
                     and (agent.name in self.waiting or agent.mode == "develop" and agent.name not in self.failed)):
                 self.connect(agent)
                 return
@@ -830,6 +880,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         else:
             self.action_home()
 
+    def action_connections(self):
+        if len(self.screen_stack) == 1:
+            self.push_screen(ConnectionPanel())
+
     def action_agents(self):
         if isinstance(self.screen, SessionHistory):
             self.screen.dismiss()
@@ -838,10 +892,17 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.push_screen(SessionHistory(), lambda entry: self.resume_recent(entry) if entry else None)
 
     def action_shell(self):
-        self.open_independent("shell")
+        self.open_independent("shell", self.project, "shell")
 
     def action_free(self):
-        self.open_independent("free")
+        if len(self.screen_stack) != 1:
+            return
+        choices, selected = self.prefs.free_tools()
+        if not choices:
+            self.notify(self.tr("No hay agentes disponibles."), severity="warning")
+            return
+        self.push_screen(FreeSessionFolder(self.project, self.free_root, choices, selected),
+                         lambda choice: self.open_independent("free", *choice) if choice else None)
 
     def action_baseline(self):
         if not self.project or self.agent or self.busy or len(self.screen_stack) != 1:
@@ -850,30 +911,37 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if (self.current or specs.read_only(self.project, self.items)
                 or any(s.kind == "specs" for s in self.items)):
             return
-        self.open_independent("baseline")
+        self.open_independent("baseline", self.project, "codex")
 
     def warn_permissions(self, name):
         message = self.tr("No se pudieron verificar los permisos totales. {agent} usará sus permisos habituales.")
         self.notify(message.format(agent=name), severity="warning", timeout=8)
 
-    def open_independent(self, mode):
-        if (not self.project and mode != "free") or len(self.screen_stack) != 1:
+    def open_independent(self, mode, folder, tool):
+        if folder is None or len(self.screen_stack) != 1:
             return
         try:
+            if mode == "free" and (not folder.is_dir() or not os.access(folder, os.R_OK | os.X_OK)):
+                raise OSError(self.tr("Carpeta no disponible") + " · " + str(folder))
             if mode in ("shell", "baseline"):
                 current = next((a for a in self.local_agents if a.mode == mode
                                 and a.name in self.mux.sessions()), None)
                 if current:
                     self.connect(current)
                     return
-            tool = {"shell": "shell", "baseline": "codex"}.get(mode, self.prefs.tool)
-            folder = self.free_root if mode == "free" else self.project
             name = self.mux.start(folder, mode, "", tool=tool, language=self.prefs.language,
                                   full_permissions=mode == "free" and self.prefs.full_permissions)
             self.store.remember(name, folder, mode, "", [], tool)
             agent = self.store.active({name})[0]
             if mode == "free":
                 self.open_free_tab(agent)
+                if self.agent != agent:
+                    return
+                self.prefs.free_tool = tool
+                try:
+                    self.prefs.save(self.store.home)
+                except OSError:
+                    self.notify(self.tr("No se pudo guardar el agente de las sesiones libres."), severity="warning")
             else:
                 self.connect(agent)
         except ERRORS as exc:
@@ -910,12 +978,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if mode == "create" and not description and not attachments:
             self.push_screen(NewSpec(), self.submit_spec)
             return
-        conflict = self.conflict(self.current)
         if mode == "resolve":
-            if not conflict or self.current.kind == "draft" or self.agent or len(self.screen_stack) != 1:
+            if not description or not self.checkable_review(self.current) or self.agent or len(self.screen_stack) != 1:
                 return
-        elif mode != "create" and (not self.current or self.current.kind in ("archive", "draft")
-                                   or (mode == "develop" and conflict)):
+        elif mode != "create" and (not self.current or self.current.kind in ("archive", "draft")):
             return
         if mode == "develop" and (running := self.development(self.current)):
             self.connect(running)
@@ -940,7 +1006,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             item = self.current if mode != "create" else None
             branch = await self.workspace(item)
             if mode == "resolve":
-                description = await self.resolution_context(branch, conflict)
                 generated = ()
             else:
                 generated = await asyncio.to_thread(specs.prepare, branch.folder, self.prefs.tool, self.prefs.language)
@@ -1019,6 +1084,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 self.action_alert()
             case "new-tab":
                 self.action_new_tab()
+            case "connections":
+                self.action_connections()
             case "settings":
                 self.action_settings()
             case "git-base":
@@ -1055,7 +1122,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     self.action_specs()
             case "baseline":
                 self.action_baseline()
-            case "begin" | "create" | "edit" | "develop" | "resolve":
+            case "check-conflicts":
+                self.action_check_conflicts()
+            case "begin" | "create" | "edit" | "develop":
                 await self.launch("create" if id == "begin" else id)
             case "home" | "clone" | "add" | "expand" | "progress" | "quit" | "free" | "shell" | "upload":
                 await self.run_action(id)

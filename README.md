@@ -53,6 +53,10 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 
 Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
 
+**Acceso remoto opcional.** Puedes trabajar en local sin Tailscale. Para conectar un cliente Android o web, [instala Tailscale](https://tailscale.com/download) en el ordenador Linux y en el dispositivo donde se ejecuta el cliente o navegador. Inicia sesión en ambos, comprueba con `tailscale status` y la lista de dispositivos que pertenecen a la misma red privada (tailnet) y mantén ambos conectados. Un equipo externo compartido no es suficiente.
+
+En Linux necesitas el servicio del sistema `tailscaled`, la CLI y permisos de usuario para [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) en primer plano. Pide al administrador que compruebe MagicDNS, HTTPS y las reglas de acceso TCP desde los clientes previstos a los puertos 8443–8452 del ordenador. Trama elige el primero libre de ese intervalo por instancia. Si hay una ruta pública de Funnel o no se puede verificar el acceso privado, la invitación no estará disponible.
+
 ### Permisos de los agentes
 
 **F9 → Permisos totales por defecto** es opcional y viene desactivado. Al activarlo, el agente podría ejecutar comandos y modificar archivos fuera del proyecto sin confirmación. Úsalo solo en entornos aislados. Trama comprueba la interfaz del ejecutable antes de solicitar el modo en cada proceso nuevo, también al recuperar conversaciones.
@@ -182,11 +186,19 @@ Con **F4** revisas el avance. Si el agente pide una decisión, **F11** te lleva 
 3. **P · Pull request.** Revisa los archivos, el título y la rama de destino. El destino sugerido puede ser la rama predeterminada del remoto. En el ejemplo, selecciona `develop`. Confirma **Subir y crear PR** o usa el formulario web disponible. Si Trama ya conoce una solicitud de esa rama en GitHub.com o GitLab.com, verás su enlace **PR #…** y se desactivará **P**. Con **U** puedes publicar solo la rama.
 4. **Merge en GitHub.** Abre la solicitud, revisa las comprobaciones y consigue las aprobaciones requeridas. Selecciona **Merge pull request** y confirma con **Confirm merge** si el repositorio admite ese método. Consulta las [opciones de fusión de GitHub](https://docs.github.com/es/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request). Si otra propuesta cambió las mismas reglas, actualiza la rama y repite las pruebas antes de fusionar.
 
-La lista de especificaciones distingue el estado de subida, la integración en `main` y la PR. **Sincronizada** indica que la rama coincide con su copia remota. **En main** indica que sus cambios ya están integrados. Si una PR abierta tiene conflictos, pulsa **Resolver conflictos** para pedir al agente que integre su destino en la rama de trabajo, resuelva los conflictos, pruebe los cambios, haga el commit y actualice esa misma PR.
+La lista de especificaciones distingue el estado de subida, la integración en `main` y la PR. **Sincronizada** indica que la rama coincide con su copia remota. **En main** indica que sus cambios ya están integrados. En una PR abierta, pulsa **Comprobar conflictos** para simular la fusión y ver los archivos afectados. Si hay conflictos, puedes abrir el agente elegido en **F9** y dirigir la resolución desde la conversación.
 
 ## Agentes en paralelo
 
-Cada pestaña conserva su contexto. **Ctrl+N** crea una sesión libre independiente en la raíz de la instalación de Trama. **F5** abre una shell en el proyecto. Cerrar una pestaña libre con **×** o **Ctrl+W** termina su proceso. **F3** permite recuperar la conversación si el agente guardó el historial. Salir con **F10** conserva las pestañas libres abiertas. Cerrar la pestaña de un proyecto mantiene sus agentes en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
+Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independiente. En **Agente** puedes elegir entre los clientes instalados. Por ejemplo, deja **Codex** en **F9** para las especificaciones y elige **Pi** para las sesiones libres. La primera vez se propone el agente de F9. Tras abrir la sesión, Trama recuerda tu elección para las siguientes, incluso al cambiar de proyecto o reiniciar.
+
+- Desde un proyecto, confirma con un clic o con las flechas e **Intro** en **Proyecto actual** (la raíz del proyecto, incluso si la propuesta tiene su propia copia de trabajo) o **Carpeta de Trama** (la raíz de la instalación).
+- Desde Inicio u otra sesión libre, revisa la ruta fija de la instalación y confirma con **Abrir** o **Intro**.
+- **Tab** alterna entre el agente y la confirmación. **Esc** cancela sin cambiar la preferencia.
+
+Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina su proceso. **F3** permite recuperar la conversación si el agente guardó el historial. Salir con **F10** conserva las pestañas libres abiertas.
+
+**F5** abre una shell en el proyecto. Cerrar la pestaña de un proyecto mantiene sus agentes en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
 
 ![Un agente trabaja en las reservas mientras otro solicita una decisión sobre la lista de espera](docs/avisos.png)
 
@@ -211,7 +223,7 @@ La detección de preguntas y actividad depende del texto visible en cada termina
 | Claude Code espera tu decisión mientras lees otra propuesta | Usa **F11**, responde y vuelve con **F2**. Las demás sesiones siguen abiertas. |
 | Quieres pasar un requisito de reservas a la propuesta de lista de espera | Selecciona el fragmento y pulsa **Ctrl+C**. Abre el otro cambio, pulsa **M** y pégalo con **Ctrl+V** cuando el agente pregunte qué debe modificar. |
 | Cierras Trama y quieres recuperar el hilo | Pulsa **F3** y busca `reservar-butacas`. Si la sesión de tmux sigue activa, recuperarás la misma terminal. |
-| Necesitas probar una idea sin modificar una propuesta | Abre una pestaña independiente con **Ctrl+N**. Su carpeta inicial es la instalación de Trama. |
+| Necesitas probar una idea sin modificar una propuesta | Pulsa **Ctrl+N**, revisa el agente y confirma **Proyecto actual** o **Carpeta de Trama**. Desde Inicio u otra sesión libre, pulsa **Abrir** para usar la instalación. **Esc** cancela. |
 
 ## Git y revisión de código
 
@@ -239,6 +251,15 @@ Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/ma
 ![Configuración de tema, color, agente, idioma y tipografía](docs/ajustes.png)
 
 </details>
+
+## Conexiones desde Android o la web
+
+1. Prepara los dos dispositivos según los [requisitos de Tailscale](#requisitos). Necesitas un cliente compatible con el [protocolo T1](docs/conexiones.md). Trama no incluye las aplicaciones Android ni web. Si usas un navegador, abre el cliente desde una página HTTPS de confianza.
+2. Mantén Trama abierta y pulsa **Conexiones** en la barra superior (**⇄** en ventanas estrechas) o **Alt+C**. Pulsa **Generar código**. Si aparece un error, revisa el requisito indicado y pulsa **Reintentar**.
+3. Introduce el código completo en el cliente. El código ya contiene el destino. Comprueba que coinciden la **Instancia** y el identificador de conexión en ambos dispositivos. El panel indica el tipo de cliente que declara cada conexión. El canal solo confirma y mantiene la conexión, sin acceso a los archivos ni al terminal.
+4. Genera un código por cliente. Cada código dura cinco minutos y se consume al conectar. Generar otro invalida el anterior y mantiene las conexiones activas. **Esc** cierra el diálogo. Si no quedan clientes ni invitaciones, se retira la ruta privada.
+
+Si se desconecta un cliente, necesitará otro código. Si se pierde Tailscale o sales con **F10**, se cierran los canales y se anula la invitación. Al volver, genera un código nuevo. Las sesiones locales se pueden recuperar mientras siga activo su servidor tmux.
 
 ## Atajos
 

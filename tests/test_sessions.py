@@ -7,13 +7,15 @@ from unittest.mock import patch
 from subprocess import CompletedProcess
 
 from textual.events import Paste
-from panel import repository as git
+from textual.widgets import OptionList, Select
+from panel import repository as git, specs
 from panel.app import Trama
 from panel.clone import Clone, clone_repo, repo_name
 from panel.git_ui import GitSetup
-from panel.preferences import Settings
+from panel.preferences import Preferences, Settings, TOOLS
 from panel.services import containers, listening_ports
 from panel.recent import SessionHistory
+from panel.widgets import FreeSessionFolder
 
 
 class ServiceTests(unittest.TestCase):
@@ -53,6 +55,332 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
         git.configure(self.project, 'Test', 'test@example.org')
         self.app = Trama(self.root / "data")
         self.addCleanup(self.app.store.db.close)
+        self.app.free_root = self.root / "Trama [test]"
+        self.app.free_root.mkdir()
+
+    async def test_free_session_folder(self):
+        app = self.app
+        installation = app.free_root
+        chosen = []
+        app.prefs.tool = "claude"
+        self.enterContext(patch("panel.preferences.installed", return_value={"pi": True, "claude": True}))
+        async with app.run_test(size=(80, 24)) as pilot:
+            for language, project_label, installation_label in (
+                ("es", "Proyecto actual", "Carpeta de Trama"),
+                ("en", "Current project", "Trama folder"),
+            ):
+                app.prefs.language = language
+                for mouse in (False, True):
+                    for index, folder in enumerate((self.project, installation)):
+                        app.push_screen(FreeSessionFolder(self.project, installation, *app.prefs.free_tools()),
+                                        chosen.append)
+                        await pilot.pause()
+                        options = app.screen.query_one("#free-destination", OptionList)
+                        self.assertIs(app.focused, options)
+                        self.assertEqual([options.render_line(i).text.strip() for i in range(options.size.height)],
+                                         [project_label, str(self.project), installation_label, str(installation)])
+                        self.assertEqual(app.screen.query_one("#free-label").content,
+                                         "Agente" if language == "es" else "Agent")
+                        tool = app.screen.query_one(Select)
+                        self.assertEqual(tool.value, "claude")
+                        if mouse:
+                            await pilot.click(tool)
+                        else:
+                            await pilot.press("tab", "enter")
+                        menu = tool.query_one(OptionList)
+                        self.assertEqual([str(menu.get_option_at_index(i).prompt) for i in range(menu.option_count)],
+                                         ["Claude Code", "Pi"])
+                        if mouse:
+                            await pilot.click(menu, offset=(2, 2))
+                        else:
+                            await pilot.press("down", "enter", "tab")
+                        self.assertEqual(tool.value, "pi")
+                        self.assertFalse(chosen)
+                        if mouse:
+                            await pilot.click(options, offset=(2, 2 * index + 1))
+                        else:
+                            if index:
+                                await pilot.press("down")
+                            await pilot.press("enter")
+                        self.assertEqual(chosen.pop(), (folder, "pi"))
+
+    async def test_cancel_free_session(self):
+        app = self.app
+        self.enterContext(patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True)))
+        app.prefs.free_tool = "pi"
+        for name in ("first", "second"):
+            (self.project / "openspec/changes" / name).mkdir(parents=True)
+        with patch.object(app.mux, "start") as start, patch.object(app.store, "remember") as remember:
+            async with app.run_test(size=(110, 32)) as pilot:
+                app.open_project(self.project)
+                app.select("changes/second")
+                await pilot.pause()
+                origin = app.active_page
+                for shortcut in (False, True):
+                    if shortcut:
+                        await pilot.press("ctrl+n")
+                    else:
+                        await pilot.click("#free")
+                    self.assertIsInstance(app.screen, FreeSessionFolder)
+                    self.assertEqual(len(app.pages), 1)
+                    start.assert_not_called()
+                    await pilot.press("down", "tab", "enter", "down", "enter")
+                    self.assertEqual(app.screen.query_one(Select).value, "opencode")
+                    await pilot.press("escape")
+                    self.assertEqual(app.prefs.free_tool, "pi")
+                    self.assertEqual(len(app.screen_stack), 1)
+                    self.assertEqual(len(app.pages), 1)
+                    self.assertIs(app.active_page, origin)
+                    self.assertEqual(app.current.key, "changes/second")
+                    start.assert_not_called()
+                    remember.assert_not_called()
+
+    def mock_sessions(self, *names, app=None):
+        self.enterContext(patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True)))
+        mux = self.enterContext(patch.object(app or self.app, "mux"))
+        mux.start.side_effect = names
+        mux.sessions.return_value = set(names)
+        mux.frame.return_value = "0 0 0 0 0\nIdle"
+        mux.run.return_value = "0\nIdle"
+        return mux
+
+    async def test_free_session_without_active_project(self):
+        app = self.app
+        app.prefs.tool = "codex"
+        mux = self.mock_sessions("from-home", "from-free")
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.open_project(self.project)
+            await pilot.press("f1")
+            self.assertTrue(app.at_home)
+            for language, name, label in (("es", "from-home", "Abrir"), ("en", "from-free", "Open")):
+                app.prefs.language = language
+                origin = app.active_page
+                count = len(app.pages)
+                starts = mux.start.call_count
+                with patch.object(app.store, "remember") as remember:
+                    await pilot.press("ctrl+n", "tab", "enter", "down", "enter", "escape")
+                    self.assertIs(app.active_page, origin)
+                    self.assertEqual(len(app.pages), count)
+                    remember.assert_not_called()
+                    self.assertEqual(mux.start.call_count, starts)
+                await pilot.click("#free")
+                self.assertIsInstance(app.screen, FreeSessionFolder)
+                self.assertIn(str(app.free_root), app.screen.query_one("#free-path").content.plain)
+                self.assertEqual(str(app.focused.label), label)
+                if language == "es":
+                    await pilot.press("tab", "enter", "down", "enter", "tab", "enter")
+                else:
+                    await pilot.click("#free-destination")
+                self.assertEqual(len(app.screen_stack), 1)
+                self.assertEqual(app.agent.name, name)
+                self.assertIsNone(app.project)
+                self.assertEqual(len(app.pages), count + 1)
+            self.assertEqual(mux.start.call_args_list[0].kwargs["tool"], "claude")
+            self.assertEqual(app.pages[0].path, self.project)
+            self.assertEqual([call.args[0] for call in mux.start.call_args_list],
+                             [app.free_root, app.free_root])
+            self.assertEqual([agent.project for agent in app.agents], [app.free_root, app.free_root])
+
+    async def test_free_session_destinations(self):
+        app = self.app
+        app.prefs.tool = "codex"
+        other = self.root / "other"
+        other.mkdir()
+        git.configure(other, "Test", "test@example.org")
+        (self.project / "openspec/changes/feature").mkdir(parents=True)
+        branch = git.create_branch(self.project, app.store.home, specs.scan(self.project)[0])
+        app.store.save_branch(self.project, branch)
+        mux = self.mock_sessions("project1", "common1", "project2", "common2")
+        self.enterContext(patch.object(app, "branch_states"))
+        async with app.run_test(size=(110, 32)) as pilot:
+            app.open_project(other)
+            app.open_project(self.project)
+            self.assertEqual(app.current.key, branch.key)
+            self.assertTrue(app.current.path.is_relative_to(branch.folder))
+            projects = app.store.projects()
+            for origin, full_permissions in ((1, False), (0, True)):
+                app.prefs.full_permissions = full_permissions
+                app.switch_tab(origin)
+                project, key = app.project, app.key
+                for destination in (project, app.free_root):
+                    count = len(app.pages)
+                    await pilot.press("ctrl+n")
+                    self.assertIsInstance(app.screen, FreeSessionFolder)
+                    options = app.screen.query_one("#free-destination", OptionList)
+                    self.assertEqual(options.render_line(1).text.strip(), str(project))
+                    self.assertEqual(options.render_line(3).text.strip(), str(app.free_root))
+                    app.screen.query_one(Select).value = "pi"
+                    if destination == app.free_root:
+                        await pilot.press("down")
+                    await pilot.press("enter")
+                    mux.start.assert_called_once_with(
+                        destination, "free", "", tool="pi", language="es", full_permissions=full_permissions
+                    )
+                    mux.start.reset_mock()
+                    self.assertEqual(len(app.pages), count + 1)
+                    self.assertTrue(app.active_page.free)
+                    self.assertEqual(app.agent.tool, "pi")
+                    self.assertEqual(app.prefs.tool, "codex")
+                    agent, = app.store.active({app.active_page.session})
+                    self.assertEqual((agent.project, agent.mode, agent.key, agent.tool),
+                                     (destination, "free", "", "pi"))
+                    self.assertEqual(app.store.projects(), projects)
+                    app.switch_tab(origin)
+                    await pilot.pause()
+                    self.assertEqual((app.project, app.key), (project, key))
+
+    async def test_free_agent_across_projects_and_settings(self):
+        app = self.app
+        app.prefs.tool = "codex"
+        self.mock_sessions("free-pi")
+        async with app.run_test() as pilot:
+            app.open_project(self.project)
+            await pilot.press("ctrl+n")
+            app.screen.query_one(Select).value = "pi"
+            await pilot.press("enter")
+            self.assertEqual(app.agent.tool, "pi")
+
+        other = self.root / "other"
+        other.mkdir()
+        git.configure(other, "Test", "test@example.org")
+        (other / "openspec/changes/feature").mkdir(parents=True)
+        again = Trama(app.store.home)
+        again.free_root = app.free_root
+        mux = self.mock_sessions("edit", "develop", "create", app=again)
+        async with again.run_test(size=(128, 40)) as pilot:
+            again.open_project(other)
+            await pilot.press("ctrl+n")
+            self.assertEqual(again.screen.query_one(Select).value, "pi")
+            options = again.screen.query_one("#free-destination", OptionList)
+            self.assertEqual([options.render_line(i).text.strip() for i in (1, 3)],
+                             [str(other), str(again.free_root)])
+            await pilot.press("escape")
+            with patch.object(specs, "prepare", return_value=[]), patch.object(again, "ensure_watcher"), \
+                    patch("panel.app.shutil.which", return_value="/fake"):
+                for mode in ("edit", "develop", "create"):
+                    await again.launch(mode, "Example")
+                    self.assertEqual((again.agent.mode, again.agent.tool), (mode, "codex"))
+                    self.assertEqual(mux.start.call_args.args[4], "codex")
+                    await pilot.press("f2")
+            await pilot.press("f9")
+            general = again.screen.query_one("#pick-tool", Select)
+            self.assertEqual(general.value, "codex")
+            general.value = "claude"
+            await pilot.click("#save-settings")
+            await pilot.press("ctrl+n")
+            self.assertEqual(again.screen.query_one(Select).value, "pi")
+            saved = Preferences.load(again.store.home)
+            self.assertEqual((saved.tool, saved.free_tool), ("claude", "pi"))
+
+    async def test_restoring_pi_keeps_new_free_agent(self):
+        app = self.app
+        mux = self.mock_sessions("old", "new")
+        async with app.run_test() as pilot:
+            for tool in ("pi", "opencode"):
+                await pilot.press("ctrl+n")
+                app.screen.query_one(Select).value = tool
+                await pilot.press("enter")
+                self.assertEqual(app.agent.tool, tool)
+        again = Trama(app.store.home)
+        again.free_root = app.free_root
+        again.mux = mux
+        async with again.run_test() as pilot:
+            await pilot.press("ctrl+pagedown")
+            self.assertEqual((again.agent.name, again.agent.tool), ("old", "pi"))
+            await pilot.press("ctrl+n")
+            self.assertEqual(again.screen.query_one(Select).value, "opencode")
+            self.assertEqual(mux.start.call_count, 2)
+
+    async def test_free_session_save_after_open(self):
+        app = self.app
+        app.prefs.tool, app.prefs.free_tool = "claude", "unknown"
+        mux = self.mock_sessions("first", "second")
+        async with app.run_test(size=(80, 24)) as pilot:
+            await pilot.press("ctrl+n")
+            self.assertEqual(app.screen.query_one(Select).value, "claude")
+            self.assertFalse((app.store.home / "settings.json").exists())
+            await pilot.press("enter")
+            saved = Preferences.load(app.store.home)
+            self.assertEqual((saved.tool, saved.free_tool), ("claude", "claude"))
+            origin = app.active_page
+            with patch.object(mux, "start", side_effect=OSError("tmux")), patch.object(app, "notify") as notify:
+                await pilot.press("ctrl+n")
+                app.screen.query_one(Select).value = "pi"
+                await pilot.press("enter")
+                notify.assert_called_once_with("tmux", title="No se pudo abrir la sesión", severity="error")
+            self.assertIs(app.active_page, origin)
+            self.assertEqual(app.prefs.free_tool, "claude")
+            self.assertEqual(Preferences.load(app.store.home).free_tool, "claude")
+            app.prefs.language = "en"
+            with patch.object(app.prefs, "save", side_effect=OSError), patch.object(app, "notify") as notify:
+                await pilot.press("ctrl+n")
+                app.screen.query_one(Select).value = "pi"
+                await pilot.press("enter")
+                notify.assert_called_once_with("Could not save the agent for free sessions.", severity="warning")
+            self.assertEqual((app.agent.name, app.agent.tool), ("second", "pi"))
+            self.assertIs(app.focused, app.terminal)
+            self.assertEqual(app.store.free_tabs(), {"first", "second"})
+            self.assertEqual(Preferences.load(app.store.home).free_tool, "claude")
+
+    async def test_free_session_unavailable_tools(self):
+        app = self.app
+        app.prefs.tool, app.prefs.free_tool = "codex", "claude"
+        with patch("panel.preferences.installed") as installed, patch.object(app.mux, "spawn") as spawn, \
+                patch.object(app.store, "remember") as remember, patch.object(app.prefs, "save") as save:
+            async with app.run_test(size=(80, 24)) as pilot:
+                origin = app.active_page
+                for language, unavailable, missing, title in (
+                    ("es", "No hay agentes disponibles.", "Pi · no instalado", "No se pudo abrir la sesión"),
+                    ("en", "No agents available.", "Pi · not installed", "Could not open session"),
+                ):
+                    app.prefs.language = language
+                    installed.return_value = {}
+                    with patch.object(app, "notify") as notify:
+                        await pilot.press("ctrl+n")
+                        notify.assert_called_once_with(unavailable, severity="warning")
+                    self.assertEqual(len(app.screen_stack), 1)
+                    installed.return_value = dict.fromkeys(TOOLS, True)
+                    await pilot.press("ctrl+n")
+                    app.screen.query_one(Select).value = "pi"
+                    with patch("panel.agents.shutil.which", side_effect=lambda key: None if key == "pi" else "/fake"), \
+                            patch.object(app, "notify") as notify:
+                        await pilot.press("enter")
+                        notify.assert_called_once_with(missing, title=title, severity="error")
+                    self.assertIs(app.active_page, origin)
+                    self.assertEqual(len(app.pages), 1)
+                    self.assertEqual((app.prefs.tool, app.prefs.free_tool), ("codex", "claude"))
+                    spawn.assert_not_called()
+                    remember.assert_not_called()
+                    save.assert_not_called()
+
+    async def test_free_session_missing_destination(self):
+        app = self.app
+        app.prefs.tool, app.prefs.free_tool = "codex", "pi"
+        self.enterContext(patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True)))
+        async with app.run_test(size=(110, 32)) as pilot:
+            app.open_project(self.project)
+            origin = app.active_page
+            with patch.object(app.mux, "start") as start, patch.object(app.store, "remember") as remember:
+                for destination, language, message, title in (
+                    (app.free_root, "es", "Carpeta no disponible", "No se pudo abrir la sesión"),
+                    (self.project, "en", "Folder unavailable", "Could not open session"),
+                ):
+                    app.prefs.language = language
+                    await pilot.press("ctrl+n")
+                    self.assertIsInstance(app.screen, FreeSessionFolder)
+                    app.screen.query_one(Select).value = "claude"
+                    if destination == app.free_root:
+                        await pilot.press("down")
+                    moved = destination.rename(self.root / "moved")
+                    with patch.object(app, "notify") as notify:
+                        await pilot.press("enter")
+                        notify.assert_called_once_with(f"{message} · {destination}", title=title, severity="error")
+                    moved.rename(destination)
+                    self.assertEqual((app.prefs.tool, app.prefs.free_tool), ("codex", "pi"))
+                    self.assertIs(app.active_page, origin)
+                    self.assertEqual(len(app.pages), 1)
+                    start.assert_not_called()
+                    remember.assert_not_called()
 
     async def test_unsupported_and_rejected_permissions(self):
         app = self.app
@@ -85,13 +413,13 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                                           ("en", "Codex will use its usual permissions")):
                     app.prefs.language = language
                     notify.reset_mock()
-                    await pilot.press("ctrl+n")
+                    await pilot.press("ctrl+n", "enter")
                     notify.assert_called_once()
                     self.assertIn(message, notify.call_args.args[0])
                     self.assertEqual(launches[-1][-2:], ("--sandbox", "workspace-write"))
                 fake.write_text('#!/bin/sh\nif [ "$1" = --help ]; then echo "  --dangerously-bypass-approvals-and-sandbox"; '
                                 'exit 0; fi\necho "Denied by policy" >&2\nexit 1\n')
-                await pilot.press("ctrl+n")
+                await pilot.press("ctrl+n", "enter")
                 await pilot.pause(.2)
                 self.assertTrue(app.terminal.dead)
                 self.assertIn("Denied by policy", str(app.terminal.content))
@@ -259,7 +587,7 @@ exit 1
         self.addCleanup(app.mux.run, "kill-server", optional=True)
         with patch.dict(os.environ, PATH=str(self.root)+":"+os.environ["PATH"]):
             async with app.run_test(size=(80, 24)) as pilot:
-                await pilot.press("ctrl+n")
+                await pilot.press("ctrl+n", "enter")
                 for _ in range(20):
                     await pilot.pause(.1)
                     if app.terminal.dead:
@@ -296,7 +624,7 @@ cat
                         await pilot.press("f9")
                         await pilot.click("#full-permissions")
                         await pilot.click("#save-settings")
-                    await pilot.press("ctrl+n")
+                    await pilot.press("ctrl+n", "enter")
                     await pilot.pause(.2)
                 self.assertEqual(len(app.mux.sessions()), 3)
                 base = f"--no-daemon -C {self.project} "
@@ -308,8 +636,7 @@ cat
     @unittest.skipUnless(os.getenv('TRAMA_TEST_TMUX'), 'requiere sockets de tmux')
     async def test_independent_sessions(self):
         app = self.app
-        app.free_root = self.root / "installed"
-        app.free_root.mkdir()
+        app.prefs.tool = "codex"
         fake = self.root / "codex"
         fake.write_text('#!/bin/sh\npwd > where\nprintf "%s\\n" "$@" > args\ncat\n')
         fake.chmod(0o700)
@@ -330,18 +657,28 @@ cat
                 self.assertEqual((self.project/"shellpwd").read_text().strip(), str(self.project))
                 await pilot.press("f2")
                 await pilot.click("#free")
+                self.assertIsInstance(app.screen, FreeSessionFolder)
+                await pilot.press("enter")
                 await pilot.pause(.2)
                 self.assertEqual(app.agent.mode, "free")
                 first = app.agent.name
                 self.assertIsNone(app.project)
                 self.assertEqual(app.focused, app.terminal)
-                self.assertEqual((app.free_root/"where").read_text().strip(), str(app.free_root))
-                self.assertNotIn("openspec", (app.free_root/"args").read_text().lower())
-                self.assertNotIn(app.free_root, app.store.projects())
+                await pilot.press("ctrl+pageup")
+                self.assertEqual(app.project, self.project)
                 await pilot.press("ctrl+n")
+                self.assertIsInstance(app.screen, FreeSessionFolder)
+                await pilot.press("down", "enter")
+                await pilot.pause(.2)
                 second = app.agent.name
                 self.assertNotEqual(first, second)
                 self.assertEqual(len(app.pages), 3)
+                for name, folder in ((first, self.project), (second, app.free_root)):
+                    agent, = app.store.active({name})
+                    self.assertEqual((agent.mode, agent.key, agent.project), ("free", "", folder))
+                    self.assertEqual((folder / "where").read_text().strip(), str(agent.project))
+                    self.assertNotIn("openspec", (folder / "args").read_text().lower())
+                self.assertEqual(app.store.projects(), [self.project])
                 await pilot.press("ctrl+pageup")
                 self.assertEqual(app.agent.name, first)
                 await pilot.press("f1")
@@ -361,14 +698,17 @@ cat
                 self.assertEqual(app.agent.mode, "free")
                 self.assertFalse(app.agent.key)
                 await pilot.press("f10")
-            self.assertEqual(len(app.mux.sessions()),3)
+            self.assertEqual(app.mux.sessions(), {shell, first, second})
             again = Trama(app.store.home)
             async with again.run_test(size=(128,32)) as pilot:
                 self.assertTrue(again.at_home)
                 self.assertEqual({t.session for t in again.pages if t.free}, {first,second})
-                await pilot.press("ctrl+pagedown")
-                self.assertEqual(again.agent.name,first)
-                self.assertEqual(again.focused,again.terminal)
+                for name, folder in ((first, self.project), (second, app.free_root)):
+                    await pilot.press("ctrl+pagedown")
+                    self.assertEqual((again.agent.name, again.agent.project), (name, folder))
+                    self.assertIsNone(again.project)
+                    self.assertEqual(again.focused, again.terminal)
+                await pilot.press("ctrl+pageup")
                 await pilot.press("ctrl+w")
                 self.assertEqual(again.mux.sessions(), {shell, second})
                 await pilot.press("f10")

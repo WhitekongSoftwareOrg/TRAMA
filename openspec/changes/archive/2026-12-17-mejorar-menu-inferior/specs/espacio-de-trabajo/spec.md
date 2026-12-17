@@ -1,0 +1,35 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Identificar los accesos del menú inferior
+
+Trama debe (SHALL) presentar cada acción disponible del menú inferior en una sola fila, con un icono propio, la tecla de función destacada y el nombre localizado cuando haya espacio. Cada conjunto forma un único botón que conserva su acción y su posición relativa.
+
+#### Scenario: Cinco accesos durante una conversación
+- **WHEN** se muestra una conversación vinculada a una especificación en español en una terminal de 120 columnas
+- **THEN** aparecen en orden «F2 Leer especificación», «F3 Sesiones», «F4 Progreso», «F7 Archivos» y «F12 Servicios», cada uno con un icono distinto a la izquierda
+- **AND** los cinco usan la misma separación entre icono, tecla y nombre, con al menos una celda libre entre botones y sin invadir la ayuda de la derecha.
+
+#### Scenario: Cambio de vista e idioma
+- **WHEN** se vuelve al documento con F2 y se cambia la interfaz a inglés a 120 columnas
+- **THEN** «F2 Especificaciones» pasa a «F2 Specifications» y los demás nombres son «Sessions», «Progress», «Files» y «Services»
+- **AND** cada acción conserva su icono y su atajo, sin duplicarlos al refrescar la vista.
+
+#### Scenario: Barra compacta y recuperación del ancho
+- **WHEN** se reduce la conversación de 120 a 80 y a 60 columnas y se vuelve a 120 en cualquiera de los dos idiomas
+- **THEN** los cinco iconos y atajos permanecen completos, separados y pulsables en una fila, aunque se abrevien u omitan nombres para que quepan
+- **AND** al recuperar el ancho se restauran los nombres completos y la ayuda contextual.
+
+#### Scenario: Foco y paneles abiertos
+- **WHEN** se enfoca un botón o se pasa el puntero sobre él con Archivos o Servicios abierto
+- **THEN** el botón recibe un realce visible acorde con el tema y el panel abierto conserva su indicación de selección incluso al mover el foco o el puntero a otro botón
+- **AND** al cerrar el panel desaparece su indicación de selección.
+
+#### Scenario: Activación desde el icono
+- **WHEN** se pulsa el icono, la tecla dibujada o el nombre de cualquiera de los cinco botones desde la misma vista de proyecto
+- **THEN** cada pulsación ejecuta una sola vez la misma acción que la tecla de función correspondiente.
+
+#### Scenario: Inicio sin proyecto
+- **WHEN** se muestra Inicio sin proyecto activo a 120 columnas
+- **THEN** de los cinco accesos solo aparece «F3 Sesiones» con su icono y se conservan la ayuda y el crédito de Inicio.
