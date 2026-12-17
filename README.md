@@ -173,12 +173,12 @@ Con **F4** revisas el avance. Si el agente pide una decisión, **F11** te lleva 
 
 Cada pestaña conserva su contexto. **Ctrl+N** crea una sesión libre independiente en la raíz de la instalación de Trama. **F5** abre una shell en el proyecto. Cerrar una pestaña o salir con **F10** deja las sesiones en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
 
-![Un agente trabaja en las reservas mientras otro solicita una decisión sobre la lista de espera](docs/avisos.png)
+La **campana 🔔** del pie muestra el número de sesiones pendientes y se vuelve azul si hay preguntas. Haz clic o enfócala y pulsa **Intro** para buscar los avisos de esta ejecución, incluidos los ya atendidos. Elige una fila con las flechas e **Intro** o con un clic. **Esc** cierra el visor sin atender ningún aviso.
 
 | Indicador | Qué está pasando |
 | --- | --- |
 | ⠋ Trabajando | El indicador de la lista y el botón **Retomar** se animan mientras el agente trabaja. |
-| ? Responder | Hay una pregunta o una aprobación pendiente. Pulsa **F11** o el aviso azul para ir a esa sesión. Las preguntas tienen prioridad sobre los resultados. |
+| ? Responder | Hay una pregunta o una aprobación pendiente. Pulsa **F11** para ir directamente a esa sesión. Las preguntas tienen prioridad sobre los resultados. |
 | ✓ Turno listo | El agente ha terminado de responder. Puede quedar trabajo en la especificación. |
 | En revisión | Todas las tareas están marcadas y el cambio sigue sin archivar. |
 | ✓ Hecha | El cambio está archivado en OpenSpec. |

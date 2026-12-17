@@ -1,5 +1,9 @@
 """Trama interface copy. Project documents and terminal output are never translated."""
 EN = {
+    "Abrir":"Open", "Avisos":"Alerts", "F11 Abrir pendiente":"F11 Open pending alert",
+    "Buscar por aviso, agente, proyecto o especificación…":"Search alerts, agents, projects or specifications…",
+    "Todavía no hay avisos":"No alerts yet", "Sin avisos coincidentes":"No matching alerts",
+    "El destino del aviso ya no está disponible.":"This alert’s destination is no longer available.",
     "Copiar":"Copy", "Copiar vista":"Copy screen", "Texto copiado":"Text copied",
     "F2 Volver a leer la especificación":"F2 Back to specification",
     "F2 Leer especificación":"F2 Read specification", "F2 Leer spec":"F2 Read spec",

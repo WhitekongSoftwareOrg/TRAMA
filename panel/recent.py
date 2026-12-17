@@ -12,6 +12,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static
+from textual.widgets.option_list import Option
 
 from . import history
 from .agents import Agent, Store
@@ -365,6 +366,80 @@ class SessionHistory(ModalScreen[Entry]):
         event.stop()
         if 0 <= event.option_index < len(self.matches):
             self.dismiss(self.matches[event.option_index])
+
+    def action_cancel(self):
+        self.dismiss()
+
+
+class AlertHistory(ModalScreen):
+    """Agent emissions for this run, independent of the F11 queue."""
+
+    BINDINGS = [
+        Binding("escape", "cancel", "Cerrar", priority=True),
+        Binding("down", "move(1)", "Siguiente", priority=True),
+        Binding("up", "move(-1)", "Anterior", priority=True),
+    ]
+
+    def compose(self):
+        tr = self.app.tr
+        with Vertical(classes="dialog", id="alert-history"):
+            with Horizontal(id="alert-head"):
+                yield Static("🔔  " + tr("Avisos"), classes="heading")
+                yield Static("", id="alert-count")
+            yield Input(placeholder=tr("Buscar por aviso, agente, proyecto o especificación…"),
+                        id="alert-search")
+            yield OptionList(id="alert-results")
+            yield Static("", id="alert-empty")
+            yield Static(tr("↑ ↓ Elegir   Intro Abrir   Esc Cerrar"), id="alert-help")
+
+    def on_mount(self):
+        self.build_rows()
+        self.query_one(Input).focus()
+
+    def build_rows(self):
+        tr, tones = self.app.tr, self.app.tones
+        self.items = []
+        for alert in reversed(self.app.alerts.values()):
+            question = alert.status == "Espera respuesta"
+            origin = (tr("Sesión libre") + " " + alert.session[-5:] if alert.free else
+                      alert.project.name + " / " + (alert.spec or tr("Nueva especificación")))
+            row = Text.assemble((alert.when.strftime("%d/%m/%Y %H:%M:%S") + "  ", tones["muted"]),
+                                (tr(alert.status), "bold " + tones["question" if question else "finished"]),
+                                ("\n" + TOOLS[alert.tool], "bold " + tones["primary"]), " · " + origin)
+            self.items.append((str(alert.id), normalized(row.plain), row))
+        self.on_input_changed()
+
+    def on_input_changed(self):
+        widget = self.query_one(OptionList)
+        selected = widget.highlighted_option
+        tokens = normalized(self.query_one(Input).value).split()
+        rows = [Option(row, id=key) for key, text, row in self.items if all(t in text for t in tokens)]
+        widget.clear_options().add_options(rows)
+        if rows:
+            widget.highlighted = next((i for i, row in enumerate(rows)
+                                       if selected and row.id == selected.id), 0)
+        widget.display = bool(rows)
+        empty = self.query_one("#alert-empty", Static)
+        empty.display = not rows
+        empty.update(self.app.tr("Sin avisos coincidentes" if self.items else "Todavía no hay avisos"))
+        self.query_one("#alert-count", Static).update(f"{len(rows)} / {len(self.items)}")
+
+    def action_move(self, step):
+        widget = self.query_one(OptionList)
+        if widget.option_count:
+            widget.highlighted = ((widget.highlighted or 0) + step) % widget.option_count
+
+    def on_input_submitted(self):
+        if option := self.query_one(OptionList).highlighted_option:
+            self.choose(option.id)
+
+    def on_option_list_option_selected(self, event):
+        event.stop()
+        self.choose(event.option_id)
+
+    def choose(self, key):
+        if target := self.app.resolve_alert(int(key)):
+            self.dismiss(target)
 
     def action_cancel(self):
         self.dismiss()

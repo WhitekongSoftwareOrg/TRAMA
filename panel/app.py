@@ -25,11 +25,15 @@ from .diffs import DiffViewer
 from .services import Services
 from .clone import Clone
 from .scenery import Scenery, GlassColumn, GlassRow, GlassCenter, GlassLabel, GlassList
-from .recent import RecentPanel, SessionHistory
-from .activity import Activity
+from .recent import AlertHistory, RecentPanel, SessionHistory
+from .activity import Activity, AlertNotification
 from .watch import archives
 
 ERRORS = (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError)
+
+
+class AlertBell(Button):
+    FOCUS_ON_CLICK = False
 
 
 class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App):
@@ -110,7 +114,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             yield TabStrip("", id="tabstrip")
             yield Button("›", id="next-tab")
             yield Button("＋", id="new-tab", tooltip="Ctrl+T")
-            yield Button("", id="agent-alert")
         yield Static("", id="git-note", markup=False)
         with Center(id="dashboard"):
             self.scenery = Scenery(id="scenery")
@@ -221,6 +224,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             yield Button("F12 Servicios", id="show-services")
             yield Static("", id="keys")
             yield Static("", id="credit", markup=False)
+            yield AlertBell("🔔", id="agent-alert", name=self.tr("Avisos"))
 
     def on_mount(self):
         self.terminal = self.query_one(Console)
@@ -254,9 +258,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         finally:
             super()._end_update()
 
-    def on_unmount(self):
+    async def on_unmount(self):
         self.sync_terminal(None)
-        self.alert_pool.shutdown(wait=False, cancel_futures=True)
+        await self.close_alerts()
         self.activity_pool.shutdown(wait=False, cancel_futures=True)
         self.history_pool.shutdown(wait=False, cancel_futures=True)
         self.store.db.close()
@@ -339,7 +343,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.w("paste-terminal").label = self.tr("Pegar")
         self.w("copy-terminal").display = free or not self.w("center").has_class("narrow")
         self.w("show-history").label = "F3" if width < 80 else self.tr("F3 Sesiones")
-        self.w("show-services").label = "F12" if width < 60 else self.tr("F12 Servicios")
+        self.w("show-services").label = "F12" if width < 76 else self.tr("F12 Servicios")
         self.w("settings").label = "⚙ F9" if width < 65 else self.tr("F9 Ajustes")
         self.w("detail").set_class(self.size.height > 26, "spacious")
         self.w("crumb").display = not home and width >= (96 if with_base else 88)
@@ -395,6 +399,14 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             return "Espera respuesta"
         return item.state(any(a.name in self.working for a in self.linked(item)))
 
+    def resume_agent(self, item):
+        name = self.active_page.read_session
+        if name:
+            for agent in self.linked(item):
+                if agent.name == name:
+                    return agent
+        return self.preferred_agent(item)
+
     def preferred_agent(self, item):
         linked = self.linked(item)
         for group in (self.waiting, self.working, self.completed):
@@ -420,7 +432,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             if self.spinning_rows:
                 widget.refresh()
         if not self.agent and self.current:
-            agent = self.preferred_agent(self.current)
+            agent = self.resume_agent(self.current)
             if agent and agent.name in self.working:
                 self.w("resume").label = frame + " " + self.tr("Retomar")
 
@@ -658,7 +670,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if self.agent:
             return
         self.change("spec-title", item.title)
-        agent = self.preferred_agent(item)
+        agent = self.resume_agent(item)
         linked = bool(agent)
         if agent:
             badge = self.agent_badge(agent)
@@ -720,6 +732,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.push_screen(DiffViewer(self.project, self.branches.get(self.current.branch), self.current.title))
 
     def select(self, key, *, resume=True):
+        if key != self.key:
+            self.active_page.read_session = ""
+        elif self.agent and not self.agent.independent:
+            self.active_page.read_session = self.agent.name
         self.agent = None
         self.view = "main"
         self.key = key
@@ -855,7 +871,16 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.poll()
         self.terminal.focus()
 
+    def on_click(self, event):
+        # Textual's native toast holds the notification through both click and expiry.
+        notification = getattr(event.widget, "_notification", None)
+        if isinstance(notification, AlertNotification):
+            event.stop()
+            self.activate_alert(notification.alert_id)
+
     def paint(self):
+        if self.deferred_alerts and len(self.screen_stack) == 1:
+            self.activate_alert(self.deferred_alerts.pop(0))
         if self.terminal.is_attached and self.at_home and self.history_scan and self.history_scan.done():
             self.finish_history()
         if self.terminal.is_attached and self.agent and self.w("center").display and len(self.screen_stack) == 1:
@@ -969,7 +994,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 await self.action_system_paste(terminal=True)
                 self.terminal.focus()
             case "agent-alert":
-                self.action_alert()
+                self.push_screen(AlertHistory(), self.open_alert_target)
             case "new-tab":
                 self.action_new_tab()
             case "settings":
@@ -1015,7 +1040,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             case "leave" | "show-specs":
                 self.action_specs()
             case "resume":
-                if self.current and (agent := self.preferred_agent(self.current)):
+                if self.current and (agent := self.resume_agent(self.current)):
                     self.connect(agent)
             case "close-dead":
                 if self.agent and self.terminal.dead:
