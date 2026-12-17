@@ -50,6 +50,9 @@ class Store:
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS projects(path TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS project_bases(project TEXT PRIMARY KEY, ref TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS pull_requests(
+                host TEXT, repo TEXT, branch TEXT, url TEXT NOT NULL, PRIMARY KEY(host, repo, branch)
+            );
             CREATE TABLE IF NOT EXISTS agents(
                 name TEXT PRIMARY KEY, project TEXT, mode TEXT, spec TEXT, initial TEXT
             );
@@ -84,6 +87,15 @@ class Store:
 
     def set_base_ref(self, project, ref):
         self.db.execute("INSERT OR REPLACE INTO project_bases VALUES (?,?)", (str(project), ref))
+
+    def review(self, forge, branch):
+        row = self.db.execute("SELECT url FROM pull_requests WHERE host=? AND repo=? AND branch=?",
+                              (forge.host, forge.repo, branch)).fetchone()
+        return row[0] if row else ""
+
+    def remember_review(self, forge, branch, url):
+        self.db.execute("INSERT OR REPLACE INTO pull_requests VALUES (?,?,?,?)",
+                        (forge.host, forge.repo, branch, url))
 
     def save_branch(self, project, branch):
         self.db.execute("INSERT OR REPLACE INTO branches VALUES (?,?,?,?,?,?,?,?,?)", (

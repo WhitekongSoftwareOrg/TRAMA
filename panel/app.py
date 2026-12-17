@@ -10,7 +10,7 @@ from rich.text import Text
 from textual.app import App
 from textual.binding import Binding
 from textual.containers import Vertical, Horizontal, VerticalScroll, Center
-from textual.widgets import Button, OptionList, Static
+from textual.widgets import Button, Link, OptionList, Static
 
 from . import specs, repository as git
 from .git_ui import GitPanel
@@ -155,6 +155,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                         yield Button("Crear rama", id="make-branch", classes="secondary", tooltip="B")
                         yield Button("± Diff", id="diff", tooltip="F8")
                         yield Button("↑ Subir", id="upload", classes="cta", tooltip="Revisar y subir esta rama  U")
+                        yield Link("", id="existing-pr")
                         yield Button("Pull request", id="pull-request", classes="secondary", tooltip="Pull request  P")
                     with Horizontal(id="controls"):
                         yield Button("Modificar", id="edit", classes="secondary", tooltip="Modificar especificación  M")
@@ -659,6 +660,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         unavailable = item.source and item.source.files.get(item.path / "tasks.md", "") is None
         empty = "Tareas no disponibles en el clon local." if unavailable else "Sin tareas definidas."
         self.change("tasks", lines if total else Text(self.tr(empty), self.tones["muted"]))
+        ready = not locked and item.kind != "draft"
+        self.render_review(item.branch if ready else "")
         if self.agent:
             return
         self.change("spec-title", item.title)
@@ -673,9 +676,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             button.styles.color = badge[1] if badge else self.tones["primary"]
             button.tooltip = self.tr(badge[2]) + " · " + TOOLS[agent.tool] if badge else TOOLS[agent.tool]
         editable = not locked and item.kind not in ("archive", "draft")
-        ready = not locked and item.kind != "draft"
         self.show(git_row=not locked, make_branch=ready and not item.branch,
-                  pull_request=ready and bool(item.branch),
                   upload=ready and (item.kind != "archive" or bool(item.branch)))
         narrow = self.w("center").has_class("tight")
         self.w("make-branch").label = "⑂ " + self.tr("Rama") if narrow else self.tr("Crear rama")

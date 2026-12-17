@@ -179,7 +179,7 @@ Con **F4** revisas el avance. Si el agente pide una decisión, **F11** te lleva 
 
 1. **F8 · Rama completa.** Comprueba los archivos y el parche desde el inicio de la rama. Revisa también los requisitos y las pruebas. **Sin commit** acota la vista a los archivos pendientes.
 2. **Prueba la copia correcta.** **F5** abre la raíz del proyecto. Ejecuta `git worktree list` y entra con `cd` en la ruta de la rama que revisas. En Lumbre, simula dos reservas simultáneas, deja expirar el bloqueo y comprueba que la lista tiene prioridad.
-3. **P · Pull request.** Revisa los archivos, el título y la rama de destino. El destino sugerido puede ser la rama predeterminada del remoto. En el ejemplo, selecciona `develop`. Confirma **Subir y crear PR** o usa el formulario web disponible. Con **U** puedes publicar solo la rama.
+3. **P · Pull request.** Revisa los archivos, el título y la rama de destino. El destino sugerido puede ser la rama predeterminada del remoto. En el ejemplo, selecciona `develop`. Confirma **Subir y crear PR** o usa el formulario web disponible. Si Trama ya conoce una solicitud de esa rama en GitHub.com o GitLab.com, verás su enlace **PR #…** y se desactivará **P**. Con **U** puedes publicar solo la rama.
 4. **Merge en GitHub.** Abre la solicitud, revisa las comprobaciones y consigue las aprobaciones requeridas. Selecciona **Merge pull request** y confirma con **Confirm merge** si el repositorio admite ese método. Consulta las [opciones de fusión de GitHub](https://docs.github.com/es/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request). Si otra propuesta cambió las mismas reglas, actualiza la rama y repite las pruebas antes de fusionar.
 
 ## Agentes en paralelo

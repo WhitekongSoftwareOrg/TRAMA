@@ -11,7 +11,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, OptionList, Static
 
 from . import base, repository as git, specs
-from .pulls import PullRequest
+from .pulls import Forge, PullRequest
 
 
 
@@ -111,7 +111,9 @@ class GitSetup(ModalScreen[bool]):
             with Horizontal(classes="row"):
                 item = self.app.current
                 if not self.required and item and not item.source and item.kind != "draft":
-                    yield Button("Pull request" if item.branch else self.app.tr("Crear rama"), id="git-spec")
+                    button = Button("Pull request" if item.branch else self.app.tr("Crear rama"), id="git-spec")
+                    button.display = not item.branch or self.app.can_request(item.branch)
+                    yield button
                 yield Button(self.app.tr("Volver" if self.required else "Cancelar"), id="cancel")
                 yield Button(self.app.tr("Guardar y comprobar"), id="save-git", classes="cta")
 
@@ -137,6 +139,7 @@ class GitSetup(ModalScreen[bool]):
                 await self.app.action_branch()
                 if self.app.current and self.app.current.branch:
                     event.button.label = "Pull request"
+                    event.button.display = self.app.can_request(self.app.current.branch)
         elif event.button.id == "save-git":
             self.save()
         else:
@@ -208,6 +211,9 @@ class GitPanel:
         self.branches = {}
         self.git_states = {}
         self.access = git.Access()
+        self.forge = None
+        self.review_due = {}
+        self.review_pending = set()
         self.next_status = self.next_probe = 0
         self.git_epoch = getattr(self, "git_epoch", 0) + 1
         self.git_warning = ""
@@ -374,6 +380,10 @@ class GitPanel:
                 target = git.remote(self.project)
                 if target != self.access.remote:
                     self.access = git.Access(target)
+                try:
+                    self.forge = Forge.parse(git.destination(self.project, target)) if target else None
+                except (git.GitError, ValueError):
+                    self.forge = None
                 if target:
                     self.checking = True
                     self.probe_access(self.git_epoch, self.project, target)
@@ -449,6 +459,52 @@ class GitPanel:
             if self.project == project:
                 self.poll()
 
+    def can_request(self, branch):
+        return not self.forge or ((self.forge, branch) not in self.review_pending
+                                  and not self.store.review(self.forge, branch))
+
+    def render_review(self, branch):
+        forge = self.forge
+        url = self.store.review(forge, branch) if forge and branch else ""
+        key = forge, branch
+        if (branch and forge and forge.cli and not url and key not in self.review_pending
+                and monotonic() >= self.review_due.get(key, 0)):
+            self.review_pending.add(key)
+            self.probe_review(self.git_epoch, forge, branch)
+        link = self.w("existing-pr")
+        link.display = bool(url)
+        if url:
+            link.url = link.tooltip = url
+            link.text = "PR #" + url.rsplit("/", 1)[-1] + " ↗"
+        visible = bool(branch) and not url and key not in self.review_pending
+        self.w("pull-request").display = visible
+        for screen in self.screen_stack:
+            if isinstance(screen, GitSetup):
+                for button in screen.query("#git-spec"):
+                    button.display = visible if branch else True
+
+    async def lookup_review(self, forge, branch):
+        url = self.store.review(forge, branch)
+        if not url:
+            url = await asyncio.to_thread(forge.find, branch)
+            if url:
+                self.store.remember_review(forge, branch, url)
+        return url
+
+    @work
+    async def probe_review(self, epoch, forge, branch):
+        try:
+            await self.lookup_review(forge, branch)
+        except git.GitError:
+            # Retry later. Opening the dialog always runs a fresh check and reports failures.
+            pass
+        if epoch == self.git_epoch:
+            key = forge, branch
+            self.review_pending.discard(key)
+            self.review_due[key] = monotonic() + 120
+            if self.current and self.current.branch == branch and self.forge == forge:
+                self.render_review(branch)
+
     async def action_pull_request(self):
         item = self.current
         if not item or item.source or item.kind == "draft" or self.busy:
@@ -459,10 +515,24 @@ class GitPanel:
         if not self.access.remote:
             self.action_git()
             return
+        if not self.can_request(item.branch):
+            return
         self.busy = True
         try:
             plan = await asyncio.to_thread(git.preview, self.branches[item.branch], self.access.remote)
-            self.push_screen(PullRequest(plan, item))
+            dialog = PullRequest(plan, item)
+            self.forge = dialog.forge
+            try:
+                url = await self.lookup_review(dialog.forge, item.branch)
+            except git.GitError:
+                dialog.unverified = True
+                dialog.direct = False
+                url = ""
+            if url:
+                self.render_review(item.branch)
+                self.notify(self.tr("Ya existe una solicitud para esta rama."))
+                return
+            self.push_screen(dialog)
         except (git.GitError, OSError, ValueError) as exc:
             self.notify(self.tr(str(exc)), severity="warning", timeout=8)
         finally:

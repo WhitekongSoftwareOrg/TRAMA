@@ -20,7 +20,9 @@ class ProviderTests(unittest.TestCase):
                 ('https://gitlab.com/group/sub/demo.git','glab','web_url','https://gitlab.com/group/sub/demo/-/merge_requests/42')]:
             provider = Forge.parse(url)
             self.assertEqual(provider.cli,tool)
-            responses = [[], {key:page}, [{key:page}]]
+            info = (dict(head=dict(ref="spec/azul", repo=dict(full_name="org/demo"))) if tool == "gh"
+                    else dict(source_branch="spec/azul", source_project_id=5, target_project_id=5))
+            responses = [[], {key:page}, [{key:page, **info}]]
             with patch('panel.pulls.subprocess.run', side_effect=[
                     subprocess.CompletedProcess([],0,json.dumps(r).encode()) for r in responses]) as api:
                 for _ in range(2):
@@ -34,6 +36,21 @@ class ProviderTests(unittest.TestCase):
                 fields = json.loads(args.kwargs['input'])
                 self.assertEqual(fields['head' if tool == 'gh' else 'source_branch'], 'spec/azul')
                 self.assertEqual(fields['base' if tool == 'gh' else 'target_branch'], 'main')
+
+    def test_reuses_closed_request_without_cli_and_ignores_forks(self):
+        forge = Forge.parse('git@github.com:org/demo.git')
+        url = 'https://github.com/org/demo/pull/42'
+        rows = [dict(state="closed", html_url=url, head=dict(ref="spec/a", repo=dict(full_name=repo)))
+                for repo in ["fork/demo", "org/demo"]]
+        with patch.object(Forge, "api", side_effect=git.GitError()), patch("panel.pulls.urlopen") as web:
+            read = web.return_value.__enter__.return_value.read
+            read.return_value = json.dumps(rows[:1])
+            self.assertEqual(forge.find("spec/a"), "")
+            read.return_value = json.dumps(rows)
+            self.assertEqual(forge.find("spec/a"), url)
+            self.assertIn("state=all", web.call_args.args[0])
+            self.assertIn("head=org%3Aspec%2Fa", web.call_args.args[0])
+            self.assertNotIn("base=", web.call_args.args[0])
 
     def test_remote_and_form(self):
         f = Forge.parse('ssh://git@github.com:22/team/test.git')
@@ -117,13 +134,72 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(git.git(self.project,'branch','--show-current'),'main')
         self.assertFalse((self.project/'code.txt').exists())
 
-    @unittest.skipUnless(os.getenv('TRAMA_TEST_TMUX'), 'requiere hilos de integración')
+    async def test_existing_request_hides_both_buttons_and_blocks_shortcut(self):
+        app, p = self.app, self.project
+        git.git(p, "remote", "add", "origin", "git@github.com:org/demo.git")
+        branch = git.create_branch(p, app.store.home, specs.scan(p)[0])
+        app.store.save_branch(p, branch)
+        url = "https://github.com/org/demo/pull/2"
+        with patch.object(app, "probe_access"), patch.object(app, "poll_bases"), \
+                patch.object(Forge, "find", return_value=url) as find, patch("panel.git_ui.git.preview") as preview:
+            async with app.run_test(size=(112,35)) as pilot:
+                app.open_project(p)
+                await pilot.pause(.2)
+                self.assertFalse(app.w("pull-request").display)
+                self.assertTrue(app.w("existing-pr").display)
+                self.assertEqual(app.w("existing-pr").url, url)
+                self.assertTrue(app.w("upload").display)
+                await pilot.press("p")
+                preview.assert_not_called()
+                app.action_git()
+                await pilot.pause()
+                self.assertFalse(app.screen.query_one("#git-spec").display)
+                await pilot.press("escape")
+                app.inspect_git()
+                app.poll()
+                await pilot.pause()
+                find.assert_called_once_with(branch.name)
+                self.assertFalse(app.w("pull-request").display)
+                other = Forge.parse("git@github.com:org/other.git")
+                self.assertFalse(app.store.review(other, branch.name))
+
+    async def test_web_form_only_blocks_creation_after_confirmation(self):
+        app, p = self.app, self.project
+        git.git(p, "remote", "add", "origin", "git@github.com:org/demo.git")
+        git.git(p, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git.git(p, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        branch = git.create_branch(p, app.store.home, specs.scan(p)[0])
+        app.store.save_branch(p, branch)
+        with patch.object(app, "probe_access"), patch.object(app, "poll_bases"), \
+                patch.object(Forge, "find", return_value="") as find, patch("panel.pulls.push_for_review") as push, \
+                patch("panel.pulls.shutil.which", return_value=None):
+            async with app.run_test(size=(112,35)) as pilot:
+                app.open_project(p)
+                await pilot.pause(.2)
+                await pilot.click("#pull-request")
+                await pilot.click("#pr-submit")
+                await pilot.pause()
+                self.assertIn("/compare/", app.screen.query_one(Link).url)
+                await pilot.press("escape")
+                app.poll()
+                await pilot.pause()
+                self.assertTrue(app.w("pull-request").display)
+                await pilot.press("p")
+                find.return_value = "https://github.com/org/demo/pull/7"
+                await pilot.click("#pr-submit")
+                await pilot.pause()
+                self.assertEqual(app.screen.query_one(Link).url, find.return_value)
+                push.assert_called_once()
+                await pilot.press("escape")
+                self.assertFalse(app.w("pull-request").display)
+
     async def test_branch_from_import_and_pull_request(self):
         app,p = self.app,self.project
         git.git(p,'remote','add','origin','git@github.com:org/demo.git')
         git.git(p,'update-ref','refs/remotes/origin/main','HEAD')
         git.git(p,'symbolic-ref','refs/remotes/origin/HEAD','refs/remotes/origin/main')
-        with patch.object(app,'probe_access'), patch('panel.pulls.push_for_review') as push, \
+        with patch.object(app,'probe_access'), patch.object(app,'poll_bases'), patch.object(Forge,'find',return_value=''), \
+                patch('panel.pulls.push_for_review') as push, \
                 patch.object(Forge,'request',return_value=('Solicitud creada.','https://github.com/org/demo/pull/2')) as request, \
                 patch('panel.pulls.shutil.which',return_value='/usr/bin/gh'):
             async with app.run_test(size=(112,35)) as pilot:
@@ -155,6 +231,8 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.screen.query_one(Link).url,'https://github.com/org/demo/pull/2')
                 await pilot.press('escape','escape','escape')
                 self.assertEqual(len(app.screen_stack),1)
+                self.assertFalse(app.w("pull-request").display)
+                self.assertEqual(app.w("existing-pr").url, "https://github.com/org/demo/pull/2")
 
 
 class LauncherTests(unittest.TestCase):

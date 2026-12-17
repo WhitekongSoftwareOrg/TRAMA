@@ -1,11 +1,13 @@
 """Review and submit a specification's branch using the host's authenticated CLI."""
 import asyncio
 from dataclasses import dataclass
+from http.client import HTTPException
 import json
 import re
 import shutil
 import subprocess
 from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import urlopen
 
 from rich.text import Text
 from textual import work
@@ -77,25 +79,66 @@ class Forge:
             pass
         raise git.GitError("Comprueba los permisos del repositorio y la sesión de la CLI.")
 
-    def request(self, source, base, title, body):
+    @property
+    def endpoint(self):
         if self.github:
-            url_key = "html_url"
-            endpoint = f"repos/{self.repo}/pulls"
-            filters = dict(state="open", head=self.repo.split("/")[0] + ":" + source, base=base)
-            payload = dict(head=source, base=base, title=title, body=body)
-        else:
-            url_key = "web_url"
-            endpoint = f"projects/{quote(self.repo, safe='')}/merge_requests"
-            filters = dict(state="opened", source_branch=source, target_branch=base)
-            payload = dict(source_branch=source, target_branch=base, title=title, description=body)
-        opened = self.api(endpoint + "?" + urlencode(filters))
-        if not isinstance(opened, list):
-            raise git.GitError("Respuesta inesperada del proveedor.")
-        result = opened[0] if opened else self.api(endpoint, payload)
-        url = result.get(url_key) if isinstance(result, dict) else None
+            return f"repos/{self.repo}/pulls"
+        return f"projects/{quote(self.repo, safe='')}/merge_requests"
+
+    def review_url(self, result):
+        key = "html_url" if self.github else "web_url"
+        url = result.get(key) if isinstance(result, dict) else None
         if not isinstance(url, str) or not url.startswith(f"https://{self.host}/"):
             raise git.GitError("Respuesta inesperada del proveedor.")
-        return ("Ya existe una solicitud abierta." if opened else "Solicitud creada."), url
+        return url
+
+    def find(self, source):
+        """A Trama branch identifies one change, even after a merge or a target change."""
+        if not self.cli:
+            return ""
+        if self.github:
+            filters = dict(state="all", head=self.repo.split("/")[0] + ":" + source)
+        else:
+            filters = dict(state="all", scope="all", source_branch=source)
+        query = self.endpoint + "?" + urlencode(filters)
+        try:
+            rows = self.api(query)
+        except git.GitError:
+            # Public repositories also work without a configured gh/glab session.
+            root = "https://api.github.com/" if self.github else "https://gitlab.com/api/v4/"
+            try:
+                with urlopen(root + query, timeout=8) as response:
+                    rows = json.load(response)
+            except (OSError, ValueError, HTTPException):
+                raise git.GitError("No se pudo comprobar si ya existe una PR.") from None
+        if not isinstance(rows, list):
+            raise git.GitError("Respuesta inesperada del proveedor.")
+        for row in rows:
+            if not isinstance(row, dict):
+                raise git.GitError("Respuesta inesperada del proveedor.")
+            if self.github:
+                head = row.get("head")
+                if not isinstance(head, dict):
+                    raise git.GitError("Respuesta inesperada del proveedor.")
+                repo = head.get("repo")
+                if (head.get("ref") != source or not isinstance(repo, dict)
+                        or str(repo.get("full_name")).casefold() != self.repo.casefold()):
+                    continue
+            elif (row.get("source_branch") != source or not row.get("source_project_id")
+                  or row["source_project_id"] != row.get("target_project_id")):
+                continue
+            return self.review_url(row)
+        return ""
+
+    def request(self, source, base, title, body):
+        existing = self.find(source)
+        if existing:
+            return "Ya existe una solicitud para esta rama.", existing
+        if self.github:
+            payload = dict(head=source, base=base, title=title, body=body)
+        else:
+            payload = dict(source_branch=source, target_branch=base, title=title, description=body)
+        return "Solicitud creada.", self.review_url(self.api(self.endpoint, payload))
 
 
 def default_base(plan):
@@ -133,6 +176,7 @@ class PullRequest(ModalScreen):
         super().__init__()
         self.plan = plan
         self.forge = Forge.parse(plan.url)
+        self.unverified = False
         self.direct = bool(self.forge.cli and shutil.which(self.forge.cli))
         self.title_text = "OpenSpec · " + item.title
         self.spec_path = str(item.path.relative_to(plan.branch.tree))
@@ -150,7 +194,8 @@ class PullRequest(ModalScreen):
                          tr("Archivos pendientes") + f" · {len(plan.files)}", id="pr-summary")
             with VerticalScroll(id="pr-files"):
                 yield Static("\n".join(plan.files) or tr("Sin cambios pendientes de commit."), markup=False)
-            yield Static(self.forge.cli if self.direct else tr("Completa la solicitud en el formulario web tras subir la rama."),
+            note = self.forge.cli if self.direct else tr("Completa la solicitud en el formulario web tras subir la rama.")
+            yield Static(tr("No se pudo comprobar si ya existe una PR.") if self.unverified else note,
                          id="pr-note", markup=False)
             yield Link("", id="pr-link")
             with Horizontal(classes="row"):
@@ -174,6 +219,7 @@ class PullRequest(ModalScreen):
 
     def action_cancel(self):
         if not self.submitting:
+            self.app.review_due.pop((self.forge, self.plan.branch.name), None)
             self.dismiss()
 
     def on_button_pressed(self, event):
@@ -198,36 +244,56 @@ class PullRequest(ModalScreen):
     async def submit(self, base, title, body):
         tr = self.app.tr
         note = self.query_one("#pr-note")
-        note.update(tr("Subiendo") + "…")
+        source = self.plan.branch.name
         try:
+            # The web form may have been completed while this dialog was open.
+            try:
+                existing = await self.app.lookup_review(self.forge, source)
+            except git.GitError:
+                if not self.unverified:
+                    raise
+                # Only the manual web form is available after the warning.
+                existing = ""
+            if existing:
+                self.show_result(base, tr("Ya existe una solicitud para esta rama."), existing, confirmed=True)
+                return
+            note.update(tr("Subiendo") + "…")
             await asyncio.to_thread(push_for_review, self.plan, base)
         except (git.GitError, OSError, ValueError) as exc:
             note.update(tr(str(exc)))
             for widget in self.query("Input, TextArea, Button"):
                 widget.disabled = False
         else:
-            source = self.plan.branch.name
             url = self.forge.form(source, base, title, body)
             message = tr("Rama subida. Completa la solicitud en el navegador.")
+            confirmed = False
             if self.direct:
                 note.update(tr("Rama subida") + " · " + self.forge.cli + "…")
                 try:
                     status, url = await asyncio.to_thread(self.forge.request, source, base, title, body)
                     message = tr(status)
+                    self.app.store.remember_review(self.forge, source, url)
+                    confirmed = True
                 except git.GitError as exc:
                     message = tr("Rama subida") + ". " + tr(str(exc)) + " " + self.forge.cli + " auth login"
-            self.query_one("#pr-panel").add_class("submitted")
-            self.query_one("#pr-source").update(Text("⑂ " + source + "  →  " + base, self.app.tones["primary"]))
-            note.update(message)
-            link = self.query_one(Link)
-            link.url = url
-            link.text = url if "?" not in url else tr("Abrir formulario web") + " ↗"
-            link.display = True
-            self.query_one("#pr-submit").display = False
-            cancel = self.query_one("#pr-cancel", Button)
-            cancel.disabled = False
-            cancel.label = tr("Cerrar") + "  Esc"
-            link.focus()
+            self.show_result(base, message, url, confirmed=confirmed)
         finally:
             self.submitting = False
             self.app.next_probe = self.app.next_status = 0
+
+    def show_result(self, base, message, url, *, confirmed):
+        source = self.plan.branch.name
+        if confirmed:
+            self.app.render_review(source)
+        self.query_one("#pr-panel").add_class("submitted")
+        self.query_one("#pr-source").update(Text("⑂ " + source + "  →  " + base, self.app.tones["primary"]))
+        self.query_one("#pr-note").update(message)
+        link = self.query_one(Link)
+        link.url = url
+        link.text = url if confirmed else self.app.tr("Abrir formulario web") + " ↗"
+        link.display = True
+        self.query_one("#pr-submit").display = False
+        cancel = self.query_one("#pr-cancel", Button)
+        cancel.disabled = False
+        cancel.label = self.app.tr("Cerrar") + "  Esc"
+        link.focus()

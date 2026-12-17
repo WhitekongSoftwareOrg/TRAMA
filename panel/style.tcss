@@ -280,6 +280,7 @@ Divider:hover, Divider.drag { background: $accent; color: $ink; }
 Folder, Clone { background: $ink 15%; }
 #make-branch { margin-right: 1; }
 #pull-request { margin-left: 1; }
+#existing-pr { margin: 1 0 0 1; width: auto; color: $accent; }
 
 #pr-panel { height: 34; width: 82; padding: 0 2; }
 #pr-panel Input { margin: 0; }
