@@ -37,7 +37,7 @@ Button:disabled { border: round $line; color: $muted; background: transparent; }
 #brand { width: 12; height: 3; content-align: center middle; }
 
 #crumb, #agent-title, #document, #keys { width: 1fr; height: 100%; content-align: left middle; text-wrap: nowrap; text-overflow: ellipsis; }
-#crumb { text-style: bold; width: auto; max-width: 20%; }
+#crumb { text-style: bold; width: 3fr; max-width: 20%; }
 #bar.with-base #crumb { max-width: 14%; }
 #bar-space { width: 1fr; }
 #bar #git-base { color: $accent; background: $glow; margin: 1 0 1 1; }
@@ -328,3 +328,11 @@ Folder .dialog, Clone .dialog { max-width: 86%; }
 #library.narrow #first-copy { display: none; }
 #library.narrow #title { align: left middle; }
 #credit { max-width: 100%; text-overflow: ellipsis; }
+
+#bar #connections { color: $accent; min-width: 3; }
+#connection-panel { height: 22; }
+#connection-scroll { height: 1fr; scrollbar-size: 1 1; }
+#connection-status { color: $accent; margin-top: 1; }
+#connection-status.error { color: $error; }
+#invitation { height: 6; background: $ink; border: round $line; scrollbar-size: 1 1; }
+#invitation:focus { border: round $accent; }

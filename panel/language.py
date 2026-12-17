@@ -1,5 +1,17 @@
 """Trama interface copy. Project documents and terminal output are never translated."""
 EN = {
+    "Esc Cerrar":"Esc Close",
+    "Conexiones":"Connections", "Instancia":"Instance", "Generar código":"Generate code",
+    "Código de un uso":"Single-use code", "Sin conexiones activas":"No active connections",
+    "Preparando conexión…":"Preparing connection…", "Reintentar":"Retry",
+    "Instala Tailscale para generar un código.":"Install Tailscale to generate a code.",
+    "Conecta Tailscale a tu red privada.":"Connect Tailscale to your private network.",
+    "Comprueba MagicDNS y HTTPS en Tailscale.":"Check MagicDNS and HTTPS in Tailscale.",
+    "Faltan permisos para usar Tailscale Serve.":"Permission to use Tailscale Serve is required.",
+    "No se pudo verificar la ruta privada de Tailscale Serve.":"Could not verify the private Tailscale Serve route.",
+    "No hay puertos privados disponibles.":"No private ports are available.",
+    "Hay una ruta pública de Funnel. Revisa Tailscale Serve.":"Public Funnel route detected. Check Tailscale Serve.",
+    "Se perdió la conexión privada. Genera un código nuevo.":"Private connection lost. Generate a new code.",
     "Copiar":"Copy", "Copiar vista":"Copy screen", "Texto copiado":"Text copied",
     "F2 Volver a leer la especificación":"F2 Back to specification",
     "F2 Leer especificación":"F2 Read specification", "F2 Leer spec":"F2 Read spec",
