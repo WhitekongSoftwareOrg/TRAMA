@@ -2299,3 +2299,57 @@ done
             await pilot.press("f2")
             self.assertIsNone(again.agent)
             self.assertEqual(len(again.mux.sessions()), 2)
+
+
+class DirectDocument(unittest.IsolatedAsyncioTestCase):
+    @patch("panel.repository.identity", return_value=("Test", "test@example.org"))
+    async def test_exact_document(self, identity):
+        from panel.agent_protocol import Rejected
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            project = root / "Lumbre"
+            folder = write_change(project, "sala")
+            design = folder / "design.md"
+            design.write_text("Diseño")
+            nested = folder / "specs/sala/butacas/spec.md"
+            nested.parent.mkdir(parents=True)
+            nested.write_text("Butacas")
+            for path in ("specs/sala", "changes/archive/2026-01-02-sala"):
+                (project / "openspec" / path).mkdir(parents=True)
+                (project / "openspec" / path / "spec.md").write_text("Otro")
+            app = Trama(root / "data")
+            with patch.object(app.mux, "sessions", return_value={"agent"}), \
+                    patch.object(app.mux, "frame", return_value="0 0 0 0 0\n"):
+                async with app.run_test():
+                    app.open_project(project)
+                    app.store.remember("agent", project, "develop", "changes/sala", [])
+                    app.connect(app.store.active({"agent"})[0])
+                    item = app.current
+                    app.category = "base"
+                    app.open_document(item, project, "specs/sala/butacas/spec.md")
+                    self.assertEqual(app.w("body").source, "Butacas")
+                    self.assertEqual(app.category, "changes")
+                    self.assertEqual(app.agents[0].name, "agent")
+                    app.open_document(item, project, "design.md")
+                    self.assertEqual(app.w("body").source, "Diseño")
+                    nested.unlink()
+                    for linked in (False, True):
+                        if linked:
+                            outside = root / "private"
+                            outside.write_text("private")
+                            nested.symlink_to(outside)
+                        with self.assertRaises(Rejected):
+                            app.open_document(item, project, "specs/sala/butacas/spec.md")
+                        self.assertEqual(app.w("body").source, "Diseño")
+            from panel.git_specs import Snapshot
+            project = root / "head"
+            project.mkdir()
+            snap = Snapshot("abc", {project / "openspec/changes/sala/design.md": "Desde HEAD"})
+            with patch("panel.specs.snapshot", return_value=snap):
+                app = Trama(root / "other")
+                async with app.run_test():
+                    app.open_project(project)
+                    app.open_document(app.current, project, "design.md", "HEAD@abc")
+                    self.assertEqual(app.w("body").source, "Desde HEAD")
+                    self.assertFalse((project / "openspec").exists())
+                    self.assertFalse(app.w("edit").display)

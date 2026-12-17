@@ -275,3 +275,40 @@ Los intervalos miden segundos transcurridos incluso al cambiar la hora local. Tr
 2. Desde el campo **Nombre o ID** (**Name or ID**), pulsa **Tab** y **Enter** o haz clic en **Programar tarea** (**Schedule task**). Se abre el agente de F9 en una conversación separada.
 3. Pide «Genera un informe de pruebas cada 15 minutos desde mañana a las 10:00 UTC en /ruta/absoluta». Sustituye la ruta por tu carpeta y responde a las preguntas del agente. Espera el identificador y la primera fecha antes de cerrar la conversación con **Ctrl+W** o la cruz de su pestaña.
 4. Vuelve con **Alt+J** o el botón de tareas. Escribe parte del nombre o pega el identificador. En la fila **Periódica** (**Periodic**) comprueba **Próxima ejecución** (**Next run**) y **Último resultado** (**Last result**). Borra el filtro para ver todas las tareas. Cerrar la conversación conserva la programación.
+## Control local desde una sesión de agente
+
+Usa `"$TRAMA_CLI" agent help` para leer la guía del idioma de la sesión. En los ejemplos, `trama` es ese mismo ejecutable. Ejecuta las consultas desde el proceso vinculado. El lanzador lee un objeto JSON de la entrada estándar en `run` y `schedule create` y escribe una sola respuesta JSON. No pongas datos privados en los argumentos.
+
+```bash
+trama agent context
+trama agent actions
+echo '{}' | trama agent run targets.list
+echo '{"tab":"t1"}' | trama agent run documents.list
+echo '{"tab":"t1","entry":"changes/reservar-butacas","document":"design.md"}' | trama agent run document.open
+trama agent status ID
+```
+
+La versión 1 devuelve `version`, `id`, `target`, `status` y `data` o `error`. El código de salida cero admite una solicitud o confirma una consulta. Solo `succeeded` confirma el efecto descrito. Consulta el identificador de una operación `pending` o `awaiting_user` hasta que termine. La segunda requiere una decisión de la persona en Trama. Si devuelve `cancelled` o `failed`, comprueba el motivo o el código de error antes de continuar. Un rechazo inmediato sale con código distinto de cero.
+
+El filtro `catalog.filter` admite `pending` y una búsqueda opcional en `query`. Para `changes` también puedes indicar `status` con `all`, `working`, `push` o `pr`. Abrir el editor, el formulario de incidencias o la pestaña de tareas desde un agente requiere tu aprobación. Las acciones con motivo `local` se realizan en la interfaz, como guardar Markdown, marcar un cambio como completado, confirmar la parada de un servicio o iniciar la conversación de programación.
+
+### Autorización
+
+**Ctrl+G** muestra el origen y la fase de los agentes locales. Elige la fila para revocar o renovar su acceso. Al recuperar una terminal que sobrevivió a F10, vincúlala de nuevo desde esa pantalla. Comprueba el origen de una conversación sin fase acreditada antes de vincularla. R y F5 quedan fuera del canal.
+
+Trama verifica en Linux el usuario, el proceso de origen, la asociación local y el vínculo efímero. Mantiene el socket Unix en un directorio privado. Conexiones y sus códigos para Tailscale no aceptan consultas ni acciones. El control local no aísla procesos que ya dominan la cuenta del usuario. Mantén las restricciones del cliente. Los permisos totales del cliente tampoco amplían el alcance en Trama. Planificación y desarrollo siguen ligados a su copia. Solo la persona puede aceptar en la interfaz una operación sensible, una ampliación de ámbito o la revisión de Git.
+
+Para abrir el diseño en Lumbre, elige la ruta completa en `targets.list` si hay dos proyectos homónimos. Sustituye `t1` y la entrada del ejemplo anterior por los valores de esa pestaña. Después de abrir el diseño, oculta Archivos y consulta los temas. Usa un nombre devuelto por la instancia en lugar del tema de ejemplo.
+
+```bash
+echo '{"tab":"t1","section":"files"}' | trama agent run section.close
+echo '{"tab":"t1"}' | trama agent run sections.list
+echo '{}' | trama agent run theme.list
+echo '{"theme":"GitHub Dark"}' | trama agent run theme.set
+```
+
+### Incorporar un control
+
+Al añadir una tecla, botón, menú o gesto, registra su efecto en la vista correspondiente de `VIEWS` en `tests/test_agent_control.py`. Usa un identificador común para los accesos equivalentes. Por ejemplo, P y el botón del gráfico usan `pr.create`. Declara argumentos y traducciones en `panel/agent_protocol.py`, revisa en `Control.prepare` los permisos de fase y destino, y llama al mismo controlador de la interfaz desde el adaptador. Añade una prueba del estado resultante, del rechazo y de la revisión cuando corresponda. Ejecuta las pruebas de inventario y los recorridos en español e inglés.
+
+Las flechas y la selección del mapa equivalen a elegir la entrada o el documento por identificador. Los selectores y las casillas son parámetros de su operación. Para editar un formulario se puede abrir su sección y usar `folder.browse`, `plan.draft`, `plan.attach`, `settings.preview`, `field.select` y `clipboard.paste`. Los índices empiezan en cero. Guardar o descartar datos pendientes requiere una decisión explícita. Los botones de confirmación de Git, la gestión de vínculos y las respuestas a revisiones son pasos exclusivos de la persona en la interfaz local.

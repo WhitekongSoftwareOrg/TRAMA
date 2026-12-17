@@ -30,6 +30,8 @@ from .diffs import DiffViewer
 from .service_ui import Services
 from .clone import Clone
 from .connections import Connections
+from .agent_control import Control
+from .agent_review import Links
 from .connection_ui import ConnectionButton, ConnectionPanel
 from .scenery import Scenery, GlassColumn, GlassRow, GlassCenter, GlassLabel, GlassList
 from .recent import RecentPanel, SessionHistory
@@ -73,6 +75,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             ("f5", "shell", "Terminal"), ("f6", "expand", "Ampliar"), ("f10", "quit", "Salir"),
             ("f7", "files", "Archivos"), ("f8", "diff", "Diff"), ("f9", "settings", "Ajustes"),
             ("f11", "alert", "Abrir aviso"), ("f12", "services", "Servicios"), ("ctrl+n", "free", "Sesión libre"),
+            ("ctrl+g", "agent_links", "Control local"),
             ("alt+j", "jobs", "Tareas programadas"), ("alt+c", "connections", "Conexiones"),
             ("ctrl+t", "new_tab", "Nueva pestaña"), ("ctrl+w", "close_tab", "Cerrar pestaña"),
             ("ctrl+pageup", "cycle(-1)", "Anterior"), ("ctrl+pagedown", "cycle(1)", "Siguiente"),
@@ -92,6 +95,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.pages = [ProjectTab()]
         self.page = 0
         self.mux = Tmux(self.store.server, self.warn_permissions)
+        self.control = Control(self)
+        self.mux.control = self.control
         self.init_activity()
         self.start = Path(os.getenv("TRAMA_START_DIR", os.getcwd()))
         self.project = None
@@ -280,7 +285,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             yield Static("", id="keys")
             yield Static("", id="credit", markup=False)
 
-    def on_mount(self):
+    async def on_mount(self):
         self.terminal = self.w("terminal")
         try:
             jobs.recover(self.store)
@@ -309,6 +314,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.set_interval(1, self.poll)
         self.set_interval(0.10, self.paint)
         self.set_interval(.16, self.animate_work)
+        await self.control.open()
 
     def _end_update(self):
         # Keep the graphics inside Textual's synchronized terminal update.
@@ -321,6 +327,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             super()._end_update()
 
     async def on_unmount(self):
+        await self.control.close()
         await self.connections.close()
         self.sync_terminal(None)
         self.alert_pool.shutdown(wait=False, cancel_futures=True)
@@ -375,6 +382,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.show(files=False, services=False, split_left=False, split_right=False,
                       split_files=False, split_services=False)
         else:
+            if self.view == "main":
+                for side in self.active_page.hidden:
+                    self.w(side).display = False
             self.arrange_sidebars()
         self.draw_alerts()
         self.w("tabstrip").draw()
@@ -662,6 +672,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.agents = self.store.active(sessions)
         if self.bottom.name_id and self.bottom.name_id not in sessions:
             self.hide_shell()
+        self.control.prune(sessions)
         self.update_activity()
         self.poll_bases()
         if self.active_page.jobs:
@@ -989,12 +1000,34 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if self.project and self.current and len(self.screen_stack) == 1 and not specs.read_only(self.project, self.items):
             self.push_screen(DiffViewer(self.project, self.branches.get(self.current.branch), self.current.title))
 
-    def select(self, key, *, resume=True, keep_list=False):
+    def open_document(self, item, root, document, origin=None):
+        from .agent_protocol import Rejected
+        index = dict(item.available(root)).get(document)
+        if index is None or origin is not None and origin != item.origin(root):
+            raise Rejected("target", "document")
+        if not self.in_category(item):
+            self.category = "base" if item.kind == "specs" else "changes"
+        self.select(item.key, resume=False, document=index)
+        if (not self.current or self.current.key != item.key or self.agent or
+                dict(self.current.available(root)).get(document) != self.doc):
+            raise Rejected("changed")
+        return {"entry": item.key, "document": document, "origin": item.origin(root)}
+
+    def select(self, key, *, resume=True, keep_list=False, document=0):
         self.agent = None
         if not keep_list:
             self.view = "main"
+        if key and not any(s.key == key for s in self.listed):
+            target = specs.locate(self.items, key)
+            if target and not self.in_category(target):
+                self.category = "base" if target.kind == "specs" else "changes"
+            self.change_filter = "all"
+            if self.active_page.query:
+                self.active_page.query = ""
+                with self.w("spec-search").prevent(Input.Changed):
+                    self.w("spec-search").value = ""
         self.key = key
-        self.doc = 0
+        self.doc = document
         self.w("reader").scroll_home(animate=False)
         self.w("right").scroll_home(animate=False)
         self.poll()
@@ -1040,6 +1073,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
     def action_specs(self):
         if not self.project or len(self.screen_stack) > 1:
             return
+        self.active_page.hidden.discard("left")
         if self.view == "left":
             self.action_back()
         elif self.view == "main" and self.w("left").display and self.current and not self.agent:
@@ -1057,6 +1091,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
 
     def action_progress(self):
         if self.project and len(self.screen_stack) == 1:
+            self.active_page.hidden.discard("right")
             if self.view == "right":
                 self.action_back()
             else:
@@ -1086,6 +1121,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.terminal.focus()
         else:
             self.action_home()
+
+    def action_agent_links(self):
+        if len(self.screen_stack) == 1:
+            self.push_screen(Links())
 
     def action_connections(self):
         if len(self.screen_stack) == 1:
@@ -1213,6 +1252,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                                       full_permissions=mode == "free" and self.prefs.full_permissions,
                                       **({"description": initial} if initial else {}))
                 self.store.remember(name, folder, mode, "", [], tool)
+                if mode == "free":
+                    self.control.associate(name, mode, folder)
                 agent = self.store.active({name})[0]
             if mode == "free":
                 self.open_free_tab(agent)
@@ -1304,7 +1345,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             return
         if mode == "develop" and (running := self.development(self.current)):
             self.connect(running)
-            return
+            return running.name
         tool = self.prefs.tool_for(mode)
         key = "" if mode == "create" else self.key
         project = self.project
@@ -1312,7 +1353,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             if (key.startswith("branch/") and agent.key == key and agent.mode == mode
                     and agent.tool == tool and agent.name not in self.failed):
                 self.connect(agent)
-                return
+                return agent.name
         self.busy = True
         self.change("crumb", " /  " + TOOLS[tool] + "…")
         try:
@@ -1342,11 +1383,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             name = self.mux.start(branch.folder, mode, native_key, message, tool, self.prefs.language,
                                   images=images, full_permissions=self.prefs.full_permissions)
             self.store.remember(name, project, mode, branch.key, [], tool)
+            self.control.associate(name, mode, branch.folder)
             if mode == "develop":
                 self.store.track_development(name, branch.folder, native_key, prior)
                 self.ensure_watcher()
             if self.project == project:
                 self.connect(self.store.active({name})[0])
+            return name
         except ERRORS as exc:
             if mode == "create" and self.project == project:
                 self.push_screen(NewSpec(description, attachments), self.submit_spec)
@@ -1513,3 +1556,16 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 self.doc += 1 if id == "next" else -1
                 self.w("reader").scroll_home(animate=False)
                 self.poll()
+
+
+    def filter_catalog(self, category, status="all", query=None):
+        self.category = category
+        self.change_filter = status
+        if query is not None:
+            self.active_page.query = query
+            field = self.w("spec-search")
+            with field.prevent(Input.Changed):
+                field.value = query
+        self.select("")
+        if self.size.width < 80:
+            self.action_specs()

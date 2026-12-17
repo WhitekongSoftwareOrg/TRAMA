@@ -26,7 +26,7 @@ class TaskPoint(Static, can_focus=True):
     def jump(self):
         if (self.app.last.get("plan") is self.version and self.detail.is_attached
                 and self.app.w("trail").display and self.app.w("right").display):
-            self.detail.focus(scroll_visible=False)
+            self.screen.set_focus(self.detail, scroll_visible=False)
             self.detail.scroll_visible(animate=False, top=True, immediate=True)
 
 

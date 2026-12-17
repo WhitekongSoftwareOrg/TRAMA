@@ -292,6 +292,7 @@ def push_for_review(plan, base):
 
 
 class PullRequest(ModalScreen):
+    control_review = None
     BINDINGS = [("escape", "cancel", "Cancelar")]
     submitting = False
 
@@ -343,6 +344,8 @@ class PullRequest(ModalScreen):
 
     def action_cancel(self):
         if not self.submitting:
+            if self.control_review:
+                self.control_review.complete("cancelled")
             self.app.review_cache.pop(self.forge, None)
             self.app.review_due.pop((self.forge, self.plan.branch.name), None)
             self.dismiss()
@@ -382,9 +385,16 @@ class PullRequest(ModalScreen):
             if existing:
                 self.show_result(base, tr("Ya existe una solicitud para esta rama."), existing, confirmed=True)
                 return
+            if self.control_review and not self.control_review.valid():
+                self.control_review.complete("failed")
+                self.submitting = False
+                self.action_cancel()
+                return
             note.update(tr("Subiendo") + "…")
             head = await asyncio.to_thread(push_for_review, self.plan, base)
         except (git.GitError, OSError, ValueError) as exc:
+            if self.control_review:
+                self.control_review.complete("failed")
             note.update(tr(str(exc)))
             for widget in self.query("Input, TextArea, Button"):
                 widget.disabled = False
@@ -412,6 +422,8 @@ class PullRequest(ModalScreen):
             self.app.next_probe = self.app.next_status = 0
 
     def show_result(self, base, message, url, *, confirmed):
+        if self.control_review:
+            self.control_review.complete("succeeded", {"confirmed": confirmed})
         source = self.plan.branch.name
         if confirmed:
             self.app.render_review(source)

@@ -1,5 +1,6 @@
 """Small, independent views over the same project list and detached agents."""
 from dataclasses import dataclass, field
+from uuid import uuid4
 import json
 import os
 from pathlib import Path
@@ -37,6 +38,10 @@ class ProjectTab:
     updating_base: bool = False
     jobs: bool = False
     origin: Path | None = None
+    hidden: set = field(default_factory=set)
+    previous_focus: object = field(default=None, compare=False)
+    id: str = field(default_factory=lambda: uuid4().hex)
+    sections: dict = field(default_factory=dict, compare=False)
 
     @property
     def free(self):
@@ -231,9 +236,10 @@ class FileTree(OptionList):
                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if proc.wait(timeout=3):
                 raise OSError("xdg-open")
+            return True
         except subprocess.TimeoutExpired:
             # Some desktop handlers stay attached for as long as their window is open.
-            return
+            return True
         except (OSError, RuntimeError, subprocess.SubprocessError):
             self.notify(self.app.tr("No se pudo abrir el archivo.") + " " + path.name, severity="warning")
 
@@ -274,6 +280,7 @@ class Workspace:
         tab.path, tab.key, tab.doc, tab.category = self.project, self.key, self.doc, self.category
         tab.session = self.agent.name if self.agent else ""
         tab.view = self.view
+        tab.sections = self.section_states()
         tab.scroll = (self.w("reader").scroll_y, self.w("right").scroll_y)
         tab.file_index = self.w("tree").highlighted or 0
 
@@ -520,8 +527,13 @@ class Workspace:
             self.layout_panels()
             return
         old_font = self.prefs.font, self.prefs.font_size
+        try:
+            prefs.save(self.store.home)
+        except OSError:
+            self.apply_palette(self.prefs.theme)
+            self.notify(self.tr("No se pudieron guardar los ajustes."), severity="error")
+            return False
         self.prefs = prefs
-        prefs.save(self.store.home)
         self.apply_palette(prefs.theme)
         self.last.clear()
         self.localize()
@@ -557,6 +569,92 @@ class Workspace:
         self.pages = tabs
         self.switch_tab(index, remember=False)
 
+    def section_states(self):
+        from .agent_protocol import SECTIONS
+        dialogs = {"SessionHistory": "sessions", "Settings": "settings", "ConnectionPanel": "connections",
+                   "DiffViewer": "diff", "NewSpec": "plan", "Clone": "clone", "Folder": "folder",
+                   "FreeSessionFolder": "free", "GitSetup": "git", "BasePicker": "base"}
+        states = dict.fromkeys(SECTIONS, False)
+        for screen in self.screen_stack[1:]:
+            if section := dialogs.get(type(screen).__name__):
+                states[section] = True
+        if self.project:
+            states.update(files=self.w("files").display, services=self.w("services").display,
+                          expanded=self.view == "full", progress=self.w("right").display,
+                          specs=self.w("left").display, terminal=bool(self.w("center").display and
+                          (self.bottom.name_id or self.agent and self.agent.mode == "shell")))
+        return states
+
+    async def set_section(self, section, opened, decision=None):
+        from .agent_protocol import Rejected
+        if self.section_states()[section] == opened:
+            return
+        tab = self.active_page
+        if len(self.screen_stack) > 1:
+            screen = self.screen
+            if opened or len(self.screen_stack) != 2 or not self.section_states()[section]:
+                raise Rejected("dialog")
+            if section == "settings":
+                if not decision and screen.values() != self.prefs:
+                    raise Rejected("dialog")
+                if decision == "save":
+                    if screen.query_one("#save-settings").disabled:
+                        raise Rejected("invalid")
+                    if self.save_settings(screen.values()) is False:
+                        raise Rejected("failed")
+                    screen.dismiss()
+                    return
+            elif section in ("git", "plan", "folder", "clone", "free") and decision != "discard":
+                raise Rejected("dialog")
+            if section == "diff":
+                screen.dismiss()
+            else:
+                screen.action_cancel()
+            if self.screen is screen:
+                raise Rejected("dialog")
+            return
+        if section in ("files", "services", "progress", "specs", "expanded"):
+            if opened:
+                tab.previous_focus = self.focused
+            if section in ("files", "services"):
+                self.toggle_side(section)
+            elif section == "expanded":
+                self.action_expand()
+            else:
+                side = "left" if section == "specs" else "right"
+                if opened:
+                    tab.hidden.discard(side)
+                    self.view = "main"
+                    self.layout_panels()
+                    if not self.w(side).display:
+                        self.view = side
+                else:
+                    tab.hidden.add(side)
+                    self.view = "main"
+                self.layout_panels()
+                self.render_specs(self.current)
+                if opened:
+                    self.w("specs" if side == "left" else "right").focus()
+            if not opened and tab.previous_focus and tab.previous_focus.is_attached:
+                tab.previous_focus.focus(scroll_visible=False)
+                tab.previous_focus = None
+        elif section == "terminal":
+            if opened:
+                self.action_shell()
+            elif self.bottom.name_id:
+                self.hide_shell()
+            else:
+                self.select(self.key, resume=False)
+        elif section == "plan":
+            await self.action_create()
+        else:
+            actions = {"settings": self.action_settings, "connections": self.action_connections,
+                       "sessions": self.action_agents, "diff": self.action_diff, "clone": self.action_clone,
+                       "folder": self.action_add, "free": self.action_free, "git": self.action_git,
+                       "base": self.action_choose_base}
+            actions[section]()
+        if self.section_states()[section] != opened:
+            raise Rejected("unavailable", "section")
     def on_input_changed(self, event):
         if event.input.id == "job-search" and self.active_page.jobs:
             self.render_jobs()

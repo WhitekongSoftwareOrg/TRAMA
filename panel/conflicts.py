@@ -102,7 +102,7 @@ class ConflictDialog(ModalScreen[Comparison]):
     def on_mount(self):
         self.query_one("#comparison-agent").display = False
         self.query_one("#comparison-close").focus()
-        self.compare()
+        self.comparison_worker = self.compare()
 
     @work
     async def compare(self):

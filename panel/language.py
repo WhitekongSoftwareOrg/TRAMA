@@ -15,6 +15,7 @@ EN = {
     "Completada": "Completed", "Fallida": "Failed", "Último resultado": "Last result",
     "Próxima ejecución": "Next run", "Única": "Once", "Periódica": "Periodic",
     "Agente no disponible": "Agent unavailable", "Interrupción": "Interrupted", "Código de salida": "Exit code",
+    "No se pudieron guardar los ajustes.": "Could not save settings.",
     "Sigue la trama":"Follow the trama", "Especificación creada":"Specification created",
     "desde":"from", "Origen desconocido":"Unknown origin", "Desarrollar especificación":"Develop specification",
     "Remoto sin comprobar":"Remote unchecked", "Remoto con cambios locales":"Remote with local changes",

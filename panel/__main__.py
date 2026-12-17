@@ -7,6 +7,9 @@ if sys.argv[1:] == ["--version"]:
     with (Path(__file__).resolve().parents[1] / "pyproject.toml").open("rb") as project:
         print("Trama", tomllib.load(project)["project"]["version"])
     raise SystemExit
+if sys.argv[1:2] == ["agent"]:
+    from .agent_cli import main
+    raise SystemExit(main(sys.argv[2:]))
 
 from .preferences import Preferences, open_font
 
