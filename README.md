@@ -99,7 +99,7 @@ git pull --ff-only
 ./scripts/install.sh
 ```
 
-Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama para usar la versión nueva.
+Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama para usar la versión nueva. Comprueba la instalación con `trama --version`.
 
 <details>
 <summary>Dependencias opcionales por función</summary>
@@ -134,7 +134,7 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 ### Si el proyecto ya existe
 
 - **Con OpenSpec.** Selecciona la raíz o una carpeta dentro de `openspec/`. **Todas** reúne cambios activos, archivados y especificaciones vigentes. Trama puede consultar los documentos de `HEAD` en modo de solo lectura cuando falta la copia local.
-- **Buscar especificaciones.** Haz clic en el campo bajo **Todas**, **Cambios** y **Vigentes** o pulsa **Mayús+Tab** desde la lista. Al escribir, Trama busca el texto literal en el nombre y en los documentos disponibles del filtro activo. Cada pestaña conserva su consulta al cambiar de filtro. Bórrala para recuperar el orden original.
+- **Buscar especificaciones.** Haz clic en el campo bajo **Todas**, **Cambios**, **Vigentes** y **Pendientes** o pulsa **Mayús+Tab** desde la lista. Al escribir, Trama busca el texto literal en el nombre y en los documentos disponibles del filtro activo. Cada pestaña conserva su consulta al cambiar de filtro. Bórrala para recuperar el orden original.
 
   Por ejemplo, si la lista contiene `cobros`, `pago-movil`, `pedidos` y `validar-pago`, y los documentos de las tres primeras entradas mencionan «pago», al escribir `PAGO` verás primero `pago-movil` y `validar-pago` por nombre, seguidos de `cobros` y `pedidos` por contenido. Cada entrada aparece una sola vez.
 
@@ -225,7 +225,7 @@ Si falla la consulta al proveedor, puedes seguir leyendo todos los cambios en **
 
 ## Agentes en paralelo
 
-Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independiente. En **Agente** puedes elegir entre los clientes instalados. Por ejemplo, deja **Codex** en **F9** para las especificaciones y elige **Pi** para las sesiones libres. La primera vez se propone el agente de F9. Tras abrir la sesión, Trama recuerda tu elección para las siguientes, incluso al cambiar de proyecto o reiniciar.
+Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independiente. En **Agente** puedes elegir entre los clientes instalados. Por ejemplo, deja **Codex** en **F9** para las especificaciones y elige **Pi** para las sesiones libres. La primera vez se propone el **Agente para sesiones libres** de F9. Si cambias ese ajuste en F9, la próxima sesión propondrá el nuevo agente. Tras abrir la sesión, Trama recuerda tu elección para las siguientes, incluso al cambiar de proyecto o reiniciar.
 
 - Desde un proyecto, confirma con un clic o con las flechas e **Intro** en **Proyecto actual** (la raíz del proyecto, incluso si la propuesta tiene su propia copia de trabajo) o **Carpeta de Trama** (la raíz de la instalación).
 - Desde Inicio u otra sesión libre, revisa la ruta fija de la instalación y confirma con **Abrir** o **Intro**.

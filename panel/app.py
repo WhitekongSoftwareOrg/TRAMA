@@ -1037,10 +1037,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if self.view == "left":
             self.action_back()
         elif self.view == "main" and self.w("left").display and self.current and not self.agent:
-            widget = self.w("specs")
-            widget.highlighted = widget.get_option_index(self.key)
-            widget.scroll_to_highlight()
-            widget.focus()
+            if self.selected_index is None:
+                self.w("specs" if self.listed else "spec-search").focus()
+                return
+            self.focus_specs()
+            self.w("specs").scroll_to_highlight()
         elif self.size.width >= 80 or (self.agent and not self.agent.independent and self.current):
             self.select(self.key, resume=False)
         else:
@@ -1370,7 +1371,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.resume_recent(self.recent[i])
         elif event.option_list.id == "projects":
             self.open_project(self.projects[i])
-        elif event.option_list.id == "specs":
+        elif event.option_list.id == "specs" and event.option_id in self.last.get("spec-keys", ()):
             if event.option_id.startswith("page:"):
                 self.select(event.option_id.removeprefix("page:"), resume=False, keep_list=True)
             else:

@@ -2,6 +2,12 @@ import os
 import sys
 from pathlib import Path
 
+if sys.argv[1:] == ["--version"]:
+    import tomllib
+    with (Path(__file__).resolve().parents[1] / "pyproject.toml").open("rb") as project:
+        print("Trama", tomllib.load(project)["project"]["version"])
+    raise SystemExit
+
 from .preferences import Preferences, open_font
 
 home = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "trama"

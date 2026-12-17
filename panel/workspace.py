@@ -429,6 +429,7 @@ class Workspace:
         width = self.size.width
         if self.view not in ("main", "full"):
             self.w("filters").set_class(width < 40, "stacked")
+            self.w("change-filters").set_class(width >= 62, "wide")
             for name in ("left", "right", "files", "services"):
                 self.w(name).styles.width = "100%"
             self.layout_tab_labels(width, width, width)
@@ -609,4 +610,4 @@ def job_list(store, query, tr, tones):
         result.append(tr("Próxima ejecución") + "  " + date)
         if interval:
             result.append("\n" + tr("Último resultado") + "  " + last)
-    return result or Text(tr("Sin coincidencias" if jobs else "No hay tareas programadas"))
+    return result or Text(tr("Sin coincidencias." if jobs else "No hay tareas programadas"))

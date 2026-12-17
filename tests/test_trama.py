@@ -728,6 +728,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                             calls.clear()
                             self.assertTrue(await pilot.click("#" + id, offset=(line.index(token), 0)))
                             self.assertEqual(calls, [action])
+
     def catalog_app(self, count, archived=0, current=0):
         for i in range(1, count + 1):
             write_change(self.project, f"cambio-{i:03}")
@@ -740,6 +741,31 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
         app = self.app()
         self.enterContext(patch.object(app.mux, "sessions", return_value=set()))
         return app
+
+    async def test_search_across_change_pages(self):
+        app = self.catalog_app(102)
+        async with app.run_test(size=(120, 38)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#changes")
+            self.assertEqual(app.category, "changes")
+            await pilot.press("end", "enter")
+            self.assertEqual(app.key, "changes/cambio-101")
+            await pilot.click("#spec-search")
+            await pilot.press("1", "0", "2")
+            self.assertEqual(app.key, "changes/cambio-102")
+            self.assertEqual(app.w("map").keys, [app.key])
+            self.assertEqual(app.w("specs").option_count, 1)
+            app.w("spec-search").value = ""
+            await pilot.pause()
+            self.assertEqual(app.w("map").selected, 101)
+            self.assertEqual(app.w("specs").highlighted_option.id, app.key)
+            await pilot.click("#filter-working")
+            self.assertEqual(app.change_filter, "working")
+            self.assertFalse(app.listed)
+            await pilot.press("f2")
+            self.assertIs(app.focused, app.w("spec-search"))
+            self.assertEqual(app.key, "changes/cambio-102")
 
     async def test_catalog_order(self):
         app = self.catalog_app(101, archived=2, current=101)
@@ -1651,6 +1677,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     await pilot.press("down")
                 await pilot.press("up")
                 self.assertEqual(table.highlighted_option.id, app.listed[-1].key)
+
     async def test_all_prioritizes_pending_then_unmerged_local_work(self):
         app = self.app()
         p = self.project
@@ -1890,11 +1917,12 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertEqual(app.project, self.project)
             active, current, archived = "changes/exportar", "specs/user/login", "archive/2026-01-01-importar"
-            for width, labels in ((28, ("Todas", "Cambios", "Vigentes")), (22, ("Todo", "Plan", "Base"))):
+            for width in (28, 22):
                 app.resize_columns("left", width)
                 await pilot.pause()
                 self.assertEqual(app.w("left").region.width, width)
-                self.assertEqual(tuple(str(app.w(k).label) for k in ("all", "changes", "base")), labels)
+                self.assertEqual(tuple(str(app.w(k).label) for k in ("all", "changes", "base")),
+                                 ("Todas", "Cambios", "Vigentes"))
                 for name, keys in (("changes", [active, archived]), ("base", [current]),
                                    ("all", [active, current, archived])):
                     await pilot.click("#" + name)
