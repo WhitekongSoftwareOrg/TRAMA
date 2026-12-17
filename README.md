@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="#instalación">Instalación</a> ·
+  <a href="#flujo-de-trabajo">Flujo de trabajo</a> ·
   <a href="#primera-especificación">Primer cambio</a> ·
   <a href="#atajos">Atajos</a> ·
   <a href="docs/manual.md">Manual completo</a> ·
@@ -19,7 +20,7 @@
 
 ![Trama con la propuesta de reserva de butacas, su rama Git y tres de cinco tareas completadas](docs/especificacion.png)
 
-En **Lumbre**, un teatro ficticio, dos personas intentan reservar la misma butaca. ¿Qué debería ocurrir? En Trama puedes escribir la regla, pedir a un agente que la desarrolle y revisar el cambio en su propia rama. Mientras trabaja, puedes cambiar de proyecto. Si necesita una decisión, **F11** te devuelve a la conversación.
+En **Lumbre**, un teatro ficticio, dos personas intentan reservar la misma butaca. ¿Qué debería ocurrir? En Trama puedes escribir la regla, pedir a un agente que la desarrolle y revisar el cambio en su propia rama. El [recorrido completo](#flujo-de-trabajo) sigue tres propuestas del mismo teatro hasta su integración. Mientras trabaja, puedes cambiar de proyecto. Si necesita una decisión, **F11** te devuelve a la conversación.
 
 Las capturas proceden de la interfaz de Trama con proyectos de demostración, un repositorio Git temporal y datos simulados de sesiones y servicios.
 
@@ -121,6 +122,53 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 | --- | --- |
 | [![Formulario con un plano y un PDF de ejemplo](docs/adjuntos.png)](docs/adjuntos.png) | [![Revisión de una carpeta sin especificaciones](docs/revision.png)](docs/revision.png) |
 
+## Flujo de trabajo
+
+[![Tres propuestas de Lumbre pasan a Claude Code, Codex y Pi. Tras contrastar los requisitos de OpenSpec, el equipo desarrolla en ramas aisladas, revisa el código, abre una PR y hace el merge en GitHub.](docs/flujo.png)](docs/flujo.svg)
+
+### 1. Reparte las propuestas entre agentes
+
+Elige `develop` en **⑂ Base**. Para cada fila de la tabla, selecciona el agente en **F9 → Agente**, guarda los ajustes y pulsa **N** para escribir la propuesta. Envíala con **Ctrl+S**. Pulsa **F2** para volver al proyecto antes de crear la siguiente. Cada sesión conserva su agente y sigue trabajando en segundo plano.
+
+| Propuesta en Lumbre | Agente del ejemplo | Escenario que debe cubrir OpenSpec |
+| --- | --- | --- |
+| Reservar butacas | Claude Code | Dos personas eligen B12 al mismo tiempo. Solo una obtiene el bloqueo de cinco minutos. |
+| Avisar de vacantes | Codex | Al liberarse B12, la primera persona de la lista tiene diez minutos para confirmar. |
+| Validar entradas | Pi | Un lector acepta el QR de una entrada confirmada una sola vez. |
+
+Cada agente prepara una propuesta y sus tareas en `openspec/changes/<cambio>/`. En el caso de las reservas, estos son los archivos que puedes leer con **F2**.
+
+```text
+openspec/changes/reservar-butacas/
+├── proposal.md              Objetivo y alcance
+├── design.md                Decisiones técnicas, si hacen falta
+├── specs/reservas/spec.md   Requisitos y escenarios del cambio
+└── tasks.md                 Tareas que alimentan el panel de progreso
+```
+
+### 2. Detecta reglas incompatibles
+
+En Lumbre, el primer plan devuelve una butaca al público al vencer el bloqueo. El segundo se la reserva a la lista de espera. **¿Qué debe pasar si ambos se aplican a B12?**
+
+Trama pide al agente que consulte los requisitos vigentes y los cambios relacionados disponibles en su copia, y que avise antes de sobrescribir una regla incompatible. Las ramas están aisladas, así que una propuesta reciente de otra rama puede quedar fuera de su vista. Compara los planes con **F2** y comparte la regla acordada con ambos agentes mediante **M**. La validación estricta de OpenSpec comprueba la estructura de los documentos. La decisión sobre el comportamiento corresponde al equipo.
+
+> **Acuerdo para las dos propuestas**
+>
+> Si hay lista de espera, el asiento se ofrece en exclusiva durante diez minutos a la primera persona. Solo vuelve a la venta general cuando se agota la lista. El bloqueo de cinco minutos se aplica a la venta general.
+
+### 3. Desarrolla en una rama aislada
+
+Selecciona la propuesta y pulsa **D · Desarrollar**. Trama crea automáticamente una rama `spec/…` y un `worktree` al enviar una propuesta nueva. **D** reutiliza esa rama. Si importaste una especificación sin rama, **D** la crea antes de arrancar al agente. También puedes crearla previamente con **B**.
+
+Con **F4** revisas el avance. Si el agente pide una decisión, **F11** te lleva a la pregunta. Al terminar las pruebas y la validación, el agente debe sincronizar los requisitos con `openspec/specs/` y archivar la propuesta. El cambio archivado aparece como **Hecha** en esa copia. La integración en `develop` todavía está pendiente.
+
+### 4. Revisa y fusiona
+
+1. **F8 · Rama completa.** Comprueba los archivos y el parche desde el inicio de la rama. Revisa también los requisitos y las pruebas. **Sin commit** acota la vista a los archivos pendientes.
+2. **Prueba la copia correcta.** **F5** abre la raíz del proyecto. Ejecuta `git worktree list` y entra con `cd` en la ruta de la rama que revisas. En Lumbre, simula dos reservas simultáneas, deja expirar el bloqueo y comprueba que la lista tiene prioridad.
+3. **P · Pull request.** Revisa los archivos, el título y la rama de destino. El destino sugerido puede ser la rama predeterminada del remoto. En el ejemplo, selecciona `develop`. Confirma **Subir y crear PR** o usa el formulario web disponible. Con **U** puedes publicar solo la rama.
+4. **Merge en GitHub.** Abre la solicitud, revisa las comprobaciones y consigue las aprobaciones requeridas. Selecciona **Merge pull request** y confirma con **Confirm merge** si el repositorio admite ese método. Consulta las [opciones de fusión de GitHub](https://docs.github.com/es/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request). Si otra propuesta cambió las mismas reglas, actualiza la rama y repite las pruebas antes de fusionar.
+
 ## Agentes en paralelo
 
 Cada pestaña conserva su contexto. **Ctrl+N** crea una sesión libre independiente en la raíz de la instalación de Trama. **F5** abre una shell en el proyecto. Cerrar una pestaña o salir con **F10** deja las sesiones en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
@@ -140,6 +188,15 @@ La detección de preguntas y actividad depende del texto visible en cada termina
 **F3 Sesiones** busca en los historiales locales por título, agente, proyecto, ruta, especificación o identificador. Recupera la terminal activa si existe. Para una conversación guardada, intenta abrir su proyecto y su especificación. Si falta la asociación, abre una pestaña libre. La reanudación requiere el registro local y la CLI correspondiente.
 
 ![Búsqueda de conversaciones en Codex, Claude Code, Pi y OpenCode](docs/historial.png)
+
+### Cómo retomar el trabajo
+
+| Situación | Acción |
+| --- | --- |
+| Claude Code espera tu decisión mientras lees otra propuesta | Usa **F11**, responde y vuelve con **F2**. Las demás sesiones siguen abiertas. |
+| Quieres pasar un requisito de reservas a la propuesta de lista de espera | Selecciona el fragmento y pulsa **Ctrl+C**. Abre el otro cambio, pulsa **M** y pégalo con **Ctrl+V** cuando el agente pregunte qué debe modificar. |
+| Cierras Trama y quieres recuperar el hilo | Pulsa **F3** y busca `reservar-butacas`. Si la sesión de tmux sigue activa, recuperarás la misma terminal. |
+| Necesitas probar una idea sin modificar una propuesta | Abre una pestaña independiente con **Ctrl+N**. Su carpeta inicial es la instalación de Trama. |
 
 ## Git y revisión de código
 
@@ -227,5 +284,7 @@ node_modules/.bin/openspec validate --archived --strict
 La segunda ejecución de las pruebas añade sesiones temporales de tmux y agentes simulados. Las pruebas Git usan repositorios locales. Para contribuir, revisa [las capacidades vigentes](openspec/specs), describe el escenario que cambia, añade pruebas y registra el resultado en OpenSpec. En una pull request incluye cómo reproducir el cambio y una captura si modifica la interfaz.
 
 ## Créditos
+
+El [diagrama en formato vectorial](docs/flujo.svg) usa los iconos de [Claude](https://lobehub.com/icons/claude) y [Codex](https://lobehub.com/icons/codex) de LobeHub ([licencia MIT](docs/LICENSE-lobe-icons)) y el [logotipo de Pi](https://pi.dev/).
 
 Los paisajes se incluyen desde [bas3line/ascii](https://github.com/bas3line/ascii) bajo su [licencia MIT](panel/scenes/LICENSE). Las paletas proceden de [Terminal Colors](https://terminalcolors.com/). Trama utiliza [OpenSpec](https://github.com/Fission-AI/OpenSpec) para organizar los requisitos y el ciclo de los cambios.
