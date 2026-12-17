@@ -647,6 +647,133 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.press("up")
                 self.assertEqual(table.highlighted_option.id, app.listed[-1].key)
 
+    async def test_pending_activity_and_map(self):
+        plan = "- [ ] Paso\n" * 3
+        for name in ("alfa", "beta"):
+            (write_change(self.project, name) / "tasks.md").write_text(plan)
+        app = self.app()
+        sessions = set()
+        self.enterContext(patch.object(app.mux, "sessions", return_value=sessions))
+        self.enterContext(patch.object(app.mux, "frame", return_value="0 0 0 0 0\n"))
+        close = self.enterContext(patch.object(app.mux, "close"))
+        self.enterContext(patch.object(app, "update_activity"))
+        async with app.run_test(size=(170, 42)) as pilot:
+            app.open_project(self.project)
+            app.resize_columns("left", 79)
+            await pilot.pause()
+            await pilot.click("#pending")
+            self.assertEqual(app.last["spec-keys"], ["changes/alfa", "changes/beta"])
+            app.store.remember("dev", self.project, "develop", app.key, [])
+            sessions.add("dev")
+            app.connect(app.store.active(sessions)[0])
+            app.working.add("dev")
+            app.poll()
+            await pilot.pause()
+            self.assertEqual(app.agent.name, "dev")
+            self.assertEqual(app.current.done, 0)
+            self.assertEqual(app.category, "pending")
+            self.assertEqual(app.last["spec-keys"], ["changes/beta"])
+            self.assertEqual(app.w("specs").highlighted_option.id, "changes/beta")
+            self.assertEqual(app.w("map").content.plain.strip(), "■")
+            await pilot.click("#map", offset=(0, 0))
+            self.assertEqual(app.key, "changes/beta")
+            self.assertEqual(app.w("map").content.plain.strip(), "▣")
+            self.assertIn("dev", app.working)
+            close.assert_not_called()
+
+            tasks = app.current.path / "tasks.md"
+            tasks.write_text(plan.replace("[ ]", "[x]", 1))
+            for lang, message in (("es", "Sin cambios pendientes."), ("en", "No pending changes.")):
+                app.prefs.language = lang
+                app.localize()
+                app.poll()
+                await pilot.pause()
+                self.assertEqual(app.category, "pending")
+                self.assertTrue(app.w("pending").has_class("selected"))
+                self.assertEqual(app.listed, [])
+                self.assertEqual(app.w("specs").option_count, 0)
+                self.assertFalse(app.w("specs").display)
+                self.assertFalse(app.w("spec-header").display)
+                self.assertTrue(app.w("empty-list").is_on_screen)
+                self.assertEqual(str(app.w("empty-list").content), message)
+                self.assertEqual(app.last["map"][:2], ([], None))
+                with patch.object(app, "select") as select:
+                    await pilot.click("#map", offset=(0, 0))
+                    select.assert_not_called()
+            tasks.write_text(plan)
+            app.poll()
+            await pilot.pause()
+            self.assertEqual(app.last["spec-keys"], ["changes/beta"])
+            self.assertEqual(app.w("map").content.plain.strip(), "▣")
+            self.assertTrue(app.w("spec-header").display)
+            self.assertFalse(app.w("empty-list").display)
+
+    async def test_pending_controls(self):
+        for i in range(10):
+            (write_change(self.project, str(i)) / "tasks.md").unlink()
+        app = self.app()
+        async with app.run_test(size=(170, 38)) as pilot:
+            app.open_project(self.project)
+            buttons = list(app.query("#filters Button"))
+            for width in (22, 28, 79):
+                app.resize_columns("left", width)
+                await pilot.pause()
+                await pilot.click("#pending")
+                for lang, labels in (("es", ["Todas", "Cambios", "Vigentes", "Pendientes"]),
+                                     ("en", ["All", "Changes", "Current", "Pending"])):
+                    app.prefs.language = lang
+                    app.localize()
+                    await pilot.pause()
+                    self.assertEqual(app.category, "pending")
+                    self.assertTrue(app.w("pending").has_class("selected"))
+                    self.assertEqual(app.w("filters").size.height, 2 if width < 40 else 1)
+                    for i, button in enumerate(buttons):
+                        self.assertIn(labels[i], button.render_line(0).text)
+                        self.assertTrue(app.w("filters").region.contains_region(button.region))
+                        self.assertFalse(any(button.region.overlaps(b.region) for b in buttons[:i]))
+                    await pilot.click("#changes")
+                    self.assertEqual(app.category, "changes")
+                    app.w("base").focus()
+                    await pilot.press("tab", "enter")
+                    self.assertEqual(app.category, "pending")
+                    self.assertTrue(app.w("specs").has_focus)
+                    await pilot.press("end")
+                    self.assertEqual(app.w("specs").highlighted, 9)
+                    await pilot.click("#all")
+                    await pilot.click("#pending")
+                    self.assertEqual(app.category, "pending")
+
+    async def test_pending_mixed_catalog(self):
+        (write_change(self.project, "alfa") / "tasks.md").unlink()
+        for name in ("beta", "espera", "trabajo"):
+            (write_change(self.project, name) / "tasks.md").write_text("- [ ] Paso\n" * 3)
+        write_change(self.project, "curso")
+        (write_change(self.project, "revision") / "tasks.md").write_text("- [x] Lista")
+        write_change(self.project, "archive/hecha")
+        base = self.project / "openspec/specs/ventas"
+        base.mkdir(parents=True)
+        (base / "spec.md").write_text("# Ventas")
+        app = self.app()
+        for name in ("espera", "trabajo"):
+            app.store.remember(name, self.project, "develop", "changes/" + name, [])
+        app.waiting.add("espera")
+        app.working.add("trabajo")
+        self.enterContext(patch.object(app.mux, "sessions", return_value={"espera", "trabajo"}))
+        self.enterContext(patch.object(app, "update_activity"))
+        async with app.run_test(size=(170, 42)) as pilot:
+            app.open_project(self.project)
+            app.resize_columns("left", 79)
+            await pilot.pause()
+            active = ["changes/" + n for n in ("alfa", "beta", "curso", "espera", "revision", "trabajo")]
+            all_keys = active + ["specs/ventas", "archive/hecha"]
+            self.assertEqual(app.category, "all")
+            self.assertEqual(app.last["spec-keys"], all_keys)
+            for category, keys in (("pending", active[:2]), ("changes", active + ["archive/hecha"]),
+                                   ("base", ["specs/ventas"]), ("all", all_keys)):
+                await pilot.click("#" + category)
+                self.assertEqual(app.last["spec-keys"], keys)
+                self.assertEqual([s.key for s in app.listed], keys)
+
     async def test_mixed_project(self):
         write_change(self.project)
         base = self.project / "openspec/specs/user/login"

@@ -380,6 +380,7 @@ class Workspace:
     def resize_columns(self, changed=None, requested=0):
         width = self.size.width
         if self.view not in ("main", "full"):
+            self.w("filters").set_class(width < 40, "stacked")
             for name in ("left", "right", "files", "services"):
                 self.w(name).styles.width = "100%"
             return
@@ -395,6 +396,7 @@ class Workspace:
             if changed:
                 setattr(self.prefs, key, size)
             self.w(key).styles.width = size
+        self.w("filters").set_class(sizes.get("left", 28) < 40, "stacked")
         self.w("work").set_class(sizes.get("left", 28) < 28 or width < 103, "compact")
         self.w("files").set_class(sizes.get("files", 27) < 21, "narrow")
         self.w("right").set_class(sizes.get("right", 30) < 28, "narrow")

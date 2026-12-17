@@ -195,13 +195,9 @@ ModalScreen { align: center middle; background: $ink 70%; }
 #work.compact #tasks { margin-top: 0; }
 #work.compact #welcome { padding: 0 1; }
 #source { height: 3; color: $warning; content-align: left middle; }
-#filters #all { width: 7; }
-#filters #changes { width: 9; }
-#filters #base { width: 10; }
-#filters { width: 100%; }
-#work.compact #filters #all { width: 6; }
-#work.compact #filters #changes { width: 7; }
-#work.compact #filters #base { width: 6; }
+#filters { width: 100%; grid-size: 4 1; grid-columns: 7 9 10 12; grid-rows: 1; }
+#filters.stacked { height: 2; grid-size: 2 2; grid-columns: 9fr 11fr; }
+#filters Button { width: 100%; }
 #git-note { height: 1; background: $alert; padding: 0 2; text-wrap: nowrap; text-overflow: ellipsis; }
 #git-row { height: 3; margin: 0; }
 #branch { height: 3; content-align: left middle; width: 1fr; color: $primary; text-wrap: nowrap; text-overflow: ellipsis; }

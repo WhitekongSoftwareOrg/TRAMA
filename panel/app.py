@@ -11,7 +11,7 @@ from rich.text import Text
 from textual.app import App
 from textual.binding import Binding
 from textual.css.scalar import Scalar
-from textual.containers import Vertical, Horizontal, VerticalScroll, Center
+from textual.containers import Vertical, Horizontal, Grid, VerticalScroll, Center
 from textual.widgets import Button, Link, Static
 
 from . import specs, repository as git
@@ -155,10 +155,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 yield Static("ESPECIFICACIONES", id="specs-label", classes="section")
                 yield Button("Nueva especificación", id="create", classes="cta")
                 yield Static("", id="source", markup=False)
-                with Horizontal(classes="tabs", id="filters"):
+                with Grid(classes="tabs", id="filters"):
                     yield Button("Todas", id="all")
                     yield Button("Cambios", id="changes")
                     yield Button("Vigentes", id="base")
+                    yield Button("Pendientes", id="pending")
                 yield Static("", id="spec-header")
                 yield SpecList(id="specs")
                 yield Static("", classes="muted", id="empty-list")
@@ -262,7 +263,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.labels = {}
         for id in ("home", "settings", "quit", "add", "first", "create", "edit", "develop", "resume",
                    "close-dead", "upload", "begin", "projects-label",
-                   "first-copy", "hint", "specs-label", "activity-label", "progress-head",
+                   "all", "changes", "base", "pending", "first-copy", "hint", "specs-label", "activity-label", "progress-head",
                    "copy-shell", "paste-shell", "hide-shell",
                    "files-label", "no-files", "services-label", "dev-ports", "all-ports", "clone", "free", "no-recent"):
             widget = self.w(id)
@@ -349,9 +350,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         compact = not home and self.w("work").has_class("compact")
         if compact != self.last.get("compact"):
             self.w("create").label = self.tr("＋ Nueva  N" if compact else "Nueva especificación")
-            self.w("base").label = self.tr("Base" if compact else "Vigentes")
-            self.w("all").label = self.tr("Todo" if compact else "Todas")
-            self.w("changes").label = self.tr("Plan" if compact else "Cambios")
             self.last["compact"] = compact
         with_base = bool(self.project) and not specs.read_only(self.project, self.items)
         self.w("bar").set_class(with_base, "with-base")
@@ -641,10 +639,12 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         item = self.current
         if item:
             self.key = item.key
-            if self.category != "all" and (item.kind == "specs") != (self.category == "base"):
+            if self.category in ("base", "changes") and (item.kind == "specs") != (self.category == "base"):
                 self.category = "all"
         if self.category == "all":
             self.listed = sorted(self.items, key=lambda s: s.kind == "archive")
+        elif self.category == "pending":
+            self.listed = [s for s in self.items if s.kind != "specs" and self.state(s) == "Pendiente"]
         else:
             self.listed = [s for s in self.items if (s.kind == "specs") == (self.category == "base")]
         if not item and self.listed and not self.agent:
@@ -678,7 +678,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             rows.append(widget.compose_row(len(rows), s, label, git_info, working))
         keys = [s.key for s in self.listed]
         opened = item.key if item else None
-        index = keys.index(opened) if item else None
+        index = keys.index(opened) if opened in keys else None
         if rows != self.last.get("specs") or keys != self.last.get("spec-keys"):
             widget.set_rows(keys, rows, opened)
             self.last["specs"] = rows
@@ -712,8 +712,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.change("welcome-title", title)
         self.change("welcome-text", description)
         states, index = self.render_spec_table(item)
-        self.change("empty-list", "Sin especificaciones vigentes." if self.category == "base" else "Aún no hay cambios.")
-        for category in ("all", "base", "changes"):
+        empty = {"base": "Sin especificaciones vigentes.", "pending": "Sin cambios pendientes."}
+        self.change("empty-list", empty.get(self.category, "Aún no hay cambios."))
+        for category in ("all", "base", "changes", "pending"):
             self.w(category).set_class(self.category == category, "selected")
         columns = max(8, min(15, (int(self.w("right").styles.width.value) - 5) // 2))
         if (states, index, columns) != self.last.get("map"):
@@ -836,7 +837,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                     and (agent.name in self.waiting or agent.mode == "develop" and agent.name not in self.failed)):
                 self.connect(agent)
                 return
-        if self.current and self.w("left").display:
+        if self.current in self.listed and self.w("left").display:
             self.w("specs").highlighted = self.listed.index(self.current)
             self.w("specs").focus()
         elif self.current:
@@ -1018,7 +1019,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.agent = agent
         if not agent.independent:
             self.key = agent.key
-            self.category = "all"
+            if self.category != "pending":
+                self.category = "all"
         self.view = "main"
         self.terminal.connect(self.mux, agent.name)
         self.show(close_dead=False)
@@ -1191,7 +1193,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             case "tree-root":
                 self.active_page.original = not self.active_page.original
                 self.arrange_sidebars()
-            case "all" | "base" | "changes":
+            case "all" | "base" | "changes" | "pending":
                 self.category = id
                 self.select("")
                 if self.size.width < 80:
