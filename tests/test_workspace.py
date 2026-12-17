@@ -11,6 +11,39 @@ from panel.diffs import Comparison, DiffViewer
 from panel.preferences import PALETTES, Preferences, TOOLS, font_command, installed, make_theme
 
 
+class FreeSessionSettings(unittest.TestCase):
+    def test_free_tool_priority_without_saving(self):
+        for tools, saved, general, expected in (
+            (TOOLS, "", "claude", "claude"),
+            (TOOLS, "pi", "codex", "pi"),
+            (TOOLS, "unknown", "codex", "codex"),
+            (("pi", "claude"), "opencode", "pi", "pi"),
+            (("pi", "claude"), "opencode", "codex", "claude"),
+            ((), "pi", "codex", None),
+        ):
+            prefs = Preferences(tool=general, free_tool=saved)
+            with self.subTest(tools=tools, saved=saved, general=general), \
+                    patch("panel.preferences.installed", return_value=dict.fromkeys(tools, True)), \
+                    patch.object(prefs, "save") as save:
+                choices, selected = prefs.free_tools()
+                self.assertEqual(choices, [(name, key) for key, name in TOOLS.items() if key in tools])
+                self.assertEqual(selected, expected)
+                self.assertEqual((prefs.free_tool, prefs.tool), (saved, general))
+                save.assert_not_called()
+
+    @patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True))
+    def test_legacy_settings_and_independent_choice(self, installed):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "settings.json").write_text('{"tool":"codex","full_permissions":true}')
+            prefs = Preferences.load(home)
+            self.assertEqual(prefs.free_tool, "")
+            prefs.free_tool = "pi"
+            prefs.save(home)
+            saved = Preferences.load(home)
+            self.assertEqual((saved.free_tool, saved.tool, saved.full_permissions), ("pi", "codex", True))
+
+
 class PermissionSettings(unittest.TestCase):
     def test_only_boolean_true_enables_full_permissions(self):
         with tempfile.TemporaryDirectory() as tmp:

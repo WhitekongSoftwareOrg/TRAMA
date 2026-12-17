@@ -11,7 +11,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.screen import ModalScreen
 from textual.containers import Vertical, Horizontal
-from textual.widgets import Static, Button, Input, OptionList, TextArea
+from textual.widgets import Static, Button, Input, OptionList, Select, TextArea
 from textual.message import Message
 from textual.keys import key_to_character
 
@@ -112,26 +112,40 @@ class Folder(ModalScreen[Path]):
                 self.refresh_dirs()
 
 
-class FreeSessionFolder(ModalScreen[Path]):
-    BINDINGS = [("escape", "cancel", "Cancelar")]
+class FreeSessionFolder(ModalScreen[tuple[Path, str]]):
+    AUTO_FOCUS = "#free-destination"
+    BINDINGS = [Binding("escape", "cancel", "Cancelar", priority=True)]
 
-    def __init__(self, project: Path, installation: Path):
+    def __init__(self, project: Path | None, installation: Path, choices, selected: str):
         super().__init__()
-        self.paths = (project, installation)
+        self.project = project
+        self.installation = installation
+        self.choices = choices
+        self.selected = selected
 
     def compose(self) -> ComposeResult:
         tr = self.app.tr
         with Vertical(classes="dialog", id="free-folder"):
             yield Static(tr("Sesión libre"), classes="heading")
-            yield OptionList(
-                Text.assemble((tr("Proyecto actual"), "bold"), "\n", str(self.paths[0])),
-                Text.assemble((tr("Carpeta de Trama"), "bold"), "\n", str(self.paths[1])),
-            )
-            yield Static(tr("Intro para elegir · Esc para cancelar"), classes="muted")
+            yield Static(tr("Agente"), id="free-label")
+            yield Select(self.choices, value=self.selected, allow_blank=False, compact=True, id="free-tool")
+            installation = Text.assemble((tr("Carpeta de Trama"), "bold"), "\n", str(self.installation))
+            if self.project is not None:
+                project = Text.assemble((tr("Proyecto actual"), "bold"), "\n", str(self.project))
+                yield OptionList(project, installation, id="free-destination")
+            else:
+                yield Static(installation, id="free-path")
+                yield Button(tr("Abrir"), id="free-destination", classes="cta")
+            yield Static(tr("Tab para cambiar de control · Intro para abrir · Esc para cancelar"), classes="muted")
 
     def on_option_list_option_selected(self, event):
         event.stop()
-        self.dismiss(self.paths[event.option_index])
+        folder = self.installation if event.option_index else self.project
+        self.dismiss((folder, self.query_one(Select).value))
+
+    def on_button_pressed(self, event):
+        event.stop()
+        self.dismiss((self.installation, self.query_one(Select).value))
 
     def action_cancel(self):
         self.dismiss()
