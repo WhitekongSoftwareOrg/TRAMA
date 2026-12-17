@@ -207,6 +207,166 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.click("#cancel")
                 self.assertEqual(len(app.screen_stack), 1)
 
+    async def test_homonymous_specs_have_distinct_rows(self):
+        base = self.project / "openspec/specs/plano-de-sala"
+        base.mkdir(parents=True)
+        (base / "spec.md").write_text("# Sala")
+        archive = write_change(self.project, "archive/2026-01-01-plano-de-sala")
+        (archive / "tasks.md").write_text("- [x] Lista\n" * 5)
+        app = self.app()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            table = app.w("specs")
+            self.assertEqual([o.id for o in table.options],
+                             ["specs/plano-de-sala", "archive/2026-01-01-plano-de-sala"])
+            lines = [table.render_line(y) for y in range(table.virtual_size.height)]
+            titles = [line for line in lines if "plano-de-sala" in line.text]
+            self.assertEqual(len(titles), 2)
+            for line in titles:
+                self.assertTrue(any(seg.style.bold for seg in line if "plano-de-sala" in seg.text))
+            first, second = "\n".join(line.text for line in lines).split("─" * table.scrollable_content_region.width)
+            self.assertIn("Vigente", first)
+            self.assertNotIn("5/5", first)
+            self.assertIn("Hecha", second)
+            self.assertIn("5/5", second)
+
+    async def test_spec_table_width_and_progress(self):
+        for suffix, done in (("entrada", 3), ("salida", 5)):
+            folder = write_change(self.project, "gestionar-reservas-" + suffix)
+            (folder / "tasks.md").write_text("- [x] Lista\n" * done + "- [ ] Pendiente\n" * (5 - done))
+        base = self.project / "openspec/specs/plano-de-sala"
+        base.mkdir(parents=True)
+        (base / "spec.md").write_text("# Sala")
+        app = self.app()
+        async with app.run_test(size=(170, 42)) as pilot:
+            app.open_project(self.project)
+            table, header = app.w("specs"), app.w("spec-header")
+            for size in (28, 22, 78, 79):
+                app.resize_columns("left", size)
+                await pilot.pause()
+                width = table.scrollable_content_region.width
+                self.assertEqual(width, size - 3)
+                lines = [table.render_line(y).text for y in range(table.virtual_size.height)]
+                rows = "\n".join(lines).split("─" * width)
+                self.assertEqual(len(rows), 3)
+                self.assertEqual(header.display, width >= 76)
+                for row, suffix in zip(rows, ("entrada", "salida")):
+                    self.assertIn(suffix, row)
+                if width < 76:
+                    for row, count in zip(rows, ("3/5", "5/5")):
+                        self.assertIn("gestionar-reservas-", "".join(row.split()))
+                        status = next(line for line in row.splitlines() if "En " in line)
+                        self.assertTrue(status.endswith(count))
+                        self.assertLess(row.index(status), row.index("⑂"))
+                    continue
+                labels = header.render_line(0).text
+                name, state, tasks, git = [labels.index(label) for label in
+                                           ("Especificación", "Estado", "Tareas", "Git")]
+                for row, bar in zip(rows, ("▰▰▰▱▱ 3/5", "▰▰▰▰▰ 5/5", "")):
+                    line = row.strip("\n").splitlines()[0]
+                    self.assertTrue(line[name].isalpha())
+                    self.assertEqual(line.index("▪"), state)
+                    self.assertEqual(line[tasks:git].rstrip(), bar)
+                    self.assertEqual(line.index("⑂"), git)
+                self.assertIn("En revisión", rows[1])
+
+    async def test_spec_labels_and_empty_filter(self):
+        folder = write_change(self.project, "diseñar-会場-entrada")
+        (folder / "tasks.md").write_text("- [x] Lista\n" * 100)
+        app = self.app()
+        async with app.run_test(size=(170, 42)) as pilot:
+            app.open_project(self.project)
+            table, header = app.w("specs"), app.w("spec-header")
+            for language, labels, state, branch, empty in (
+                ("es", "Especificación Estado Tareas Git", "En revisión", "Sin rama propia", "Sin especificaciones vigentes."),
+                ("en", "Specification Status Tasks Git", "In review", "No branch yet", "No current specifications."),
+            ):
+                app.prefs.language = language
+                app.localize()
+                await pilot.click("#all")
+                for size in (22, 28, 79):
+                    app.resize_columns("left", size)
+                    await pilot.pause()
+                    self.assertFalse(table.show_horizontal_scrollbar)
+                    self.assertEqual(table.max_scroll_x, 0)
+                    lines = [table.render_line(y).text for y in range(table.virtual_size.height)]
+                    for field in ("会場", "entrada", state, "100/100", branch):
+                        self.assertIn(field, "\n".join(lines))
+                    if size == 22:
+                        self.assertEqual(next(line.strip() for line in lines if "100/100" in line), "100/100")
+                self.assertEqual(" ".join(header.render_line(0).text.split()), labels)
+                await pilot.click("#base")
+                self.assertFalse(header.display)
+                self.assertFalse(table.display)
+                self.assertEqual(table.option_count, 0)
+                self.assertTrue(app.w("empty-list").is_on_screen)
+                self.assertEqual(str(app.w("empty-list").content), empty)
+
+    async def test_spec_cursor_hover_and_open_document(self):
+        for name in ("alfa", "beta", "gamma"):
+            (write_change(self.project, name) / "proposal.md").write_text("# " + name)
+        app = self.app()
+        async with app.run_test(size=(140, 38)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            table = app.w("specs")
+            self.assertTrue(table.render_line(0).text.startswith("▌›"))
+            await pilot.press("down")
+            third = next(y for y in range(table.virtual_size.height) if "gamma" in table.render_line(y).text)
+            await pilot.hover("#specs", offset=(3, third))
+            self.assertEqual(app.current.title, "alfa")
+            self.assertEqual(app.last["markdown"][2], "# alfa")
+            self.assertEqual(table.highlighted_option.id, "changes/beta")
+            lines = [table.render_line(y) for y in range(table.virtual_size.height)]
+            self.assertTrue(lines[0].text.startswith("▌ "))
+            second = next(y for y, line in enumerate(lines) if "beta" in line.text)
+            self.assertTrue(lines[second].text.startswith("› "))
+            self.assertTrue(lines[third].text.startswith("  "))
+            backgrounds = [next(iter(line)).style.bgcolor for line in lines]
+            self.assertEqual(len({backgrounds[0], backgrounds[second], backgrounds[third]}), 3)
+            self.assertEqual(set(backgrounds[second:third-1]), {backgrounds[second]})
+            await pilot.press("enter")
+            self.assertEqual(app.last["markdown"][2], "# beta")
+            self.assertTrue(table.render_line(second).text.startswith("▌›"))
+
+    async def test_spec_row_clicks_map_and_filter_stops(self):
+        write_change(self.project, "alfa")
+        write_change(self.project, "beta-con-titulo-largo")
+        for name in ("uno", "dos"):
+            base = self.project / "openspec/specs" / name
+            base.mkdir(parents=True)
+            (base / "spec.md").write_text("# " + name)
+        app = self.app()
+        async with app.run_test(size=(170, 44)) as pilot:
+            app.open_project(self.project)
+            table = app.w("specs")
+            for size in (22, 28, 79):
+                app.resize_columns("left", size)
+                await pilot.pause()
+                lines = [table.render_line(y).text for y in range(table.virtual_size.height)]
+                title = next(y for y, line in enumerate(lines) if "beta" in line)
+                detail = next(y for y in range(title, len(lines)) if "⑂" in lines[y])
+                for target, offset in (("#specs", (2, title)), ("#specs", (lines[detail].index("⑂"), detail)),
+                                       ("#map", (2, 0))):
+                    await pilot.click("#map", offset=(0, 0))
+                    self.assertEqual(app.key, "changes/alfa")
+                    await pilot.click(target, offset=offset)
+                    self.assertEqual(app.key, "changes/beta-con-titulo-largo")
+                await pilot.click("#specs", offset=(2, title - 1))
+                if size == 79:
+                    await pilot.click("#spec-header")
+                self.assertEqual(app.key, "changes/beta-con-titulo-largo")
+            for category, count in (("changes", 2), ("base", 2), ("all", 4)):
+                await pilot.click("#" + category)
+                self.assertEqual(table.option_count, count)
+                self.assertEqual(len(app.last["map"][0]), count)
+                for entry in app.listed:
+                    self.assertEqual(table.highlighted_option.id, entry.key)
+                    await pilot.press("down")
+                await pilot.press("up")
+                self.assertEqual(table.highlighted_option.id, app.listed[-1].key)
+
     async def test_mixed_project(self):
         write_change(self.project)
         base = self.project / "openspec/specs/user/login"

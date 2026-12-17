@@ -159,6 +159,16 @@ Puedes seleccionar la raíz del proyecto, su carpeta `openspec/` o una carpeta d
 
 Si falta la carpeta `openspec/` y el último commit la contiene, Trama muestra los documentos disponibles en Git en **solo lectura**. Esta vista requiere Git con soporte para `--no-lazy-fetch`. La lectura de los documentos no descarga objetos ni restaura archivos. En un clon parcial puede verse el nombre de un cambio aunque su contenido aún no esté disponible. Para modificar o desarrollar, abre una copia de trabajo con los archivos del proyecto. Trama prioriza siempre la carpeta local en cuanto aparece.
 
+### Leer y recorrer la tabla
+
+Cada fila empieza con un título en negrita. La línea horizontal marca el límite entre entradas, incluso cuando dos se llaman igual. En el lateral, debajo del título verás el estado y, si hay tareas, el recuento. Si falta espacio, el recuento pasa a la línea siguiente. Después aparecen los datos de Git, incluida la alerta de conflicto de una PR.
+
+Arrastra el separador derecho de la lista para ampliarla. A partir de 76 celdas útiles verás las columnas **Especificación**, **Estado**, **Tareas** y **Git**. La barra de cinco segmentos acompaña al recuento exacto. Una barra llena indica que se han marcado todas las tareas. El cambio sigue **En revisión** hasta que se archiva y pasa a **Hecha**.
+
+- **▌** identifica la entrada abierta. **›** señala el cursor cuando la lista tiene el foco. Si coinciden, verás **▌›**.
+- Pulsa **↑** o **↓** para recorrer las filas sin cambiar de documento. El puntero resalta la fila sobre la que pasa y deja el cursor en su sitio. Pulsa **Intro** para activar la fila del cursor.
+- Haz clic en cualquier línea de la fila, incluidos los datos de Git, o en su cuadrado del mapa de actividad para abrir la misma entrada. En una terminal estrecha, pulsa **F2** desde el documento para mostrar la lista.
+
 ## Estado y persistencia
 
 - **Cambios** incluye una entrada por carpeta de `openspec/changes/` y por cambio archivado. Cada cuadrado representa una entrada en el mismo orden. **Vigentes** muestra los documentos `openspec/specs/**/spec.md`. Al modificar una especificación vigente se pide una propuesta nueva.

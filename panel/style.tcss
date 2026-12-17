@@ -72,6 +72,14 @@ OptionList:focus > .option-list--option-highlighted { background: $selected-row;
 
 #work { height: 1fr; }
 #left { width: 28; background: $card; padding: 1 1 0 1;  }
+#specs { scrollbar-gutter: stable; overflow-x: hidden; }
+#specs > .option-list--option { padding: 0; }
+#specs > .option-list--option-highlighted { background: $card; }
+#specs:focus > .option-list--option-highlighted { background: $selected-row; }
+#specs > .option-list--option-hover { background: $soft; }
+#specs > .option-list--separator { color: $muted; background: $card; }
+#spec-header { display: none; height: 2; color: $muted; text-wrap: nowrap; }
+#empty-list { height: 1fr; content-align: center top; }
 #left.solo, #right.solo { width: 100%; }
 #create { width: 100%; padding: 0; }
 .tabs { height: 1; margin: 1 0; }

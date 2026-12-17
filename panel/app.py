@@ -10,10 +10,11 @@ from rich.text import Text
 from textual.app import App
 from textual.binding import Binding
 from textual.containers import Vertical, Horizontal, VerticalScroll, Center
-from textual.widgets import Button, Link, OptionList, Static
+from textual.widgets import Button, Link, Static
 
 from . import specs, repository as git
 from .git_ui import GitPanel
+from .spec_table import SpecList
 from .agents import Store, Tmux
 from .attachments import prepare_inputs
 from .widgets import Folder, NewSpec, Map, Console, Document, short
@@ -92,7 +93,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.view = "main"
         self.doc = 0
         self.last = {}
-        self.spinning_rows = []
 
     def compose(self):
         with Horizontal(id="bar"):
@@ -144,7 +144,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     yield Button("Todas", id="all")
                     yield Button("Cambios", id="changes")
                     yield Button("Vigentes", id="base")
-                yield OptionList(id="specs")
+                yield Static("", id="spec-header")
+                yield SpecList(id="specs")
                 yield Static("", classes="muted", id="empty-list")
             yield Divider("┃", name="left", id="split-left")
             with Vertical(id="center"):
@@ -421,13 +422,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.spin_index = (self.spin_index + 1) % len(self.frames)
         frame = self.frames[self.spin_index]
         if self.w("left").display:
-            widget = self.w("specs")
-            for index, offset in self.spinning_rows:
-                row = self.last["specs"][index].copy()
-                row.plain = row.plain[:offset] + frame + row.plain[offset + 1:]
-                widget.replace_option_prompt_at_index(index, row)
-            if self.spinning_rows:
-                widget.refresh()
+            self.w("specs").refresh_spinners()
         if not self.agent and self.current:
             agent = self.preferred_agent(self.current)
             if agent and agent.name in self.working:
@@ -578,6 +573,42 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.layout_panels()
         self.render_specs(item)
 
+    def render_spec_table(self, item):
+        widget = self.w("specs")
+        widget.layout_header(bool(self.listed))
+        rows, states = [], []
+        for s in self.listed:
+            state = self.state(s)
+            states.append(state)
+            agent = self.preferred_agent(s)
+            status = state
+            mark = {"Hecha": "✓", "Espera respuesta": "?"}.get(state, "●" if agent else "▪")
+            color = self.state_colors[state]
+            working = agent and agent.name in self.working
+            if working:
+                mark, color, status = self.frames[0], self.tones["accent"], "Trabajando"
+            elif agent and agent.name in self.completed and s.kind != "archive":
+                mark, color, status = "✓", self.tones["finished"], "Turno listo"
+            elif agent and agent.name in self.failed:
+                mark, color, status = "!", self.tones["error"], "Error"
+            label = Text.assemble((mark + " ", color), (self.tr(status), color if agent else self.tones["muted"]))
+            git_info = Text("⑂ " + self.tr(self.git_label(s)), self.tones["muted"])
+            if s.branch:
+                git_info.append("\n").append(self.integration_label(s))
+            rows.append(widget.compose_row(len(rows), s, label, git_info, working))
+        keys = [s.key for s in self.listed]
+        opened = item.key if item else None
+        index = keys.index(opened) if item else None
+        if rows != self.last.get("specs") or keys != self.last.get("spec-keys"):
+            widget.set_rows(keys, rows, opened)
+            self.last["specs"] = rows
+            self.last["spec-keys"] = keys
+        elif index is not None and widget.opened != opened:
+            widget.highlighted = index
+        widget.opened = opened
+        self.show(specs=bool(rows), empty_list=not rows)
+        return states, index
+
     def render_specs(self, item):
         locked = specs.read_only(self.project, self.items)
         offer = not locked and not any(s.kind == "specs" for s in self.items)
@@ -600,33 +631,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 description = "Instala Codex para generar las especificaciones del código existente."
         self.change("welcome-title", title)
         self.change("welcome-text", description)
-        rows, states = [], []
-        self.spinning_rows = []
-        for s in self.listed:
-            state = self.state(s)
-            states.append(state)
-            agent = self.preferred_agent(s)
-            status = state
-            mark = {"Hecha": "✓", "Espera respuesta": "?"}.get(state, "●" if agent else "▪")
-            color = self.state_colors[state]
-            if agent and agent.name in self.working:
-                self.spinning_rows.append((len(rows), len(s.title) + 1))
-                mark, color, status = self.frames[0], self.tones["accent"], "Trabajando"
-            elif agent and agent.name in self.completed and s.kind != "archive":
-                mark, color, status = "✓", self.tones["finished"], "Turno listo"
-            elif agent and agent.name in self.failed:
-                mark, color, status = "!", self.tones["error"], "Error"
-            label = self.tr(status) + (f"  {s.done}/{len(s.tasks)}" if s.tasks else "")
-            row = Text.assemble((s.title, "bold"), ("\n" + mark + " ", color),
-                                (label, color if agent else self.tones["muted"]),
-                                ("\n⑂ " + self.tr(self.git_label(s)), self.tones["primary"] if s.branch else self.tones["muted"]))
-            if s.branch:
-                row.append("\n").append(self.integration_label(s))
-            row.append("\n ")
-            rows.append(row)
-        index = self.listed.index(item) if item else None
-        self.options("specs", rows, index if self.w("specs") != self.focused or self.agent else None)
-        self.show(specs=bool(rows), empty_list=not rows)
+        states, index = self.render_spec_table(item)
         self.change("empty-list", "Sin especificaciones vigentes." if self.category == "base" else "Aún no hay cambios.")
         for category in ("all", "base", "changes"):
             self.w(category).set_class(self.category == category, "selected")
@@ -987,8 +992,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.resume_recent(self.recent[i])
         elif event.option_list.id == "projects":
             self.open_project(self.projects[i])
-        elif event.option_list.id == "specs" and i < len(self.listed):
-            self.select(self.listed[i].key)
+        elif event.option_list.id == "specs" and event.option_id in self.last.get("spec-keys", ()):
+            self.select(event.option_id)
 
     def on_map_selected(self, event):
         if event.index < len(self.listed):
