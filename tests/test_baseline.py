@@ -134,6 +134,7 @@ class InterfaceTests(Fixture, unittest.IsolatedAsyncioTestCase):
 
     async def test_read_only_with_full_permissions(self):
         app = Trama(self.home)
+        app.prefs.tool, app.prefs.planning_tool = "pi", "claude"
         app.prefs.full_permissions = True
         fake = self.root / "codex"
         fake.write_text(r"""#!/usr/bin/env python3

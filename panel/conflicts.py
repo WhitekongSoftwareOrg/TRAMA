@@ -97,7 +97,7 @@ class ConflictDialog(ModalScreen[Comparison]):
             yield Static("", id="comparison-note", markup=False)
             with Horizontal(classes="row"):
                 yield Button(tr("Cerrar") + "  Esc", id="comparison-close")
-                yield Button(tr("Abrir con") + " " + self.app.tool_name, id="comparison-agent", classes="cta")
+                yield Button(tr("Abrir con") + " " + self.app.tool_name("resolve"), id="comparison-agent", classes="cta")
 
     def on_mount(self):
         self.query_one("#comparison-agent").display = False

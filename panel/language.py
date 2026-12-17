@@ -191,6 +191,11 @@ EN = {
     "Configuración":"Settings", "Tema":"Theme", "Agente para sesiones nuevas":"Agent for new sessions",
     "Apertura de la terminal":"Terminal layout", "Vista central":"Center view", "Panel inferior":"Bottom panel",
     "Ocultar":"Hide",
+    "Configuración":"Settings", "Tema":"Theme",
+    "Agente para sesiones libres":"Agent for free sessions",
+    "Agente para planificación (N y M)":"Planning agent (N and M)",
+    "Agente para desarrollo (D)":"Development agent (D)",
+    "Agente para conflictos de Git":"Agent for Git conflicts",
     "No se pudieron verificar los permisos totales. {agent} usará sus permisos habituales.":
         "Full permissions could not be verified. {agent} will use its usual permissions.",
     "Permisos totales por defecto":"Full permissions by default",

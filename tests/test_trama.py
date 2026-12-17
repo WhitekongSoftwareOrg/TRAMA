@@ -14,6 +14,9 @@ from panel import repository as git, specs
 from panel.repository import Branch
 from panel.agents import Agent, Store
 from panel.app import Trama
+from panel.attachments import Attachment
+from panel.conflicts import Comparison
+from panel.preferences import Preferences, TOOLS
 from panel.pulls import Forge
 from panel.widgets import Folder, NewSpec
 from panel.recent import SessionHistory
@@ -1045,11 +1048,150 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.press("enter")
                 self.assertEqual(app.project, self.project)
 
+    def fake_clients(self):
+        flags = {"pi": "1.10.0", "claude": "--dangerously-skip-permissions",
+                 "codex": "--dangerously-bypass-approvals-and-sandbox", "opencode": "--auto"}
+        for tool, flag in flags.items():
+            path = self.home / tool
+            path.write_text(f'#!/bin/sh\necho "{flag}"\n')
+            path.chmod(0o700)
+        self.enterContext(patch.dict(os.environ, PATH=str(self.home) + ":" + os.environ["PATH"],
+                                     GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1"))
+
+    async def test_agents_across_projects_and_phases(self):
+        self.fake_clients()
+        for project in (self.project, self.other):
+            git.configure(project, "Test", "test@example.org")
+        first = self.app()
+        choices = {"tool": "pi", "planning-tool": "claude", "development-tool": "codex",
+                   "conflict-tool": "opencode"}
+        with patch.object(first.mux, "sessions", return_value=set()):
+            async with first.run_test(size=(128, 40)) as pilot:
+                first.open_project(self.project)
+                await pilot.press("f9")
+                for key, tool in choices.items():
+                    first.screen.query_one("#pick-" + key).value = tool
+                first.screen.query_one("#full-permissions").value = True
+                await pilot.click("#save-settings")
+
+        app = self.app()
+        active = set()
+
+        def spawn(folder, args, openspec=False):
+            name = f"session-{len(active)}"
+            active.add(name)
+            return name
+
+        def check_launch(mode, tool, folder):
+            path, args = launch.call_args.args
+            self.assertEqual((path, args[0]), (folder, str(self.home / tool)))
+            agent, = app.store.active({app.agent.name})
+            self.assertEqual((agent.mode, agent.tool), (mode, tool))
+            return args
+
+        with patch.object(app.mux, "sessions", return_value=active), \
+                patch.object(app.mux, "frame", return_value="0 0 0 0 0\n"), \
+                patch.object(app.mux, "spawn", side_effect=spawn) as launch, \
+                patch.object(app, "ensure_watcher"), patch.object(app, "update_git"), \
+                patch.object(specs, "prepare", wraps=specs.prepare) as prepare:
+            async with app.run_test(size=(128, 40)) as pilot:
+                app.open_project(self.other)
+                await pilot.press("f9")
+                for key, tool in choices.items():
+                    self.assertEqual(app.screen.query_one("#pick-" + key).value, tool)
+                await pilot.press("escape", "ctrl+n", "enter")
+                check_launch("free", "pi", self.other)
+                await pilot.press("ctrl+pageup", "n")
+                self.assertEqual(str(app.screen.query_one("#submit").label), "Enviar a Claude Code")
+                app.screen.attachments.append(Attachment("nota.txt", b"Referencia"))
+                app.screen.query_one("#description").text = "Exportar los datos"
+                await pilot.press("ctrl+s")
+                branch = app.branches[app.current.branch]
+                work = branch.folder
+                self.assertNotEqual(work, self.other)
+                args = check_launch("create", "claude", work)
+                self.assertIn("--dangerously-skip-permissions", args)
+                for part in ("openspec-propose/SKILL.md", "Exportar los datos", "nota.txt", "No implementes código"):
+                    self.assertIn(part, args[-1])
+                write_change(work)
+                config = work / "openspec/config.yaml"
+                config.write_text("schema: spec-driven\n# Personalizado")
+                await pilot.press("f2", "m")
+                args = check_launch("edit", "claude", work)
+                self.assertIn("--dangerously-skip-permissions", args)
+                self.assertIn("openspec-update-change/SKILL.md", args[-1])
+                self.assertIn("No implementes código", args[-1])
+                skill = work / ".agents/skills/openspec-apply-change/SKILL.md"
+                skill.unlink()
+                await pilot.press("f2", "d")
+                args = check_launch("develop", "codex", work)
+                self.assertIn("--dangerously-bypass-approvals-and-sandbox", args)
+                self.assertIn("$openspec-apply-change", args[-1])
+                self.assertIn("exportar", args[-1])
+                self.assertTrue(skill.exists())
+                self.assertIn("# Personalizado", config.read_text())
+                self.assertEqual([c.args for c in prepare.call_args_list],
+                                 [(work, tool, "es") for tool in ("claude", "claude", "codex")])
+
+                await pilot.press("f2")
+                app.forge = Forge.parse("git@github.com:org/demo.git")
+                app.access = git.Access("origin")
+                url = "https://github.com/org/demo/pull/8"
+                app.store.remember_review(app.forge, branch.name, url)
+                result = Comparison(url, branch.name, "main", "abc", "def", ("app.py",), True)
+                with patch("panel.conflicts.check", return_value=result):
+                    app.action_check_conflicts()
+                    await pilot.pause(.2)
+                    self.assertEqual(launch.call_count, 4)
+                    await pilot.click("#comparison-agent")
+                    await pilot.pause()
+                args = check_launch("resolve", "opencode", work)
+                self.assertIn("--auto", args)
+                self.assertIn(result.context("origin"), args[-1])
+                self.assertEqual(launch.call_count, 5)
+                self.assertEqual(prepare.call_count, 3)
+
+    async def test_missing_client_after_loading_settings(self):
+        self.fake_clients()
+        git.configure(self.project, "Test", "test@example.org")
+        write_change(self.project)
+        home = self.home / "db"
+        home.mkdir()
+        Preferences(tool="pi", planning_tool="claude", development_tool="codex",
+                    conflict_tool="opencode").save(home)
+        app = self.app()
+        with patch.object(app.mux, "sessions", return_value=set()), \
+                patch.object(app.mux, "spawn") as spawn, patch.object(app.store, "remember") as remember, \
+                patch.object(app, "checkable_review", return_value="example"), \
+                patch.object(app, "workspace") as workspace, patch.object(app, "notify") as notify:
+            async with app.run_test(size=(128, 36)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                for mode in ("free", "edit", "develop", "resolve", "create"):
+                    tool = app.prefs.tool_for(mode)
+                    cli = self.home / tool
+                    notify.reset_mock()
+                    cli.chmod(0o600)
+                    with patch.dict(os.environ, PATH=str(self.home)):
+                        if mode == "free":
+                            app.open_independent(mode, self.project)
+                        else:
+                            await app.launch(mode, "Ejemplo")
+                    cli.chmod(0o700)
+                    self.assertIn(TOOLS[tool], notify.call_args.args[0])
+                    self.assertEqual(notify.call_args.kwargs["severity"], "error")
+                    workspace.assert_not_called()
+                    spawn.assert_not_called()
+                    remember.assert_not_called()
+                await pilot.pause()
+                self.assertEqual(app.screen.query_one("#description").text, "Ejemplo")
+
     async def test_permission_launch_and_reconnect(self):
         write_change(self.project)
+        git.configure(self.project, "Test", "test@example.org")
         app = self.app()
         app.prefs.full_permissions = True
-        app.prefs.tool = "opencode"
+        app.prefs.planning_tool = app.prefs.development_tool = "opencode"
         active = set()
 
         def spawn(folder, args, openspec):
@@ -1078,10 +1220,15 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertIn("No implementes código" if mode == "edit" else "Empieza ahora", args[-1])
                     name = app.agent.name
                     await pilot.press("f2")
-                app.prefs.full_permissions = False
-                app.prefs.tool = "codex"
+                with patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True)):
+                    await pilot.press("f9")
+                    app.screen.query_one("#pick-development-tool").value = "codex"
+                    app.screen.query_one("#full-permissions").value = False
+                    await pilot.click("#save-settings")
+                self.assertEqual(app.prefs.development_tool, "codex")
                 await pilot.press("d")
                 self.assertEqual(app.agent.name, name)
+                self.assertEqual(app.agent.tool, "opencode")
                 self.assertEqual(launch.call_count, 2)
 
     async def test_spec_editor(self):
@@ -1243,6 +1390,8 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             field.value = "xyz"
             await pilot.pause()
             self.assertEqual(app.last["empty-list"], "Aún no hay cambios.")
+
+            self.assertTrue(app.w("welcome-action").display)
 
     async def test_homonymous_specs_have_distinct_rows(self):
         base = self.project / "openspec/specs/plano-de-sala"

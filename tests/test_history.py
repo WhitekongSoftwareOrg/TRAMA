@@ -334,6 +334,12 @@ class SearchHistoryTests(SampleHistory, unittest.IsolatedAsyncioTestCase):
              patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True)), \
              patch('panel.history.discover',return_value=records):
             async with app.run_test(size=(128,38)) as pilot:
+                with patch("panel.preferences.installed", return_value={"pi": True, "codex": True}):
+                    await pilot.press("f9")
+                    for field in ("tool", "planning-tool", "development-tool", "conflict-tool"):
+                        app.screen.query_one("#pick-" + field).value = "pi"
+                    app.screen.query_one("#full-permissions").value = True
+                    await pilot.click("#save-settings")
                 await pilot.press("f3")
                 await pilot.pause(.25)
                 app.focused.value='facturacion'
@@ -344,6 +350,9 @@ class SearchHistoryTests(SampleHistory, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.current.title,'facturacion')
                 self.assertEqual(app.current.key,branch.key)
                 self.assertTrue(launch.call_args.kwargs['openspec'])
+                self.assertTrue(launch.call_args.kwargs['full_permissions'])
+                self.assertEqual(launch.call_args.args[0], records[0])
+                self.assertEqual(app.agent.tool, "codex")
                 await pilot.press('f1')
                 active.clear()
                 feature.rename(branch.folder/'removed')

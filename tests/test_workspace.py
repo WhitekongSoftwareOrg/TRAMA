@@ -46,6 +46,55 @@ class FreeSessionSettings(unittest.TestCase):
             prefs.save(home)
             saved = Preferences.load(home)
             self.assertEqual((saved.free_tool, saved.tool, saved.full_permissions), ("pi", "codex", True))
+class AgentSettings(unittest.TestCase):
+    @staticmethod
+    def choices(prefs):
+        return prefs.tool, prefs.planning_tool, prefs.development_tool, prefs.conflict_tool
+
+    def test_mode_and_fallback_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            Preferences(tool="pi", planning_tool="claude", development_tool="codex",
+                        conflict_tool="opencode").save(home)
+            with patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True)):
+                prefs = Preferences.load(home)
+                modes = ("free", "create", "edit", "develop", "resolve", "baseline", "shell")
+                self.assertEqual([prefs.tool_for(mode) for mode in modes],
+                                 ["pi", "claude", "claude", "codex", "opencode", "codex", "shell"])
+            (home / "settings.json").write_text(
+                '{"tool":"pi","planning_tool":"unknown","development_tool":[],"conflict_tool":"opencode"}')
+            for installed, first in ((list(TOOLS), "codex"), (["opencode", "pi", "claude"], "claude"),
+                                     (["opencode", "pi"], "pi"), (["opencode"], "opencode"), ([], "codex")):
+                with self.subTest(installed=installed), patch("panel.preferences.installed",
+                                                              return_value=dict.fromkeys(installed, True)):
+                    self.assertEqual(self.choices(Preferences.load(home)),
+                                     ("pi" if "pi" in installed else first, first, first,
+                                      "opencode" if installed else first))
+
+    @patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True))
+    def test_migrate_and_save_independent_choices(self, installed):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            settings = home / "settings.json"
+            self.assertEqual(self.choices(Preferences.load(home)), ("codex",) * 4)
+            self.assertFalse(settings.exists())
+            settings.write_text('{"tool":"pi"}')
+            prefs = Preferences.load(home)
+            self.assertEqual(self.choices(prefs), ("pi",) * 4)
+            self.assertEqual(settings.read_text(), '{"tool":"pi"}')
+            prefs.tool = "codex"
+            prefs.save(home)
+            self.assertEqual(self.choices(Preferences.load(home)), ("codex", "pi", "pi", "pi"))
+            prefs = Preferences(tool="pi", planning_tool="claude", development_tool="codex",
+                                conflict_tool="opencode", full_permissions=True)
+            prefs.save(home)
+            loaded = Preferences.load(home)
+            self.assertEqual(loaded, prefs)
+            loaded.tool = "codex"
+            loaded.save(home)
+            final = Preferences.load(home)
+            self.assertEqual(self.choices(final), ("codex", "claude", "codex", "opencode"))
+            self.assertTrue(final.full_permissions)
 
 
 class PermissionSettings(unittest.TestCase):
@@ -195,6 +244,59 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                         await pilot.press("escape")
                     self.assertEqual(app.prefs.shell_layout, "bottom")
                 self.assertEqual(Preferences.load(self.data).shell_layout, "bottom")
+    async def test_tool_selectors_with_keyboard(self):
+        ids = ("pick-tool", "pick-planning-tool", "pick-development-tool", "pick-conflict-tool")
+        for language, labels in (
+                ("es", ("Agente para sesiones libres", "Agente para planificación (N y M)",
+                        "Agente para desarrollo (D)", "Agente para conflictos de Git")),
+                ("en", ("Agent for free sessions", "Planning agent (N and M)",
+                        "Development agent (D)", "Agent for Git conflicts"))):
+            home = self.data / language
+            home.mkdir(parents=True)
+            Preferences(language=language, full_permissions=True).save(home)
+            with patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True)):
+                app = Trama(home)
+                async with app.run_test(size=(72, 22)) as pilot:
+                    await pilot.press("f9")
+                    fields = [str(widget.content) for widget in app.screen.query("#settings-scroll .field")]
+                    self.assertEqual(fields[2:6], list(labels))
+                    app.screen.query_one("#pick-accent").focus()
+                    for name in ids:
+                        await pilot.press("tab")
+                        self.assertEqual(app.focused.id, name)
+                        await pilot.press("enter", "down", "enter")
+                        self.assertEqual(app.screen.query_one("#" + name).value, "claude")
+                    await pilot.press("tab")
+                    self.assertEqual(app.focused.id, "full-permissions")
+                    await pilot.click("#save-settings")
+                    for action in ("cancel", "escape"):
+                        await pilot.press("f9")
+                        for name in ids:
+                            control = app.screen.query_one("#" + name)
+                            self.assertEqual(control.value, "claude")
+                            control.value = "pi"
+                        if action == "cancel":
+                            await pilot.click("#cancel")
+                        else:
+                            await pilot.press("escape")
+                        self.assertEqual(AgentSettings.choices(app.prefs), ("claude",) * 4)
+                        self.assertTrue(app.prefs.full_permissions)
+                        self.assertEqual(Preferences.load(home), app.prefs)
+
+    async def test_no_agent_installed(self):
+        with patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, None)):
+            app = Trama(self.data)
+            async with app.run_test(size=(80, 24)) as pilot:
+                app.open_project(self.project)
+                await pilot.press("f9")
+                for key in ("tool", "planning-tool", "development-tool", "conflict-tool"):
+                    control = app.screen.query_one("#pick-" + key)
+                    self.assertTrue(control.disabled)
+                    self.assertEqual(control.query_one("SelectCurrent").label, "Ninguno instalado")
+                app.screen.query_one("#pick-language").value = "en"
+                await pilot.click("#save-settings")
+                self.assertEqual(app.prefs.language, "en")
+                self.assertIn("Example", app.last["markdown"][2])
 
     async def test_permission_settings(self):
         for language, label, scope, risk in (
