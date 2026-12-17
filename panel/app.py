@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual.app import App
 from textual.binding import Binding
@@ -30,6 +31,13 @@ from .activity import Activity
 from .watch import archives
 
 ERRORS = (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError)
+FOOTER_ACTIONS = {
+    "show-specs": ("≡", "F2 Especificaciones"),
+    "show-history": ("↩", "F3 Sesiones"),
+    "progress": ("◔", "F4 Progreso"),
+    "show-files": ("◫", "F7 Archivos"),
+    "show-services": ("↔", "F12 Servicios"),
+}
 
 
 class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App):
@@ -217,11 +225,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     yield Button("Todos", id="all-ports")
                 yield Services(id="service-list")
         with Horizontal(id="footer"):
-            yield Button("F2 Especificaciones", id="show-specs")
-            yield Button("F3 Sesiones", id="show-history")
-            yield Button("F4 Progreso", id="progress")
-            yield Button("F7 Archivos", id="show-files")
-            yield Button("F12 Servicios", id="show-services")
+            for id in FOOTER_ACTIONS:
+                yield Button("", id=id)
             yield Static("", id="keys")
             yield Static("", id="credit", markup=False)
 
@@ -230,9 +235,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.w("scenery").start_playback()
         self.labels = {}
         for id in ("home", "settings", "quit", "add", "first", "create", "edit", "develop", "resume",
-                   "close-dead", "upload", "begin", "show-specs", "progress", "show-files", "projects-label",
+                   "close-dead", "upload", "begin", "projects-label",
                    "first-copy", "hint", "specs-label", "activity-label", "progress-head",
-                   "files-label", "no-files", "services-label", "show-services", "dev-ports", "all-ports", "clone", "free", "no-recent"):
+                   "files-label", "no-files", "services-label", "dev-ports", "all-ports", "clone", "free", "no-recent"):
             widget = self.w(id)
             self.labels[id] = str(widget.label) if isinstance(widget, Button) else str(widget.content)
         self.apply_palette(self.prefs.theme)
@@ -303,7 +308,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                   left=not free and (self.view == "left" or (self.view == "main" and width >= (111 if self.agent else 80))),
                   center=self.view in ("main", "full"),
                   right=self.view == "right" or (self.view == "main" and not independent and width >= (76 if self.agent else 80)))
-        self.show(show_files=bool(self.project), show_services=bool(self.project), credit=home, keys=not home or width >= 58)
+        self.show(show_files=bool(self.project), show_services=bool(self.project), credit=home)
         self.w("footer").set_class(home, "home")
         self.w("bar").set_class(home and self.size.height < 21, "low")
         if home or free:
@@ -327,7 +332,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if with_base:
             self.render_base(width)
         self.w("bar").set_class(width < (118 if with_base else 85), "compact")
-        self.w("footer").set_class(width < 92, "compact")
         self.w("shell").label = "F5 >_" if width < 73 else "F5 Terminal"
         self.w("free").label = self.tr("＋ Sesión libre") if width >= 60 else "＋ AI"
         self.w("brand").display = width >= (135 if with_base else 93 if not home else 83)
@@ -336,17 +340,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if reading:
             self.w("leave").label = "‹ " + self.tr("F2 Leer spec" if self.w("center").has_class("tight")
                                                    else "F2 Volver a leer la especificación")
-            self.w("show-specs").label = self.tr("F2 Leer spec" if width < 76 else "F2 Leer especificación")
         else:
             self.w("leave").label = "‹ " + self.tr("F2 Especificaciones")
-            self.w("show-specs").label = "F2 Specs" if width < 98 else self.tr("F2 Especificaciones")
         self.w("leave").tooltip = self.tr("F2 Volver a leer la especificación" if reading else "F2 Especificaciones")
         self.w("copy-doc").label = self.tr("Copiar")
         self.w("copy-terminal").label = self.tr("Copiar vista")
         self.w("paste-terminal").label = self.tr("Pegar")
         self.w("copy-terminal").display = free or not self.w("center").has_class("narrow")
-        self.w("show-history").label = "F3" if width < 80 else self.tr("F3 Sesiones")
-        self.w("show-services").label = "F12" if width < 60 else self.tr("F12 Servicios")
         self.w("settings").label = "⚙ F9" if width < 65 else self.tr("F9 Ajustes")
         self.w("detail").set_class(self.size.height > 26, "spacious")
         self.w("crumb").display = not home and width >= (96 if with_base else 88)
@@ -370,7 +370,49 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             hint = "Git · Solo lectura"
         if free:
             hint = "Ctrl+N Nueva sesión"
-        self.change("keys", hint if self.view in ("main", "full") else "Esc Volver")
+        self.layout_footer(reading, hint if self.view in ("main", "full") else "Esc Volver")
+
+    def layout_footer(self, reading, hint):
+        available = self.size.width - self.w("footer").styles.padding.width
+        labels = {}
+        for id, (icon, label) in FOOTER_ACTIONS.items():
+            button = self.w(id)
+            if not button.display:
+                continue
+            available -= cell_len(icon + " ") + button.styles.margin.width
+            if id == "show-specs" and reading:
+                label = "F2 Leer especificación"
+            labels[id] = self.tr(label)
+
+        credit = self.w("credit")
+        if credit.display:
+            available -= cell_len(str(credit.content)) + 1
+        self.change("keys", hint)
+        hint_width = cell_len(self.last["keys"])
+        keys = {id: label.partition(" ")[0] for id, label in labels.items()}
+        self.w("keys").display = sum(map(cell_len, keys.values())) + hint_width <= available
+        if self.w("keys").display:
+            available -= hint_width
+
+        def fits(extra=0):
+            return sum(map(cell_len, labels.values())) + extra * len(labels) <= available
+
+        padding = 2 if fits(2) else 0
+        if not fits() and "show-specs" in labels:
+            labels["show-specs"] = self.tr("F2 Leer spec") if reading else "F2 Specs"
+        for id in ("show-history", "show-services"):
+            if not fits() and id in labels:
+                labels[id] = keys[id]
+        if not fits():
+            labels = keys
+
+        for id, label in labels.items():
+            icon, _ = FOOTER_ACTIONS[id]
+            key, space, name = label.partition(" ")
+            text = Text.assemble(icon + " ", (key, "bold"), space + name)
+            button = self.w(id)
+            button.label = text
+            button.styles.width = text.cell_len + padding
 
     def on_resize(self):
         self.call_after_refresh(self.refresh_layout)
