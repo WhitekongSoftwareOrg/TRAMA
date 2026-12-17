@@ -427,3 +427,6 @@ ServiceRow:hover, ServiceRow:focus { background: $soft; border-left: solid $acce
 #specs-label { margin-bottom: 0; }
 #git-scroll { display: none; scrollbar-size: 1 1; overflow-x: hidden; }
 #git-history { height: auto; width: 100%; }
+#bar #browser { width: 3; min-width: 3; color: $accent; }
+#bar #browser.offline { color: $muted; }
+Approval .dialog { height: auto; }

@@ -460,6 +460,42 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(git.git(p, "show-ref"), before)
         self.assertFalse((p/".git/FETCH_HEAD").exists())
 
+    async def test_archived_change_waiting_for_pr(self):
+        app, p = self.app, self.project
+        branch = git.create_branch(p, app.store.home, specs.scan(p)[0])
+        app.store.save_branch(p, branch)
+        changes = branch.tree / "openspec/changes"
+        (changes / "archive").mkdir()
+        (changes / "añadir-FILTROS").rename(changes / "archive/2026-02-01-añadir-FILTROS")
+        with patch.object(app, "update_git"):
+            async with app.run_test(size=(150, 40)) as pilot:
+                app.open_project(p)
+                app.category = "changes"
+                app.forge = forge = Forge.parse("git@github.com:org/demo.git")
+                app.main_states[branch.name] = "Pendiente en main"
+                app.git_states[branch.name] = "Modificada"
+                item = app.current
+                self.assertEqual(item.kind, "archive")
+                with patch.object(Forge, "find", side_effect=git.GitError("offline")):
+                    await app.probe_review(app.git_epoch, forge, branch.name).wait()
+                self.assertIn("PR sin comprobar", app.integration_label(item).plain)
+                await app.refresh_reviews(app.git_epoch, forge, {branch.name}, {}).wait()
+                for lang, pending in (("es", "Pendiente de PR"), ("en", "PR pending")):
+                    app.prefs.language = lang
+                    app.poll()
+                    await pilot.pause()
+                    table = app.w("specs")
+                    row = "\n".join(table.render_line(i).text for i in range(table.virtual_size.height))
+                    for text in (pending, app.tr("Hecha"), app.tr("Modificada"), app.tr("Pendiente en main")):
+                        self.assertIn(text, row)
+                app.main_states[branch.name] = "En main"
+                self.assertNotIn("PR pending", app.integration_label(item).plain)
+                app.main_states[branch.name] = "Fuera de main"
+                app.store.remember_review(forge, branch.name, forge.link(8))
+                label = app.integration_label(item).plain
+                self.assertIn("PR #8", label)
+                self.assertNotIn("PR pending", label)
+
     async def test_conflict_stays_in_its_row(self):
         app, p = self.app, self.project
         branch = git.create_branch(p, app.store.home, specs.scan(p)[0])

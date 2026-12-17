@@ -415,6 +415,10 @@ class Lifecycle(Clients, unittest.IsolatedAsyncioTestCase):
                         for left, right in zip(buttons, buttons[1:]):
                             self.assertLessEqual(left.region.right, right.region.x)
                         self.assertLessEqual(buttons[-1].region.right, width)
+                        self.assertIs(buttons[-1], app.w("browser"))
+                        self.assertIn(app.tr("Abrir en el navegador"), str(buttons[-1].tooltip))
+                        self.assertIn(app.web.url, str(buttons[-1].tooltip))
+                        self.assertGreater(buttons[-1].region.width, 0)
                         footer, bell = app.w("footer"), app.w("agent-alert")
                         self.assertTrue(bell.is_on_screen)
                         self.assertTrue(footer.region.contains_region(bell.region))

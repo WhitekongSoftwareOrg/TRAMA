@@ -34,7 +34,7 @@ if [[ ! -x node_modules/.bin/openspec ]] || ! cmp -s package-lock.json "$src/pac
     install -m 644 "$src/package-lock.json" .
     npm ci --prefer-offline --ignore-scripts --no-fund --no-audit
 fi
-install -m 644 "$src"/panel/{*.py,*.json,*.tcss} panel/
+install -m 644 "$src"/panel/{*.py,*.json,*.tcss,local.html,local.js} panel/
 for lang in es en; do
     install -Dm644 "$src/panel/skills/$lang/trama/SKILL.md" "panel/skills/$lang/trama/SKILL.md"
 done

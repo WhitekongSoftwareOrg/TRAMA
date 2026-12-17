@@ -30,9 +30,15 @@ EN = {
     "desde":"from", "Origen desconocido":"Unknown origin", "Desarrollar especificación":"Develop specification",
     "Remoto sin comprobar":"Remote unchecked", "Remoto con cambios locales":"Remote with local changes",
     "PR abierta":"Open PR", "PR cerrada":"Closed PR", "PR fusionada":"Merged PR",
+    "Pendiente de PR":"PR pending", "PR sin comprobar":"PR not verified",
     "Sin solicitud":"No pull request", "Crear pull request":"Create pull request",
     "Último dato":"Last known", "En rama base":"In base branch",
     "Esc Cerrar":"Esc Close",
+    "¿Permitir el control desde el navegador local?":"Allow control from the local browser?",
+    "Comprueba la referencia. Ctrl+Y acepta · Esc rechaza":"Check the reference. Ctrl+Y accepts · Esc rejects",
+    "Abrir en el navegador":"Open in browser",
+    "No se pudo abrir el navegador. Abre manualmente":"Could not open the browser. Open manually",
+    "Acceso web no disponible":"Web access unavailable",
     "Conexiones":"Connections", "Instancia":"Instance", "Generar código":"Generate code",
     "Código de un uso":"Single-use code", "Sin conexiones activas":"No active connections",
     "Preparando conexión…":"Preparing connection…", "Reintentar":"Retry",
@@ -355,6 +361,7 @@ class Language:
         if services.snapshot is not None:
             services.render_data(*services.snapshot)
         self.w("spec-search").placeholder = self.tr("Buscar nombre o texto…")
+        self.w("browser").refresh_help()
         for id, text in self.labels.items():
             widget = self.w(id)
             if hasattr(widget, "label"):
