@@ -24,6 +24,8 @@ from .language import Language
 from .diffs import DiffViewer
 from .services import Services
 from .clone import Clone
+from .connections import Connections
+from .connection_ui import ConnectionButton, ConnectionPanel
 from .scenery import Scenery, GlassColumn, GlassRow, GlassCenter, GlassLabel, GlassList
 from .recent import RecentPanel, SessionHistory
 from .activity import Activity
@@ -56,6 +58,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             ("f5", "shell", "Terminal"), ("f6", "expand", "Ampliar"), ("f10", "quit", "Salir"),
             ("f7", "files", "Archivos"), ("f8", "diff", "Diff"), ("f9", "settings", "Ajustes"),
             ("f11", "alert", "Abrir aviso"), ("f12", "services", "Servicios"), ("ctrl+n", "free", "Sesión libre"),
+            ("alt+c", "connections", "Conexiones"),
             ("ctrl+t", "new_tab", "Nueva pestaña"), ("ctrl+w", "close_tab", "Cerrar pestaña"),
             ("ctrl+pageup", "cycle(-1)", "Anterior"), ("ctrl+pagedown", "cycle(1)", "Siguiente"),
         ]
@@ -68,6 +71,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         data = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "trama"
         self.reset_git()
         self.store = Store(home or data)
+        self.connections = Connections()
         self.prefs = Preferences.load(self.store.home)
         self.apply_palette(self.prefs.theme)
         self.pages = [ProjectTab()]
@@ -104,6 +108,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             yield Static("", id="bar-space")
             yield Button("＋ Sesión libre", id="free", tooltip="Ctrl+N")
             yield Button("F5 Terminal", id="shell")
+            yield ConnectionButton("Conexiones", id="connections")
             yield Button("F9 Ajustes", id="settings")
             yield Button("F10 Salir", id="quit")
         with Horizontal(id="tab-line"):
@@ -259,7 +264,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         finally:
             super()._end_update()
 
-    def on_unmount(self):
+    async def on_unmount(self):
+        await self.connections.close()
         self.sync_terminal(None)
         self.alert_pool.shutdown(wait=False, cancel_futures=True)
         self.activity_pool.shutdown(wait=False, cancel_futures=True)
@@ -358,6 +364,12 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.w("home").label = "F1" if width < 64 else self.tr("F1 Proyectos")
         else:
             self.w("home").label = self.tr("F1 Proyectos")
+        if with_base and width <= 64:
+            self.w("shell").label = "F5"
+            self.w("free").label = "＋"
+        connections = self.w("connections")
+        connections.tooltip = self.tr("Conexiones") + "  Alt+C"
+        connections.label = self.tr("Conexiones") if width >= (148 if with_base else 104) else "⇄"
         if home:
             self.size_library()
         hint = "A Carpeta  C Clonar  S Recientes" if home else (
@@ -821,6 +833,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         else:
             self.action_home()
 
+    def action_connections(self):
+        if len(self.screen_stack) == 1:
+            self.push_screen(ConnectionPanel())
+
     def action_agents(self):
         if isinstance(self.screen, SessionHistory):
             self.screen.dismiss()
@@ -1014,6 +1030,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 self.action_alert()
             case "new-tab":
                 self.action_new_tab()
+            case "connections":
+                self.action_connections()
             case "settings":
                 self.action_settings()
             case "git-base":

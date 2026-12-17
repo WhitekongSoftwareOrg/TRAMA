@@ -53,6 +53,10 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 
 Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
 
+**Acceso remoto opcional.** Puedes trabajar en local sin Tailscale. Para conectar un cliente Android o web, [instala Tailscale](https://tailscale.com/download) en el ordenador Linux y en el dispositivo donde se ejecuta el cliente o navegador. Inicia sesión en ambos, comprueba con `tailscale status` y la lista de dispositivos que pertenecen a la misma red privada (tailnet) y mantén ambos conectados. Un equipo externo compartido no es suficiente.
+
+En Linux necesitas el servicio del sistema `tailscaled`, la CLI y permisos de usuario para [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) en primer plano. Pide al administrador que compruebe MagicDNS, HTTPS y las reglas de acceso TCP desde los clientes previstos a los puertos 8443–8452 del ordenador. Trama elige el primero libre de ese intervalo por instancia. Si hay una ruta pública de Funnel o no se puede verificar el acceso privado, la invitación no estará disponible.
+
 ### Permisos de los agentes
 
 **F9 → Permisos totales por defecto** es opcional y viene desactivado. Al activarlo, el agente podría ejecutar comandos y modificar archivos fuera del proyecto sin confirmación. Úsalo solo en entornos aislados. Trama comprueba la interfaz del ejecutable antes de solicitar el modo en cada proceso nuevo, también al recuperar conversaciones.
@@ -243,6 +247,15 @@ Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/ma
 ![Configuración de tema, color, agente, idioma y tipografía](docs/ajustes.png)
 
 </details>
+
+## Conexiones desde Android o la web
+
+1. Prepara los dos dispositivos según los [requisitos de Tailscale](#requisitos). Necesitas un cliente compatible con el [protocolo T1](docs/conexiones.md). Trama no incluye las aplicaciones Android ni web. Si usas un navegador, abre el cliente desde una página HTTPS de confianza.
+2. Mantén Trama abierta y pulsa **Conexiones** en la barra superior (**⇄** en ventanas estrechas) o **Alt+C**. Pulsa **Generar código**. Si aparece un error, revisa el requisito indicado y pulsa **Reintentar**.
+3. Introduce el código completo en el cliente. El código ya contiene el destino. Comprueba que coinciden la **Instancia** y el identificador de conexión en ambos dispositivos. El panel indica el tipo de cliente que declara cada conexión. El canal solo confirma y mantiene la conexión, sin acceso a los archivos ni al terminal.
+4. Genera un código por cliente. Cada código dura cinco minutos y se consume al conectar. Generar otro invalida el anterior y mantiene las conexiones activas. **Esc** cierra el diálogo. Si no quedan clientes ni invitaciones, se retira la ruta privada.
+
+Si se desconecta un cliente, necesitará otro código. Si se pierde Tailscale o sales con **F10**, se cierran los canales y se anula la invitación. Al volver, genera un código nuevo. Las sesiones locales se pueden recuperar mientras siga activo su servidor tmux.
 
 ## Atajos
 
