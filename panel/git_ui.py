@@ -8,7 +8,7 @@ from rich.text import Text
 from textual import work
 from textual.containers import Vertical, Horizontal, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, OptionList, Static
+from textual.widgets import Button, Checkbox, Input, OptionList, Static
 
 from . import repository as git, specs
 from .pulls import PullRequest
@@ -85,6 +85,8 @@ class GitSetup(ModalScreen[bool]):
         self.identity = identity
         self.target = target
         self.required = required
+        self.ssh_option = git.github_ssh_option(path, target)
+        self.saving = False
 
     def compose(self):
         with Vertical(classes="dialog", id="git-config"):
@@ -99,6 +101,9 @@ class GitSetup(ModalScreen[bool]):
             yield Input(self.identity[1], id="git-email", placeholder=self.app.tr("nombre@ejemplo.com"))
             if self.target:
                 yield Static(f"Git · {self.target}", markup=False)
+                if self.ssh_option:
+                    yield Checkbox(self.app.tr("Usar SSH solo para subir a GitHub"),
+                                   value=self.ssh_option.enabled, id="git-ssh")
             else:
                 yield Static(self.app.tr("Remoto origin · opcional"))
                 yield Input(id="git-url", placeholder=self.app.tr("URL SSH o HTTPS sin contraseña"))
@@ -111,7 +116,8 @@ class GitSetup(ModalScreen[bool]):
                 yield Button(self.app.tr("Guardar y comprobar"), id="save-git", classes="cta")
 
     def action_cancel(self):
-        self.dismiss(False)
+        if not self.saving:
+            self.dismiss(False)
 
     def on_input_submitted(self, event):
         if event.input.id == "git-name":
@@ -136,14 +142,30 @@ class GitSetup(ModalScreen[bool]):
         else:
             self.action_cancel()
 
-    def save(self):
-        url = "" if self.target else self.query_one("#git-url", Input).value.strip()
-        try:
-            git.configure(self.path, self.query_one("#git-name", Input).value.strip(),
-                          self.query_one("#git-email", Input).value.strip(), url)
-        except (git.GitError, OSError, ValueError) as exc:
-            self.query_one("#git-feedback", Static).update(self.app.tr(str(exc)))
+    @work
+    async def save(self):
+        if self.saving:
             return
+        self.saving = True
+        url = "" if self.target else self.query_one("#git-url", Input).value.strip()
+        name = self.query_one("#git-name", Input).value.strip()
+        email = self.query_one("#git-email", Input).value.strip()
+        feedback = self.query_one("#git-feedback", Static)
+        try:
+            change = None
+            if self.ssh_option and self.query_one("#git-ssh", Checkbox).value != self.ssh_option.enabled:
+                change = self.ssh_option
+                feedback.update(self.app.tr("Comprobando el acceso a GitHub…"))
+            for widget in self.query("Input, Checkbox, Button"):
+                widget.disabled = True
+            await asyncio.to_thread(git.configure, self.path, name, email, url, ssh_change=change)
+        except (git.GitError, OSError, ValueError) as exc:
+            feedback.update(self.app.tr(str(exc)))
+            for widget in self.query("Input, Checkbox, Button"):
+                widget.disabled = False
+            return
+        finally:
+            self.saving = False
         self.dismiss(True)
 
 

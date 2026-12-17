@@ -46,6 +46,8 @@ La columna de cierre enlaza el plan de tareas y la propuesta de cada cambio. Las
 
 - [Portapapeles del sistema](changes/archive/2026-12-17-portapapeles-del-sistema/proposal.md) · [✓ 4/4](changes/archive/2026-12-17-portapapeles-del-sistema/tasks.md) · [Sesiones](specs/sesiones/spec.md) · [Pruebas de portapapeles](../tests/test_clipboard.py)
 
+- [Subir a GitHub por SSH](changes/archive/2026-12-17-subir-a-github-por-ssh/proposal.md) · [✓ 4/4](changes/archive/2026-12-17-subir-a-github-por-ssh/tasks.md) · [Ramas Git](specs/ramas-git/spec.md) · [Pruebas de Git](../tests/test_git.py)
+
 ## Trabajar con el siguiente cambio
 
 - Consulta la capacidad vigente en `specs/<capacidad>/spec.md`. Usa **N** para un cambio nuevo o **M** para proponer una modificación.
