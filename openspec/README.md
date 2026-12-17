@@ -48,6 +48,14 @@ La columna de cierre enlaza el plan de tareas y la propuesta de cada cambio. Las
 
 - [Subir a GitHub por SSH](changes/archive/2026-12-17-subir-a-github-por-ssh/proposal.md) · [✓ 4/4](changes/archive/2026-12-17-subir-a-github-por-ssh/tasks.md) · [Ramas Git](specs/ramas-git/spec.md) · [Pruebas de Git](../tests/test_git.py)
 
+- [Actualizar la rama base](changes/archive/2026-12-17-actualizar-rama-base/proposal.md) · [✓ 7/7](changes/archive/2026-12-17-actualizar-rama-base/tasks.md) · [Ramas Git](specs/ramas-git/spec.md) · [Pruebas de actualización](../tests/test_base.py)
+
+- [Evitar solicitudes duplicadas](changes/archive/2026-12-17-evitar-pr-duplicadas/proposal.md) · [✓ 4/4](changes/archive/2026-12-17-evitar-pr-duplicadas/tasks.md) · [Publicación Git](specs/publicacion-git/spec.md) · [Pruebas de solicitudes](../tests/test_reviews.py)
+
+- [Sesiones libres e integración](changes/archive/2026-12-17-sesiones-e-integracion/proposal.md) · [✓ 6/6](changes/archive/2026-12-17-sesiones-e-integracion/tasks.md) · [Sesiones](specs/sesiones/spec.md) · [Publicación Git](specs/publicacion-git/spec.md)
+
+- [Comprobar conflictos](changes/archive/2026-12-17-comprobar-conflictos/proposal.md) · [✓ 4/4](changes/archive/2026-12-17-comprobar-conflictos/tasks.md) · [Publicación Git](specs/publicacion-git/spec.md) · [Pruebas](../tests/test_reviews.py)
+
 ## Trabajar con el siguiente cambio
 
 - Consulta la capacidad vigente en `specs/<capacidad>/spec.md`. Usa **N** para un cambio nuevo o **M** para proponer una modificación.

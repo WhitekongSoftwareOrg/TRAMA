@@ -54,6 +54,7 @@ class Preferences:
     accent: str = DEFAULT_ACCENT
     font_size: int = 0
     full_permissions: bool = False
+    free_tool: str = ""
 
     @classmethod
     def load(cls, home):
@@ -77,6 +78,12 @@ class Preferences:
         if not tools.get(config.tool):
             config.tool = next((t for t, path in tools.items() if path), "codex")
         return config
+
+    def free_tools(self):
+        available = installed()
+        keys = [key for key in TOOLS if available.get(key)]
+        selected = next((key for key in (self.free_tool, self.tool) if key in keys), keys[0] if keys else None)
+        return [(TOOLS[key], key) for key in keys], selected
 
     def save(self, home):
         with tempfile.NamedTemporaryFile(mode="w", dir=home, delete=False) as tmp:

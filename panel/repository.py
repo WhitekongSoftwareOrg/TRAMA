@@ -177,6 +177,15 @@ def probe(project, target):
         return Access(target, str(exc))
     except (GitError, ValueError):
         return Access(target, "⚠ Sin acceso al remoto. Revisa la red y las credenciales.")
+    # A branch can track a different base. Fetch just the missing main objects,
+    # leaving HEAD, FETCH_HEAD and every local and tracking ref where they are.
+    if heads.get("main"):
+        try:
+            if not git(project, "--no-lazy-fetch", "cat-file", "-t", heads["main"], optional=True):
+                git(project, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+                    "--refmap=", "--", url, "refs/heads/main", timeout=30)
+        except GitError:
+            pass  # The list reports an unknown integration state if the objects are unavailable.
     try:
         if git(project, "rev-parse", "--verify", "HEAD", optional=True):
             check_push(project, target)
@@ -273,6 +282,38 @@ class Branch:
             return BranchState(head, dirty, "different", counts)
         except (GitError, OSError):
             return BranchState()
+
+    def summary(self, access, review=None):
+        state = self.inspect(access)
+        status = state.label
+        if status == "Sin publicar" and review:
+            status = "Sin rama remota"
+        return status, self.main_status(access, state, review)
+
+    def main_status(self, access, state, review=None):
+        head = state.head
+        if not head:
+            return "main sin comprobar"
+        try:
+            main = ((access.heads or {}).get("main") if access.remote else
+                    git(self.tree, "rev-parse", "--verify", "refs/heads/main", optional=True))
+            if not main:
+                return "main sin comprobar" if access.remote and access.heads is None else "Sin rama main"
+            if state.dirty or head == self.base:
+                return "Pendiente en main"
+            ancestor = git(self.tree, "--no-lazy-fetch", "merge-base", head, main, optional=True)
+            if ancestor == head:
+                return "En main"
+            # Squash and rebase change the original hashes. Only trust the merge
+            # commit for the exact submitted revision, never for later local changes.
+            if (review and review.state == "merged" and review.head == head
+                    and re.fullmatch(r"[a-f0-9]{40,64}", review.merge_commit)):
+                merged = git(self.tree, "--no-lazy-fetch", "merge-base", review.merge_commit, main, optional=True)
+                if merged == review.merge_commit:
+                    return "En main"
+            return "Fuera de main" if ancestor else "main sin comprobar"
+        except (GitError, OSError):
+            return "main sin comprobar"
 
 
 def integration(branch, state, access, review, verified):

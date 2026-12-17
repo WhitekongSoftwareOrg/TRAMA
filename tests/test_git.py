@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 from panel import repository as git, specs
 from panel.agents import Store
-from panel.pulls import Review
+from panel.pulls import ReviewStatus
 from panel.app import Trama
 from panel.git_ui import GitSetup, ReviewPush
 
@@ -179,19 +179,19 @@ class BranchTests(Repo, unittest.TestCase):
         git.git(self.project, 'branch', 'develop')
         branch = git.create_branch(self.project, self.state, base_ref='refs/heads/develop')
         local = git.Access()
-        def result(review=Review(), access=local, verified=True):
+        def result(review=ReviewStatus(), access=local, verified=True):
             return git.integration(branch, branch.inspect(access), access, review, verified)
 
         self.assertEqual(result(), ('develop', False))
-        self.assertEqual(result(Review('main')), ('develop', False))
+        self.assertEqual(result(ReviewStatus('main')), ('develop', False))
         archive = branch.tree / 'openspec/changes/archive/2026-01-01-a'
         archive.mkdir(parents=True)
         (archive / 'tasks.md').write_text('- [x] Hecha')
         head = git.publish(git.preview(branch, 'origin'))
         self.assertEqual(result(), ('develop', False))
         remote = git.Access('origin', heads={'main': branch.base})
-        closed = Review('main', 42, 'closed', head)
-        merged = Review('main', 42, 'merged', head)
+        closed = ReviewStatus('main', 42, 'closed', head)
+        merged = ReviewStatus('main', 42, 'merged', head)
         self.assertEqual(result(closed, remote), ('main', False))
         self.assertEqual(result(merged, remote), ('main', True))
         self.assertEqual(result(merged, remote, False), ('main', False))

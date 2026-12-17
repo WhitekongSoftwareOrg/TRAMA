@@ -37,11 +37,12 @@ class Progress:
         link = self.w("trail-link")
         branch = self.branches.get(item.branch) if visible else None
         review = self.review
-        linked = bool(branch and self.forge and review.number)
+        url = self.store.review(self.forge, branch.name) if branch and self.forge else ""
+        linked = bool(url)
         create = bool(branch and not specs.read_only(self.project, self.items)
-                      and review.state not in ("open", "merged"))
+                      and self.can_request(branch.name) and not review.number)
         self.show(trail_link=linked, trail_create=create, trail_pr=not linked)
-        link.url = self.forge.link(review.number) if linked else ""
+        link.url = url
         if create:
             button = self.w("trail-create")
             button.label = "│ " + self.tr("Crear pull request")
@@ -72,7 +73,7 @@ class Progress:
                 self.change("trail-" + widget, Text("○ " + tr(title) + " · " + tr("Sin rama propia")))
             return
 
-        status = self.git_states.get(branch.name, git.BranchState())
+        status = self.branch_details.get(branch.name, git.BranchState())
         marker, message = {
             "local": ("○", "Solo local"),
             "unknown": ("?", "Remoto sin comprobar"),
@@ -85,13 +86,15 @@ class Progress:
             push += " · " + tr("Modificada")
         self.change("trail-push", Text(push))
 
-        if linked:
+        if linked and review.number and url == self.forge.link(review.number):
             label = {"open": "PR abierta", "merged": "PR fusionada", "closed": "PR cerrada"}[review.state]
             pr = tr(label) + f" #{review.number} → {review.base}"
             if self.review_verified:
                 pr = "✓ " + pr
             else:
                 pr = "? " + tr("Sin comprobar") + "\n│ " + tr("Último dato") + " · " + pr
+        elif linked:
+            pr = "? PR #" + url.rsplit("/", 1)[-1] + " · " + tr("Sin comprobar")
         elif self.review_verified:
             pr = "○ " + tr("Sin solicitud")
         else:

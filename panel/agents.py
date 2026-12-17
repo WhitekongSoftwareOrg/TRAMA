@@ -17,7 +17,7 @@ from .specs import BIN, prompt
 from .repository import Branch
 from .preferences import TOOLS
 
-MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre", "create": "Crear", "edit": "Modificar", "develop": "Desarrollar"}
+MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre", "create": "Crear", "edit": "Modificar", "develop": "Desarrollar", "resolve": "Revisar conflictos"}
 
 
 @dataclass(frozen=True)
@@ -50,6 +50,10 @@ class Store:
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS projects(path TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS project_bases(project TEXT PRIMARY KEY, ref TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS pull_requests(
+                host TEXT, repo TEXT, branch TEXT, url TEXT NOT NULL, PRIMARY KEY(host, repo, branch)
+            );
+            CREATE TABLE IF NOT EXISTS free_tabs(name TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS agents(
                 name TEXT PRIMARY KEY, project TEXT, mode TEXT, spec TEXT, initial TEXT
             );
@@ -92,17 +96,28 @@ class Store:
     def set_base_ref(self, project, ref):
         self.db.execute("INSERT OR REPLACE INTO project_bases VALUES (?,?)", (str(project), ref))
 
-    def review(self, project, name, forge):
-        from .pulls import Review
+    def review_status(self, project, name, forge):
+        from .pulls import ReviewStatus
         row = self.db.execute("""SELECT base,number,state,head FROM branch_reviews
                                  WHERE project=? AND name=? AND host=? AND repo=?""",
                               (str(project), name, forge.host, forge.repo)).fetchone()
-        return Review(*row) if row else Review()
+        return ReviewStatus(*row) if row else ReviewStatus()
 
     def save_review(self, project, name, forge, review):
+        if review.number:
+            self.remember_review(forge, name, forge.link(review.number))
         self.db.execute("INSERT OR REPLACE INTO branch_reviews VALUES (?,?,?,?,?,?,?,?)",
                         (str(project), name, forge.host, forge.repo, review.base,
                          review.number, review.state, review.head))
+
+    def review(self, forge, branch):
+        row = self.db.execute("SELECT url FROM pull_requests WHERE host=? AND repo=? AND branch=?",
+                              (forge.host, forge.repo, branch)).fetchone()
+        return row[0] if row else ""
+
+    def remember_review(self, forge, branch, url):
+        self.db.execute("INSERT OR REPLACE INTO pull_requests VALUES (?,?,?,?)",
+                        (forge.host, forge.repo, branch, url))
 
     def save_branch(self, project, branch):
         self.db.execute("INSERT OR REPLACE INTO branches VALUES (?,?,?,?,?,?,?,?,?)", (
@@ -150,6 +165,15 @@ class Store:
                                   branch.folder / "openspec")
             managed.append(replace(item, branch=branch.name))
         return managed + [item for item in base if item.key not in hidden]
+
+    def free_tabs(self):
+        return {name for name, in self.db.execute("SELECT name FROM free_tabs")}
+
+    def set_free_tab(self, name, opened):
+        if opened:
+            self.db.execute("INSERT OR IGNORE INTO free_tabs VALUES (?)", (name,))
+        else:
+            self.db.execute("DELETE FROM free_tabs WHERE name=?", (name,))
 
     def remember(self, name, project, mode, key, specs, tool="codex", native=""):
         initial = json.dumps([s.key for s in specs if s.kind == "changes"])
@@ -287,7 +311,8 @@ class Tmux:
             return self.spawn(project, [sys.executable, "-I", str(worker), codex, language], openspec=True)
         executable = shutil.which(tool) if tool in TOOLS else None
         if not executable:
-            raise FileNotFoundError(f"{tool} · " + ("not installed" if language == "en" else "no instalado"))
+            message = "not installed" if language == "en" else "no instalado"
+            raise FileNotFoundError(f"{TOOLS.get(tool, tool)} · {message}")
         args = self.agent_args(executable, tool, project, full_permissions)
         if mode == "free":
             return self.spawn(project, [executable, *args])
@@ -347,4 +372,4 @@ class Tmux:
                  "-b", name, "-t", name, data=text.encode())
 
     def close(self, name):
-        self.run("kill-session", "-t", name, optional=True)
+        self.run("kill-session", "-t", "=" + name, optional=True)

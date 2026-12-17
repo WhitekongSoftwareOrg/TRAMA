@@ -10,11 +10,13 @@ from unittest.mock import patch
 from panel import history, repository as git
 from panel.agents import Agent, Tmux
 from panel.app import Trama
+from panel.preferences import TOOLS
 from panel.recent import Entry, merge_sessions
 from panel.scenery import SCENES, load_scene, microcell, samples, composite
 from rich.segment import Segment
 from rich.style import Style
 from textual.strip import Strip
+from textual.widgets import Select
 
 
 class SampleHistory:
@@ -222,6 +224,7 @@ class HistoryUI(SampleHistory,unittest.IsolatedAsyncioTestCase):
                 await pilot.pause(.3)
                 self.assertEqual(len(app.recent),4)
                 self.assertEqual(app.recent[0].live.name,'tx')
+                self.assertFalse(any(t.free for t in app.pages))  # No tab record from older versions.
                 self.assertGreater(app.w('recent').region.y,app.w('projects').region.bottom)
                 self.assertLessEqual(abs(app.w('library').region.center[0] - app.size.width/2), 1)
                 await pilot.click('#history-filter')
@@ -236,6 +239,7 @@ class HistoryUI(SampleHistory,unittest.IsolatedAsyncioTestCase):
                 await pilot.click('#recent',offset=(2,1))
                 await pilot.pause()
                 self.assertEqual(app.agent.name,'tx')
+                self.assertEqual(app.store.free_tabs(), {"tx"})
                 app.prefs.full_permissions = False
                 app.resume_recent(Entry(None, next(item for item in app.saved if item.tool == "pi")))
                 self.assertEqual(app.agent.name, "tx")
@@ -266,6 +270,15 @@ class HistoryUI(SampleHistory,unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(app.recent),1)
                 await pilot.press("s","enter")
                 self.assertEqual(len(app.mux.sessions()),1)
+                name = app.agent.name
+                await pilot.press("ctrl+w", "f3")
+                await pilot.pause(.3)
+                found = next(e for e in app.screen.entries if e.saved and e.saved.key == "codex:codex123")
+                self.assertIsNone(found.live)
+                await pilot.press("escape")
+                app.resume_recent(found)
+                self.assertNotEqual(app.agent.name, name)
+                self.assertEqual(app.agent.native, "codex:codex123")
 
 
 class SearchHistoryTests(SampleHistory, unittest.IsolatedAsyncioTestCase):
@@ -318,6 +331,7 @@ class SearchHistoryTests(SampleHistory, unittest.IsolatedAsyncioTestCase):
         with patch.object(app.mux,'sessions',side_effect=lambda:active), \
              patch.object(app.mux,'frame',return_value='0 0 0 0 0\n'), \
              patch.object(app.mux,'resume',side_effect=resume) as launch, \
+             patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True)), \
              patch('panel.history.discover',return_value=records):
             async with app.run_test(size=(128,38)) as pilot:
                 await pilot.press("f3")
@@ -341,6 +355,12 @@ class SearchHistoryTests(SampleHistory, unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(app.active_page.free)
                 self.assertFalse(launch.call_args.kwargs['openspec'])
                 self.assertEqual(app.agent.native,'codex:aaa')
+                await pilot.press("ctrl+n")
+                app.screen.query_one(Select).value = "opencode"
+                active.add("free-opencode")
+                with patch.object(app.mux, "start", return_value="free-opencode"):
+                    await pilot.press("enter")
+                self.assertEqual(app.agent.tool, "opencode")
                 await pilot.press('f3')
                 await pilot.pause(.25)
                 app.focused.value='Lost'
@@ -348,4 +368,7 @@ class SearchHistoryTests(SampleHistory, unittest.IsolatedAsyncioTestCase):
                 await pilot.press('enter')
                 self.assertTrue(app.active_page.free)
                 self.assertEqual(launch.call_args.args[0].cwd,app.free_root)
+                self.assertEqual((launch.call_args.args[0].tool, app.agent.tool), ("pi", "pi"))
+                await pilot.press("ctrl+n")
+                self.assertEqual(app.screen.query_one(Select).value, "opencode")
                 self.assertEqual(app.store.projects(),[self.project])
