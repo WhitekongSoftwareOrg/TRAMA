@@ -8,6 +8,7 @@ import subprocess
 from rich.text import Text
 from textual.widgets import OptionList, Static
 from textual.binding import Binding
+from textual.geometry import Region
 from textual import work
 
 from . import specs
@@ -36,15 +37,23 @@ class ProjectTab:
 
 
 class TabStrip(Static):
+    def on_resize(self):
+        self.draw()
+
     def draw(self):
         app = self.app
         n = len(app.pages)
-        width = max(10, self.size.width)
+        width = self.size.width
+        self.hits = []
+        if width < 9:
+            self.update("")
+            return
         capacity = max(1, width // 16)
         start = min(max(app.page - capacity + 1, 0), max(0, n - capacity))
         span = min(27, width // min(n, capacity))
-        self.hits = []
-        text = Text(no_wrap=True, overflow="crop")
+        top, middle, bottom = Text(), Text(), Text()
+        line = "─" * (span - 2)
+        tone = app.tones
         for i in range(start, min(start + capacity, n)):
             tab = app.pages[i]
             path = tab.path
@@ -57,23 +66,29 @@ class TabStrip(Static):
                 tool = TOOLS[agents[0].tool] if agents else app.tr("Cerrada")
                 name = tool + " · " + tab.session[-5:]
             badge = app.tab_badge(path, agents)
-            title = Text(" " + (badge[0] if badge else dot) + " " + name)
-            title.truncate(span - 3, overflow="ellipsis", pad=True)
-            pos = text.cell_len
-            tone = app.tones
             style = f"bold {tone['accent']} on {tone['selected-row']}" if active else tone['muted']
-            text.append(title.plain + " × ", style)
+            left = middle.cell_len
+            top.append("╭" + line + "╮", style)
+            middle.append("│ ", style)
+            middle.append(badge[0] if badge else dot, style)
             if badge:
-                text.stylize("bold " + badge[1], pos + 1, pos + 2)
-            self.hits.append((pos, text.cell_len, i))
+                middle.stylize("bold " + badge[1], len(middle) - 1)
+            title = Text(name.replace("\n", " ").expandtabs(1))
+            title.truncate(span - 8, overflow="ellipsis", pad=True)
+            middle.append(" " + title.plain, style)
+            close = Region(middle.cell_len, 1, 3, 1)
+            middle.append(" × │", style)
+            bottom.append("│" + " " * (span - 2) + "│" if active else "└" + line + "┘", style)
+            self.hits.append((i, Region(left, 0, span, 3), close))
+        text = Text("\n", no_wrap=True, overflow="crop").join((top, middle, bottom))
         self.update(text)
 
     def on_click(self, event):
-        for left, right, i in self.hits:
-            if left <= event.x < right:
-                if event.x >= right - 3 or event.button == 2:
+        for i, tab, close in self.hits:
+            if tab.contains(event.x, event.y):
+                if event.button == 2 or (event.button == 1 and close.contains(event.x, event.y)):
                     self.app.close_tab(i)
-                else:
+                elif event.button == 1:
                     self.app.switch_tab(i)
                 break
 
@@ -362,6 +377,7 @@ class Workspace:
         if self.view not in ("main", "full"):
             for name in ("left", "right", "files", "services"):
                 self.w(name).styles.width = "100%"
+            self.layout_tab_labels(width, width, width)
             return
         visible = [key for key in ("left", "right", "files", "services") if self.w(key).display]
         minimum = {"left": 22, "right": 24, "files": 17, "services": 22}
@@ -375,8 +391,7 @@ class Workspace:
             if changed:
                 setattr(self.prefs, key, size)
             self.w(key).styles.width = size
-        self.w("work").set_class(sizes.get("left", 28) < 28 or width < 103, "compact")
-        self.w("files").set_class(sizes.get("files", 27) < 21, "narrow")
+        self.layout_tab_labels(sizes.get("left", 28), sizes.get("files", 27), sizes.get("services", 32))
         self.w("right").set_class(sizes.get("right", 30) < 28, "narrow")
         center_width = width - sum(sizes.values()) - len(visible)
         self.w("center").set_class(center_width < 54, "narrow")
@@ -400,11 +415,15 @@ class Workspace:
         self.resize_columns()
         if visible:
             branch = self.branches.get(self.current.branch) if self.current and not (self.agent and self.agent.independent) else None
-            folder = branch.folder if branch and not self.active_page.original else self.project
+            available = bool(branch and branch.folder.is_dir())
+            use_branch = available and not tab.original
+            folder = branch.folder if use_branch else self.project
             self.w("tree").display_root(folder, self.active_page.expanded)
-            self.w("tree-root").label = self.tr("Rama") if folder != self.project else self.tr("Proyecto")
-            self.w("tree-root").disabled = not branch
-            self.w("tree-root").tooltip = Text(str(folder))
+            self.w("tree-branch").disabled = not available
+            self.w("tree-branch").set_class(use_branch, "selected")
+            self.w("tree-project").set_class(not use_branch, "selected")
+            self.w("tree-branch").tooltip = Text(self.tr("Rama") + (f" · {branch.folder}" if available else ""))
+            self.w("tree-project").tooltip = Text(f"{self.tr('Proyecto')} · {self.project}")
 
     terminal_color = None
 

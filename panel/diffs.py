@@ -93,9 +93,10 @@ class DiffViewer(ModalScreen):
             with Horizontal(id="diff-title"):
                 yield Static(Text("±  " + tr("Diferencias") + "   /   " + self.spec_name), classes="heading")
                 yield Button(tr("Cerrar") + "  Esc", id="dismiss-diff")
-            with Horizontal(id="diff-choices", classes="tabs"):
-                yield Button(tr("Rama completa"), id="since-base", disabled=not self.branch)
-                yield Button(tr("Sin commit"), id="since-head")
+            with Horizontal(id="diff-bar"):
+                with Horizontal(id="diff-choices", classes="view-tabs"):
+                    yield Button(tr("Rama completa"), id="since-base", disabled=not self.branch)
+                    yield Button(tr("Sin commit"), id="since-head")
                 yield Button("↻", id="reload-diff")
             yield Static("", id="diff-info", markup=False)
             with Horizontal(id="patch-columns"):

@@ -148,6 +148,28 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                 app.poll()
                 ports.assert_called_once()
 
+    async def test_port_tabs(self):
+        app = self.app
+        ports = [(port, "TCP", "localhost", "") for port in (22, 3000, 5173)]
+        with patch("panel.services.listening_ports", return_value=ports), \
+                patch("panel.services.containers", return_value=[("web", "nginx", "Up", "8080->80")]):
+            async with app.run_test(size=(148, 38)) as pilot:
+                app.open_project(self.project)
+                await pilot.press("f12")
+                await app.workers.wait_for_complete()
+                for action in (None, "all-ports", "dev-ports"):
+                    if action:
+                        await pilot.click("#" + action)
+                    show_all = action == "all-ports"
+                    self.assertTrue(app.w("services").display)
+                    self.assertEqual(app.w("all-ports").has_class("selected"), show_all)
+                    self.assertEqual(app.w("dev-ports").has_class("selected"), not show_all)
+                    listing = str(app.w("port-data").content)
+                    self.assertEqual("22 TCP" in listing, show_all)
+                    self.assertIn("3000 TCP", listing)
+                    self.assertIn("5173 TCP", listing)
+                    self.assertIn("web", str(app.w("docker-data").content))
+
     async def test_settings_and_services(self):
         app = self.app
         async with app.run_test(size=(170,35)) as pilot:

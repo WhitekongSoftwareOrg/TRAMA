@@ -139,7 +139,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 yield Static("ESPECIFICACIONES", id="specs-label", classes="section")
                 yield Button("Nueva especificación", id="create", classes="cta")
                 yield Static("", id="source", markup=False)
-                with Horizontal(classes="tabs", id="filters"):
+                with Horizontal(classes="view-tabs", id="filters"):
                     yield Button("Todas", id="all")
                     yield Button("Cambios", id="changes")
                     yield Button("Vigentes", id="base")
@@ -196,11 +196,12 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             with Vertical(id="files"):
                 with Horizontal(id="file-head"):
                     yield Static("ARCHIVOS", id="files-label", classes="section")
+                    yield Button("↗", id="open-path", tooltip="xdg-open  O")
                     yield Button("↻", id="reload-tree")
                     yield Button("×", id="hide-files")
-                with Horizontal(id="tree-actions"):
-                    yield Button("Proyecto", id="tree-root")
-                    yield Button("↗", id="open-path", tooltip="xdg-open  O")
+                with Horizontal(id="tree-actions", classes="view-tabs"):
+                    yield Button("Rama", id="tree-branch")
+                    yield Button("Proyecto", id="tree-project")
                 yield Static("Sin archivos", id="no-files", classes="muted")
                 yield FileTree(id="tree")
             yield Divider("┃", name="services", id="split-services")
@@ -209,8 +210,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     yield Static("SERVICIOS", id="services-label", classes="section")
                     yield Button("↻", id="reload-services")
                     yield Button("×", id="hide-services")
-                with Horizontal(classes="tabs", id="port-filter"):
-                    yield Button("Desarrollo", id="dev-ports", classes="selected")
+                with Horizontal(classes="view-tabs", id="port-filter"):
+                    yield Button("Desarrollo", id="dev-ports")
                     yield Button("Todos", id="all-ports")
                 yield Services(id="service-list")
         with Horizontal(id="footer"):
@@ -229,7 +230,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         for id in ("home", "settings", "quit", "add", "first", "create", "edit", "develop", "resume",
                    "close-dead", "upload", "begin", "show-specs", "progress", "show-files", "projects-label",
                    "first-copy", "hint", "specs-label", "activity-label", "progress-head",
-                   "files-label", "no-files", "services-label", "show-services", "dev-ports", "all-ports", "clone", "free", "no-recent"):
+                   "no-files", "services-label", "show-services", "clone", "free", "no-recent"):
             widget = self.w(id)
             self.labels[id] = str(widget.label) if isinstance(widget, Button) else str(widget.content)
         self.apply_palette(self.prefs.theme)
@@ -308,13 +309,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.arrange_sidebars()
         self.draw_alerts()
         self.w("tabstrip").draw()
-        compact = not home and self.w("work").has_class("compact")
-        if compact != self.last.get("compact"):
-            self.w("create").label = self.tr("＋ Nueva  N" if compact else "Nueva especificación")
-            self.w("base").label = self.tr("Base" if compact else "Vigentes")
-            self.w("all").label = self.tr("Todo" if compact else "Todas")
-            self.w("changes").label = self.tr("Plan" if compact else "Cambios")
-            self.last["compact"] = compact
         with_base = bool(self.project) and not specs.read_only(self.project, self.items)
         self.w("git-base").display = with_base
         if with_base:
@@ -996,8 +990,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 self.w("tree").action_refresh_tree()
             case "open-path":
                 self.w("tree").action_open()
-            case "tree-root":
-                self.active_page.original = not self.active_page.original
+            case "tree-branch" | "tree-project":
+                self.active_page.original = id == "tree-project"
                 self.arrange_sidebars()
             case "all" | "base" | "changes":
                 self.category = id

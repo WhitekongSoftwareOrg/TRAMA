@@ -68,6 +68,9 @@ class Services(VerticalScroll):
     all_ports = False
     snapshot = None
 
+    def on_mount(self):
+        self.filter_ports(self.all_ports)
+
     def filter_ports(self, show_all):
         self.all_ports = show_all
         self.app.w("dev-ports").set_class(not show_all, "selected")
