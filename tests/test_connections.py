@@ -400,18 +400,26 @@ class Lifecycle(Clients, unittest.IsolatedAsyncioTestCase):
                 if context == "free":
                     await pilot.press("ctrl+n", "enter")
                     self.assertTrue(app.active_page.free)
-                for width in (160, 135, 118, 110, 96, 80, 64, 48):
-                    await pilot.resize_terminal(width, 32)
-                    await pilot.pause(.05)
-                    bar = app.w("bar")
-                    buttons = [w for w in bar.children if w.display and w.can_focus]
-                    self.assertIn(app.w("connections"), buttons)
-                    if context == "project":
-                        for name in ("git-base", "update-base", "settings"):
-                            self.assertIn(app.w(name), buttons)
-                    for left, right in zip(buttons, buttons[1:]):
-                        self.assertLessEqual(left.region.right, right.region.x)
-                    self.assertLessEqual(buttons[-1].region.right, width)
+                for lang, help_text in (("es", "Abrir en el navegador"), ("en", "Open in browser")):
+                    app.prefs.language = lang
+                    app.localize()
+                    app.layout_panels()
+                    for width in (160, 135, 118, 110, 96, 80, 64, 48, 110):
+                        await pilot.resize_terminal(width, 32)
+                        await pilot.pause(.05)
+                        bar = app.w("bar")
+                        buttons = [w for w in bar.children if w.display and w.can_focus]
+                        self.assertIn(app.w("connections"), buttons)
+                        if context == "project":
+                            for name in ("git-base", "update-base", "settings"):
+                                self.assertIn(app.w(name), buttons)
+                        for left, right in zip(buttons, buttons[1:]):
+                            self.assertLessEqual(left.region.right, right.region.x)
+                        self.assertLessEqual(buttons[-1].region.right, width, (context, lang, [(w.id, w.region.width) for w in buttons]))
+                        self.assertIs(buttons[-1], app.w("browser"))
+                        self.assertIn(help_text, str(buttons[-1].tooltip))
+                        self.assertIn(app.web.url, str(buttons[-1].tooltip))
+                        self.assertGreater(buttons[-1].region.width, 0)
                 for keyboard in (True, False):
                     previous = app.focused, app.page, app.key
                     if keyboard:

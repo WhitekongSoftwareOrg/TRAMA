@@ -34,7 +34,7 @@ if [[ ! -x node_modules/.bin/openspec ]] || ! cmp -s package-lock.json "$src/pac
     install -m 644 "$src/package-lock.json" .
     npm ci --prefer-offline --ignore-scripts --no-fund --no-audit
 fi
-install -m 644 "$src"/panel/{*.py,*.json,*.tcss} panel/
+install -m 644 "$src"/panel/{*.py,*.json,*.tcss,local.html,local.js} panel/
 install -m 644 "$src"/panel/scenes/{LICENSE,*.gz} panel/scenes/
 install -m 755 "$src/trama" .
 .venv/bin/python -c 'from panel.app import Trama'

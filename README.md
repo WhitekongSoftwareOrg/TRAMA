@@ -53,7 +53,7 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 
 Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
 
-**Acceso remoto opcional.** Puedes trabajar en local sin Tailscale. Para conectar un cliente Android o web, [instala Tailscale](https://tailscale.com/download) en el ordenador Linux y en el dispositivo donde se ejecuta el cliente o navegador. Inicia sesión en ambos, comprueba con `tailscale status` y la lista de dispositivos que pertenecen a la misma red privada (tailnet) y mantén ambos conectados. Un equipo externo compartido no es suficiente.
+**Acceso remoto opcional.** Puedes trabajar en local sin Tailscale. Para conectar un cliente Android o web desde otro dispositivo, [instala Tailscale](https://tailscale.com/download) en el ordenador Linux y en el dispositivo donde se ejecuta el cliente o navegador. Inicia sesión en ambos, comprueba con `tailscale status` y la lista de dispositivos que pertenecen a la misma red privada (tailnet) y mantén ambos conectados. Un equipo externo compartido no es suficiente.
 
 En Linux necesitas el servicio del sistema `tailscaled`, la CLI y permisos de usuario para [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) en primer plano. Pide al administrador que compruebe MagicDNS, HTTPS y las reglas de acceso TCP desde los clientes previstos a los puertos 8443–8452 del ordenador. Trama elige el primero libre de ese intervalo por instancia. Si hay una ruta pública de Funnel o no se puede verificar el acceso privado, la invitación no estará disponible.
 
@@ -252,9 +252,17 @@ Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/ma
 
 </details>
 
+## Abrir Trama en el navegador del mismo equipo
+
+Al arrancar, cada instancia reserva su propia dirección en localhost. No necesitas Internet, Tailscale ni un código de Conexiones.
+
+- Pulsa **↗** en la esquina superior derecha o enfoca el icono y pulsa **Intro**. Se abrirá el navegador predeterminado con tu selección actual. Si aparece **×**, la vista web no está disponible.
+- Para entrar a mano, pasa el puntero por **↗** o dale foco. Escribe la dirección completa de **Abrir en el navegador** (`http://localhost:<puerto>/`) y pulsa **Solicitar acceso**. Compara la referencia con la de la terminal. Acepta con **Ctrl+Y** en la terminal solo si has iniciado la solicitud y coincide la referencia. **Esc** la rechaza. Si falla el lanzador, el aviso también muestra la dirección.
+- Ambas vistas comparten teclado, foco y sesiones. La terminal fija el tamaño. Puedes recargar la pestaña o cerrarla y volver a abrirla con **↗**. Al salir de Trama con **F10**, las vistas se desconectan y los permisos caducan. Las sesiones de tmux que sigan activas se pueden recuperar al volver.
+
 ## Conexiones desde Android o la web
 
-1. Prepara los dos dispositivos según los [requisitos de Tailscale](#requisitos). Necesitas un cliente compatible con el [protocolo T1](docs/conexiones.md). Trama no incluye las aplicaciones Android ni web. Si usas un navegador, abre el cliente desde una página HTTPS de confianza.
+1. Prepara los dos dispositivos según los [requisitos de Tailscale](#requisitos). Necesitas un cliente compatible con el [protocolo T1](docs/conexiones.md). Trama no incluye esos clientes remotos. Si usas un navegador, abre el cliente desde una página HTTPS de confianza.
 2. Mantén Trama abierta y pulsa **Conexiones** en la barra superior (**⇄** en ventanas estrechas) o **Alt+C**. Pulsa **Generar código**. Si aparece un error, revisa el requisito indicado y pulsa **Reintentar**.
 3. Introduce el código completo en el cliente. El código ya contiene el destino. Comprueba que coinciden la **Instancia** y el identificador de conexión en ambos dispositivos. El panel indica el tipo de cliente que declara cada conexión. El canal solo confirma y mantiene la conexión, sin acceso a los archivos ni al terminal.
 4. Genera un código por cliente. Cada código dura cinco minutos y se consume al conectar. Generar otro invalida el anterior y mantiene las conexiones activas. **Esc** cierra el diálogo. Si no quedan clientes ni invitaciones, se retira la ruta privada.

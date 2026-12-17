@@ -303,7 +303,7 @@ class GitPanel:
             limit = min(20, width - 108)
         limit = max(4, limit - (cell_len(text) - 1))
         if width < 54:
-            limit = max(2, min(limit, width - 38 - cell_len(text)))
+            limit = max(2, min(limit, width - 41 - cell_len(text)))
         short = set_cell_size(name, limit - 1) + "…" if cell_len(name) > limit else name
         button.label = Text(label + short + " ▾")
         button.styles.width = cell_len(label + short + " ▾") + 2
@@ -486,7 +486,7 @@ class GitPanel:
             if self.store.review(forge, name) != review.url:
                 self.store.remember_review(forge, name, review.url)
         for name in names:
-            self.review_due[forge, name] = due
+            self.review_due[forge, name] = due, True
         self.next_status = 0
 
     @work(exclusive=True, group="git-status", exit_on_error=False)
@@ -637,6 +637,17 @@ class GitPanel:
                 label.append(" ✓ " + self.tr("Sin conflictos"), self.tones["finished"])
             elif state:
                 label.append(" · " + self.tr(state), self.tones["muted"])
+        elif item.kind == "archive" and self.forge and main != "En main":
+            # A retry deadline alone is not proof that the branch has no PR.
+            due, checked = self.review_due.get((self.forge, item.branch), (0, False))
+            known = self.store.review_status(self.project, item.branch, self.forge)
+            head = self.branch_details.get(item.branch, git.BranchState()).head
+            context = self.git_epoch, item.branch, head
+            expires, verified = self.status_cache.get((context, known), (0, False))
+            now = monotonic()
+            pending = not known.base and ((checked and now < due) or (verified and now < expires))
+            label.append("\n" + self.tr("Pendiente de PR" if pending else "PR sin comprobar"),
+                         self.tones["warning" if pending else "muted"])
         return label
 
     async def workspace(self, item):
@@ -681,7 +692,7 @@ class GitPanel:
         url = self.store.review(forge, branch) if forge and branch else ""
         key = forge, branch
         if (branch and forge and forge.cli and not url and key not in self.review_pending
-                and monotonic() >= self.review_due.get(key, 0)):
+                and monotonic() >= self.review_due.get(key, (0, False))[0]):
             self.review_pending.add(key)
             self.probe_review(self.git_epoch, forge, branch)
         link = self.w("existing-pr")
@@ -708,13 +719,14 @@ class GitPanel:
     async def probe_review(self, epoch, forge, branch):
         try:
             await self.lookup_review(forge, branch)
+            checked = True
         except git.GitError:
             # Retry later. Opening the dialog always runs a fresh check and reports failures.
-            pass
+            checked = False
         if epoch == self.git_epoch:
             key = forge, branch
             self.review_pending.discard(key)
-            self.review_due[key] = monotonic() + 120
+            self.review_due[key] = monotonic() + 120, checked
             if self.current and self.current.branch == branch and self.forge == forge:
                 self.render_review(branch)
                 self.render_trail(self.current)

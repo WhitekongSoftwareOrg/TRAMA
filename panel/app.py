@@ -28,6 +28,7 @@ from .diffs import DiffViewer
 from .services import Services
 from .clone import Clone
 from .connections import Connections
+from .web_local import BrowserButton, LocalWeb
 from .connection_ui import ConnectionButton, ConnectionPanel
 from .scenery import Scenery, GlassColumn, GlassRow, GlassCenter, GlassLabel, GlassList
 from .recent import RecentPanel, SessionHistory
@@ -83,6 +84,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.reset_git()
         self.store = Store(home or data)
         self.connections = Connections()
+        self.web = LocalWeb(self)
         self.prefs = Preferences.load(self.store.home)
         self.apply_palette(self.prefs.theme)
         self.pages = [ProjectTab()]
@@ -121,6 +123,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             yield ConnectionButton("Conexiones", id="connections")
             yield Button("F9 Ajustes", id="settings")
             yield Button("F10 Salir", id="quit")
+            yield BrowserButton("×", id="browser")
         with Horizontal(id="tab-line"):
             yield Button("‹", id="prev-tab")
             yield TabStrip("", id="tabstrip")
@@ -256,6 +259,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             yield Static("", id="credit", markup=False)
 
     def on_mount(self):
+        self.web.start()
         self.terminal = self.w("terminal")
         self.bottom = self.w("shell-terminal")
         self.w("scenery").start_playback()
@@ -281,6 +285,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.set_interval(0.10, self.paint)
         self.set_interval(.16, self.animate_work)
 
+    def _display(self, screen, renderable):
+        super()._display(screen, renderable)
+        for dirty in self.web.views:
+            dirty.set()
+
     def _end_update(self):
         # Keep the graphics inside Textual's synchronized terminal update.
         try:
@@ -292,7 +301,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             super()._end_update()
 
     async def on_unmount(self):
-        await self.connections.close()
+        try:
+            await self.web.close()
+        finally:
+            await self.connections.close()
         self.sync_terminal(None)
         self.alert_pool.shutdown(wait=False, cancel_futures=True)
         self.activity_pool.shutdown(wait=False, cancel_futures=True)
@@ -383,7 +395,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.w("shell").label = "F5 >_"
             self.w("free").label = "＋ AI"
             self.w("quit").display = width >= 80
-            self.w("home").label = "F1" if width < 64 else self.tr("F1 Proyectos")
+            self.w("home").label = "F1" if width < (90 if with_base else 64) else self.tr("F1 Proyectos")
         else:
             self.w("home").label = self.tr("F1 Proyectos")
         if with_base and width <= 64:
@@ -1159,6 +1171,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 self.action_alert()
             case "new-tab":
                 self.action_new_tab()
+            case "browser":
+                self.run_worker(self.web.open_browser())
             case "connections":
                 self.action_connections()
             case "settings":
