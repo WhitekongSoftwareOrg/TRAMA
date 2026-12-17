@@ -107,6 +107,18 @@ Abre [**F9 Ajustes**](ajustes.png) para configurar Git, el aspecto y el agente p
 
 Mientras escribes en el agente, las letras se envían a su terminal. **F4** enfoca el progreso, **F6** amplía el panel central y **Esc** vuelve desde una barra lateral ampliada. Usa la rueda o Mayús + Re Pág/Av Pág para el historial disponible de tmux. La interfaz adapta sus columnas al ancho de la terminal.
 
+## Leer y editar Markdown
+
+Cada documento se abre con formato en el panel central. Recorre los documentos con las flechas de la cabecera. **Copiar** conserva los marcadores de Markdown. Para corregir el texto, pulsa **Editar** junto a **Copiar** o selecciona el botón con **Tab** y pulsa **Intro**.
+
+Comprueba la ruta que aparece sobre el editor. En un cambio activo se edita el archivo de la copia seleccionada, incluida la copia de su rama si la tiene. En **Vigentes**, **Guardar** escribe directamente en `openspec/specs/<capacidad>/spec.md`. Si quieres que el agente prepare una propuesta con las diferencias, vuelve al lector y elige **Modificar (M)**. En un cambio activo, **Modificar** pide al agente que revise el plan.
+
+- **Intro** añade una línea. **Ctrl+V** pega texto. **Guardar** o **Ctrl+S** escribe el documento y vuelve a la previsualización. Al guardar las tareas se actualiza el progreso.
+- **Cancelar** o **Esc** vuelve al lector. Si hay cambios pendientes, elige **Seguir editando** o **Descartar cambios**. Mientras editas, los atajos de navegación quedan bloqueados y las sesiones continúan en segundo plano.
+- Si otro proceso cambia el archivo o falla el guardado, el borrador permanece abierto. Puedes reintentar tras corregir un problema de escritura. Ante un conflicto, usa **Ctrl+A** y **Ctrl+C** para conservar el borrador antes de descartarlo y leer la versión en disco.
+
+Los cambios archivados, los archivos sin permiso de escritura y los documentos de Git sin copia local son de solo lectura. Si todavía no hay documento, el mensaje de espera tampoco se puede editar.
+
 ## Sigue la trama
 
 Elige un cambio en la lista o en el mapa de actividad y pulsa **F4**. Debajo de la leyenda, **Sigue la trama** muestra el recorrido del cambio. Desplázate con la rueda o con Re Pág y Av Pág. Haz clic en un título o selecciónalo con **Tab** y pulsa **Intro** para enfocar su texto completo en la lista inferior. El salto conserva las casillas, el documento y la sesión. En terminales estrechas, **Esc** vuelve al panel central.

@@ -59,6 +59,51 @@ class ClipboardUI(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.clipboard, "uno\ndos")
                 await pilot.press("escape")
 
+    async def test_markdown_and_terminal_focus(self):
+        app = self.app
+        folder = self.project / "openspec/changes/imagen/specs"
+        source = "# Reservas\n\n- **Fecha**\n\n    # literal\n"
+        for name in ("a", "b"):
+            (folder / name).mkdir(parents=True)
+            path = folder / name / "spec.md"
+            path.write_text(source if name == "b" else "# Primero")
+        app.prefs.shell_layout = "bottom"
+        app.store.remember("shell", self.project, "shell", "", [], "shell")
+        with patch.object(app.mux, "sessions", return_value={"shell"}), \
+                patch.object(app.mux, "frame", return_value="0 0 0 0 0\nTerminal"), \
+                patch.object(app.mux, "send") as send, patch.object(app.mux, "paste") as paste, \
+                patch.object(app, "launch") as launch, \
+                patch("panel.clipboard.read_clipboard", return_value=("uno\ndos", [])):
+            async with app.run_test(size=(148, 38)) as pilot:
+                app.open_project(self.project)
+                await pilot.press("f5")
+                await pilot.click("#next")
+                await pilot.pause(.3)
+                await pilot.click("#next")
+                await pilot.click("#copy-doc")
+                self.assertEqual(app.clipboard, source)
+                with patch("panel.specs.PREVIEW_LIMIT", 12):
+                    app.copy_to_clipboard("anterior")
+                    app.poll()
+                    await pilot.pause(.3)
+                    self.assertEqual(app.w("body").source, source[:12])
+                    await pilot.click("#copy-doc")
+                    self.assertEqual(app.clipboard, source)
+                await pilot.click("#edit-doc")
+                editor = app.focused
+                self.assertEqual(editor.text, source)
+                await pilot.press("m", "enter", "ctrl+v", "f1", "f5", "ctrl+n", "ctrl+t")
+                self.assertIs(app.focused, editor)
+                self.assertEqual(editor.text, "m\nuno\ndos" + source)
+                self.assertEqual(path.read_text(), source)
+                launch.assert_not_called()
+                send.assert_not_called()
+                paste.assert_not_called()
+                await pilot.press("escape")
+                await pilot.click("#discard")
+                await pilot.press("m")
+                launch.assert_awaited_once_with("edit")
+
     async def test_two_consoles_and_pending_paste(self):
         app = self.app
         app.prefs.shell_layout = "bottom"

@@ -10,6 +10,7 @@ from unittest.mock import patch
 from rich.cells import cell_len
 
 from panel import specs
+from panel.repository import Branch
 from panel.agents import Agent, Store
 from panel.app import Trama
 from panel.widgets import Folder, NewSpec
@@ -48,6 +49,95 @@ class ProjectTests(unittest.TestCase):
         nested.mkdir(parents=True)
         (nested / "spec.md").write_text("# Acceso")
         self.assertEqual(specs.scan(self.root)[1].key, "specs/user/login")
+
+    def test_editable_documents(self):
+        active = write_change(self.root)
+        current = self.root / "openspec/specs/user/login"
+        current.mkdir(parents=True)
+        (current / "spec.md").write_text("# Acceso")
+        archived = write_change(self.root, "archive/2026-02-20-anterior")
+        (active.parent / "empty").mkdir()
+        items = {s.name: s for s in specs.scan(self.root)}
+        change = items["exportar"]
+        self.assertTrue(change.editable(self.root, active / "proposal.md"))
+        self.assertTrue(items["user/login"].editable(self.root, current / "spec.md"))
+        self.assertFalse(change.editable(self.root, current / "spec.md"))
+        self.assertFalse(items["empty"].editable(self.root, None))
+        self.assertFalse(items["empty"].editable(self.root, active / "proposal.md"))
+        self.assertFalse(items[archived.name].editable(self.root, archived / "proposal.md"))
+        (active / "tasks.md").chmod(0o444)
+        self.assertFalse(change.editable(self.root, active / "tasks.md"))
+
+    def test_complete_markdown_source(self):
+        path = write_change(self.root) / "proposal.md"
+        item, = specs.scan(self.root)
+        path.write_text("")
+        empty = specs.MarkdownFile.load(item, self.root, path)
+        self.assertEqual(empty.source, "")
+        self.assertEqual((empty.key, empty.root, empty.path), (item.key, self.root, path))
+        path.write_bytes(b"\xff")
+        with self.assertRaises(UnicodeDecodeError):
+            specs.MarkdownFile.load(item, self.root, path)
+        path.write_text("a" * 500_001 + "\nÚltima línea")
+        self.assertTrue(specs.MarkdownFile.load(item, self.root, path).source.endswith("Última línea"))
+        path.unlink()
+        with self.assertRaises(OSError):
+            specs.MarkdownFile.load(item, self.root, path)
+
+    def test_save_full_markdown_in_selected_copy(self):
+        original = write_change(self.root) / "proposal.md"
+        branch = self.root / "worktree"
+        path = write_change(branch) / "proposal.md"
+        item, = specs.scan(branch)
+        for newline in (b"\r\n", b"\n"):
+            source = newline.join([b"# Reservas", b"", b"    literal" * 51_000, b"fin"])
+            original.write_bytes(source)
+            path.write_bytes(source)
+            path.chmod(0o640)
+            document = specs.MarkdownFile.load(item, branch, path)
+            document.save(item, branch, document.text.replace("Reservas", "Butacas"))
+            self.assertEqual(path.read_bytes(), source.replace(b"Reservas", b"Butacas"))
+            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+            self.assertEqual(original.read_bytes(), source)
+        path.write_bytes(b"# Reservas\r\nuno\ndos\r\n")
+        document = specs.MarkdownFile.load(item, branch, path)
+        document.save(item, branch, "# Butacas\nuno\ndos\n")
+        self.assertEqual(path.read_bytes(), b"# Butacas\r\nuno\ndos\r\n")
+
+    def test_markdown_save_guards(self):
+        folder = write_change(self.root)
+        path = folder / "proposal.md"
+        item, = specs.scan(self.root)
+        document = specs.MarkdownFile.load(item, self.root, path)
+        files = set(folder.iterdir())
+        for operation in ("fchmod", "replace"):
+            with patch("panel.specs.os." + operation, side_effect=OSError("full")), self.assertRaises(OSError):
+                document.save(item, self.root, "borrador")
+            self.assertEqual(set(folder.iterdir()), files)
+            self.assertEqual(path.read_text(), document.source)
+        with self.assertRaises(specs.DocumentConflict):
+            document.save(item, self.root / "otra", "borrador")
+        path.chmod(0o444)
+        with self.assertRaises(PermissionError):
+            document.save(item, self.root, "borrador")
+        path.chmod(0o644)
+        path.write_text("agente")
+        with self.assertRaises(specs.DocumentConflict):
+            document.save(item, self.root, "borrador")
+        self.assertEqual(path.read_text(), "agente")
+        self.assertEqual(set(folder.iterdir()), files)
+        path.unlink()
+        with self.assertRaises(FileNotFoundError):
+            document.save(item, self.root, "borrador")
+        self.assertFalse(path.exists())
+        outside = self.root / "outside.md"
+        outside.write_text("externo")
+        path.symlink_to(outside)
+        with self.assertRaises(PermissionError):
+            document.save(item, self.root, "borrador")
+        self.assertTrue(path.is_symlink())
+        self.assertEqual(outside.read_text(), "externo")
+        self.assertEqual(set(folder.iterdir()), files)
 
     def test_development_milestone(self):
         app = Trama(self.root / "state")
@@ -255,6 +345,214 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(app.mux, "sessions", return_value={"tx"}))
         self.enterContext(patch.object(app.mux, "frame", return_value="0 0 0 0 0\n"))
         return app
+
+    async def test_markdown_preview(self):
+        app = self.footer_app()
+        folder = self.project / "openspec/changes/exportar"
+        source = "# Reservas\n\n- **Fecha**\n\n```\n    # literal\n      **texto**\n```\n"
+        (folder / "proposal.md").write_text(source)
+        (folder / "design.md").write_text("# Diseño")
+
+        def check_preview():
+            body = app.w("body")
+            self.assertEqual(body.source, source)
+            text = body.content
+            self.assertNotIn("# Reservas", text.plain)
+            self.assertIn("• Fecha", text.plain)
+            for word in ("Reservas", "Fecha"):
+                self.assertTrue(text.get_style_at_offset(app.console, text.plain.index(word)).bold)
+            self.assertRegex(text.plain, r"    # literal *\n       \*\*texto\*\*")
+
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            check_preview()
+            await pilot.click("#next")
+            self.assertIn("Diseño", app.w("body").content.plain)
+            self.assertNotIn("# Diseño", app.w("body").content.plain)
+            await pilot.click("#prev")
+            check_preview()
+            app.connect(app.agents[0])
+            await pilot.press("f2")
+            check_preview()
+            self.assertEqual((folder / "proposal.md").read_text(), source)
+
+    async def test_markdown_controls(self):
+        folder = write_change(self.project)
+        app = self.app()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            for language, labels in (("es", ("Editar", "Cancelar", "Guardar")), ("en", ("Edit", "Cancel", "Save"))):
+                app.save_settings(replace(app.prefs, language=language))
+                for size in ((120, 34), (80, 24)):
+                    await pilot.resize_terminal(*size)
+                    await pilot.pause()
+                    bar = app.w("docs").region
+                    for name in ("prev", "next", "copy-doc", "edit-doc"):
+                        button = app.w(name)
+                        self.assertTrue(bar.contains_region(button.region))
+                        self.assertGreaterEqual(button.region.width, cell_len(button.label.plain))
+                    self.assertEqual(button.label.plain, labels[0])
+                    self.assertTrue(await pilot.click("#edit-doc"))
+                    self.assertEqual(app.focused.id, "markdown-source")
+                    self.assertEqual(app.focused.text, (folder / "proposal.md").read_text())
+                    self.assertEqual(str(app.screen.query_one("#markdown-path").content),
+                                     "openspec/changes/exportar/proposal.md")
+                    for name, label in zip(("cancel", "save"), labels[1:]):
+                        await pilot.press("tab")
+                        self.assertEqual(app.focused.id, name)
+                        self.assertEqual(app.focused.label.plain, label)
+                    await pilot.press("enter")
+                    await pilot.pause()
+                    self.assertEqual(len(app.screen_stack), 1)
+                    button.focus()
+                    await pilot.press("enter")
+                    self.assertTrue(await pilot.click("#cancel"))
+                    self.assertEqual(len(app.screen_stack), 1)
+
+    async def test_markdown_read_only_and_invalid_source(self):
+        folder = write_change(self.project)
+        path = folder / "proposal.md"
+        path.chmod(0o444)
+        app = self.app()
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            self.assertIn("Exportar", app.w("body").source)
+            self.assertFalse(app.w("edit-doc").display)
+            path.chmod(0o644)
+            path.write_bytes(b"\xff")
+            app.poll()
+            await pilot.pause()
+            with patch.object(app, "notify") as notify:
+                await pilot.click("#edit-doc")
+                self.assertIn("UTF-8", notify.call_args.args[0])
+            self.assertEqual(len(app.screen_stack), 1)
+            self.assertEqual(path.read_bytes(), b"\xff")
+            path.unlink()
+            (folder / "tasks.md").unlink()
+            app.poll()
+            self.assertFalse(app.w("edit-doc").display)
+            path.write_text("# Histórico")
+            archive = folder.parent / "archive"
+            archive.mkdir()
+            folder.rename(archive / "2026-02-20-exportar")
+            app.poll()
+            self.assertEqual(app.w("body").source, "# Histórico")
+            self.assertFalse(app.w("edit-doc").display)
+
+    async def test_markdown_save_and_discard_follow_path(self):
+        original = write_change(self.project) / "proposal.md"
+        folder = write_change(self.other)
+        path = folder / "proposal.md"
+        for file in (original, path):
+            file.write_text("# Reservas\n\n- Fecha\n")
+        app = self.app()
+        branch = Branch("spec/exportar", self.other, self.other, "changes/exportar", ())
+        app.store.save_branch(self.project, branch)
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#edit-doc")
+            app.focused.load_text("# Butacas\n\n- Fecha\n")
+            await pilot.click("#save")
+            self.assertEqual(app.key, branch.key)
+            self.assertIs(app.focused, app.w("reader"))
+            self.assertIn("Butacas", app.w("body").content.plain)
+            self.assertEqual(original.read_text(), "# Reservas\n\n- Fecha\n")
+            await pilot.click("#edit-doc")
+            self.assertEqual(app.focused.text, "# Butacas\n\n- Fecha\n")
+            app.focused.load_text("# Butacas\n\n- Hora\n")
+            await pilot.click("#cancel")
+            await pilot.click("#discard")
+            self.assertEqual(app.w("body").source, "# Butacas\n\n- Fecha\n")
+            self.assertEqual(path.read_text(), app.w("body").source)
+            await pilot.click("#next")
+            await pilot.click("#edit-doc")
+            app.focused.load_text("- [x] Una\n- [x] Dos\n")
+            (folder / "design.md").write_text("# Diseño")
+            app.poll()
+            await pilot.press("ctrl+s")
+            self.assertEqual(app.doc, 2)
+            self.assertEqual(app.current.done, 2)
+            self.assertEqual(app.w("body").source, "- [x] Una\n- [x] Dos\n")
+            await pilot.click("#edit-doc")
+            await pilot.press("x")
+            (folder / "design.md").unlink()
+            app.poll()
+            await pilot.press("escape")
+            await pilot.click("#discard")
+            self.assertEqual(app.doc, 1)
+            self.assertEqual(app.w("body").source, (folder / "tasks.md").read_text())
+            self.assertIs(app.focused, app.w("reader"))
+
+    async def test_markdown_draft_survives_refresh_and_exit(self):
+        path = write_change(self.project) / "proposal.md"
+        app = self.app()
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#edit-doc")
+            editor = app.focused
+            editor.load_text("# Borrador")
+            await pilot.press("f2", "ctrl+pagedown")
+            for key in ("ctrl+w", "f10", "ctrl+q", "escape"):
+                await pilot.press(key)
+                self.assertEqual(app.focused.id, "continue")
+                await pilot.press("enter" if key == "ctrl+w" else "escape")
+                self.assertIs(app.focused, editor)
+                self.assertEqual(editor.text, "# Borrador")
+            self.assertEqual(path.read_text(), "# Exportar\n\nArchivo de salida.")
+            path.write_text("# Agente")
+            app.poll()
+            await pilot.press("ctrl+s")
+            self.assertIn("ha cambiado", str(app.screen.query_one("#markdown-status").content))
+            await pilot.press("ctrl+a", "ctrl+c")
+            self.assertEqual(app.clipboard, "# Borrador")
+            self.assertEqual(path.read_text(), "# Agente")
+            await pilot.press("escape")
+            self.assertEqual(app.focused.id, "continue")
+            await pilot.press("tab")
+            self.assertEqual(app.focused.id, "discard")
+            await pilot.press("enter")
+            self.assertEqual(app.w("body").source, "# Agente")
+            self.assertIs(app.focused, app.w("reader"))
+
+    async def test_current_markdown_errors_and_retry(self):
+        path = self.project / "openspec/specs/user/login/spec.md"
+        path.parent.mkdir(parents=True)
+        path.write_text("# Acceso")
+        app = self.app()
+        app.prefs.language = "en"
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#edit-doc")
+            self.assertIn("current specification", str(app.screen.query_one(".heading").content))
+            editor = app.focused
+            editor.load_text("# Entrada")
+            status = app.screen.query_one("#markdown-status")
+            with patch("panel.specs.os.replace", side_effect=OSError("full")):
+                await pilot.press("ctrl+s")
+            self.assertIn("Could not write", str(status.content))
+            self.assertEqual(editor.text, "# Entrada")
+            self.assertEqual(path.read_text(), "# Acceso")
+            await pilot.press("ctrl+s")
+            self.assertEqual(path.read_text(), "# Entrada")
+            await pilot.click("#edit-doc")
+            await pilot.press("m")
+            path.chmod(0o444)
+            await pilot.press("ctrl+s")
+            self.assertIn("permissions", str(app.screen.query_one("#markdown-status").content))
+            self.assertEqual(app.focused.text, "m# Entrada")
+            path.unlink()
+            await pilot.press("ctrl+s")
+            self.assertIn("no longer exists", str(app.screen.query_one("#markdown-status").content))
+            self.assertEqual(app.focused.text, "m# Entrada")
+            await pilot.press("escape")
+            await pilot.click("#discard")
+            self.assertFalse(path.exists())
+            self.assertFalse(app.items)
 
     async def test_footer_labels(self):
         app = self.footer_app()
@@ -693,6 +991,8 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(len(app.current.tasks), 2)
             self.assertIn("Archivo de salida", app.last["markdown"][2])
             self.assertTrue(app.w("source").display)
+            self.assertFalse(app.current.editable(target, app.current.documents()[0][1]))
+            self.assertFalse(app.w("edit-doc").display)
             self.assertFalse(app.w("controls").display)
             self.assertFalse(app.w("create").display)
             with patch.object(app.mux, "start") as start:
