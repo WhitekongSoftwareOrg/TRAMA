@@ -1,4 +1,5 @@
 import os
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -52,6 +53,66 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
         git.configure(self.project, 'Test', 'test@example.org')
         self.app = Trama(self.root / "data")
         self.addCleanup(self.app.store.db.close)
+
+    async def test_unsupported_and_rejected_permissions(self):
+        app = self.app
+        app.free_root = self.project
+        app.prefs.tool = "codex"
+        app.prefs.full_permissions = True
+        fake = self.root / "codex"
+        active = set()
+        launches = []
+
+        def run(*cmd, **kwargs):
+            if cmd[0] == "new-session":
+                name = cmd[cmd.index("-s")+1]
+                active.add(name)
+                argv = cmd[cmd.index("/usr/bin/env"):cmd.index(";")]
+                launches.append(argv)
+                result = subprocess.run(argv, cwd=self.project, capture_output=True, text=True, timeout=2)
+                frame.return_value = f"0 0 0 0 {int(bool(result.returncode))}\n{result.stderr}"
+                self.assertIn("remain-on-exit", cmd)
+            return ""
+
+        with patch.dict(os.environ, PATH=str(self.root)+":"+os.environ["PATH"]), \
+                patch.object(app.mux, "run", side_effect=run), patch.object(app.mux, "sessions", return_value=active), \
+                patch.object(app.mux, "frame") as frame, patch.object(app, "notify") as notify, \
+                patch.object(app.mux, "send") as send, patch.object(app.mux, "paste") as paste:
+            async with app.run_test(size=(128, 36)) as pilot:
+                fake.write_text('#!/bin/sh\nif [ "$1" = --help ]; then echo "  --sandbox"; fi\n')
+                fake.chmod(0o700)
+                for language, message in (("es", "Codex usará sus permisos habituales"),
+                                          ("en", "Codex will use its usual permissions")):
+                    app.prefs.language = language
+                    notify.reset_mock()
+                    await pilot.press("ctrl+n")
+                    notify.assert_called_once()
+                    self.assertIn(message, notify.call_args.args[0])
+                    self.assertEqual(launches[-1][-2:], ("--sandbox", "workspace-write"))
+                fake.write_text('#!/bin/sh\nif [ "$1" = --help ]; then echo "  --dangerously-bypass-approvals-and-sandbox"; '
+                                'exit 0; fi\necho "Denied by policy" >&2\nexit 1\n')
+                await pilot.press("ctrl+n")
+                await pilot.pause(.2)
+                self.assertTrue(app.terminal.dead)
+                self.assertIn("Denied by policy", str(app.terminal.content))
+                self.assertEqual(launches[-1][-1], "--dangerously-bypass-approvals-and-sandbox")
+                self.assertEqual(len(launches), 3)
+                send.assert_not_called()
+                paste.assert_not_called()
+
+    async def test_shell_permissions(self):
+        app = self.app
+        app.prefs.full_permissions = True
+        with patch.dict(os.environ, SHELL="/bin/sh"), patch.object(app.mux, "sessions", return_value=set()), \
+                patch.object(app.mux, "run", return_value="") as run, \
+                patch("panel.agents.supports_full_permissions") as permissions:
+            async with app.run_test(size=(128, 32)) as pilot:
+                app.open_project(self.project)
+                await pilot.press("f5")
+                permissions.assert_not_called()
+                cmd, = [call.args for call in run.call_args_list if call.args[0] == "new-session"]
+                self.assertEqual(cmd[cmd.index("/usr/bin/env"):cmd.index(";")],
+                                 ("/usr/bin/env", "TERM=tmux-256color", "/bin/sh", "-i"))
 
     async def test_clone(self):
         folder = self.project / "openspec/changes/hello"
@@ -177,6 +238,72 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.view, "services")
                 await pilot.press("escape")
                 self.assertFalse(app.w("services").display)
+
+    @unittest.skipUnless(os.getenv('TRAMA_TEST_TMUX'), 'requiere sockets de tmux')
+    async def test_rejected_permissions_in_tmux(self):
+        app = self.app
+        app.free_root = self.project
+        app.prefs.tool = "claude"
+        app.prefs.full_permissions = True
+        fake = self.root / "claude"
+        fake.write_text("""#!/bin/sh
+if [ "$1" = --help ]; then
+    echo "  --dangerously-skip-permissions"
+    exit 0
+fi
+echo "$*" >> launches
+echo "Denied by policy" >&2
+exit 1
+""")
+        fake.chmod(0o700)
+        self.addCleanup(app.mux.run, "kill-server", optional=True)
+        with patch.dict(os.environ, PATH=str(self.root)+":"+os.environ["PATH"]):
+            async with app.run_test(size=(80, 24)) as pilot:
+                await pilot.press("ctrl+n")
+                for _ in range(20):
+                    await pilot.pause(.1)
+                    if app.terminal.dead:
+                        break
+                self.assertTrue(app.terminal.dead)
+                self.assertIn("Denied by policy", str(app.terminal.content))
+                self.assertEqual((self.project / "launches").read_text().splitlines(),
+                                 ["--dangerously-skip-permissions"])
+
+    @unittest.skipUnless(os.getenv('TRAMA_TEST_TMUX'), 'requiere sockets de tmux')
+    async def test_saved_permissions_in_tmux(self):
+        app = self.app
+        app.free_root = self.project
+        app.prefs.tool = "codex"
+        config = self.root / ".codex/config.toml"
+        config.parent.mkdir()
+        config.write_text("# original")
+        fake = self.root / "codex"
+        fake.write_text("""#!/bin/sh
+if [ "$1" = --help ]; then
+    echo "  --dangerously-bypass-approvals-and-sandbox"
+    exit 0
+fi
+echo "$*" >> launches
+cat
+""")
+        fake.chmod(0o700)
+        self.addCleanup(app.mux.run, "kill-server", optional=True)
+        app.mux.env.update(HOME=str(self.root), CODEX_HOME=str(config.parent))
+        with patch.dict(os.environ, PATH=str(self.root)+":"+os.environ["PATH"], CODEX_HOME=str(config.parent)):
+            async with app.run_test(size=(128, 40)) as pilot:
+                for enabled in (True, True, False):
+                    if app.prefs.full_permissions != enabled:
+                        await pilot.press("f9")
+                        await pilot.click("#full-permissions")
+                        await pilot.click("#save-settings")
+                    await pilot.press("ctrl+n")
+                    await pilot.pause(.2)
+                self.assertEqual(len(app.mux.sessions()), 3)
+                base = f"--no-daemon -C {self.project} "
+                full = base + "--dangerously-bypass-approvals-and-sandbox"
+                self.assertEqual((self.project / "launches").read_text().splitlines(),
+                                 [full, full, base + "--sandbox workspace-write"])
+                self.assertEqual(config.read_text(), "# original")
 
     @unittest.skipUnless(os.getenv('TRAMA_TEST_TMUX'), 'requiere sockets de tmux')
     async def test_independent_sessions(self):

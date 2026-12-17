@@ -53,6 +53,19 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 
 Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
 
+### Permisos de los agentes
+
+**F9 → Permisos totales por defecto** es opcional y viene desactivado. Al activarlo, el agente podría ejecutar comandos y modificar archivos fuera del proyecto sin confirmación. Úsalo solo en entornos aislados. Trama comprueba la interfaz del ejecutable antes de solicitar el modo en cada proceso nuevo, también al recuperar conversaciones.
+
+| Cliente e interfaz de referencia | Inicio interactivo | Reanudación con proceso nuevo |
+| --- | --- | --- |
+| Codex 0.177.4 (`codex --help` y `codex resume --help`) | Sustituye `--sandbox workspace-write` por `--dangerously-bypass-approvals-and-sandbox`. Mantiene `--no-daemon` y `-C`. | Comprueba la opción en `resume` y conserva el ID. |
+| [Claude Code 2.1, referencia de CLI](https://code.claude.com/docs/en/cli-reference) | `--dangerously-skip-permissions` solicita omitir las aprobaciones ordinarias. | La misma opción junto con `--resume ID`. |
+| [OpenCode v1, interfaz interactiva](https://opencode.ai/v1/docs/cli/) | `--auto` autoriza lo que no esté denegado explícitamente. Se mantiene `--prompt` si hay mensaje. | `--auto --session ID`. El soporte exclusivo de `run` no basta. |
+| [Pi 1.10.0](https://pi.dev/) (`pi --help` y `docs/security.md` de la distribución) | Ya ejecuta herramientas con los permisos del proceso. No se añaden opciones ni se acepta la confianza del proyecto. | Conserva `--session archivo` con los mismos permisos nativos. |
+
+Trama comprueba las opciones en la ayuda de la operación o, para Pi, la versión indicada. Si no puede verificarlas, avisa y usa el arranque habitual. Las políticas del cliente siguen vigentes. Si rechaza la solicitud, la terminal conserva el diagnóstico sin reintentar. **R** mantiene la revisión de solo lectura y **F5** abre la shell habitual.
+
 ### Ejecutar desde el código fuente
 
 ```bash

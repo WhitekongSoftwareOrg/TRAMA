@@ -72,7 +72,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.apply_palette(self.prefs.theme)
         self.pages = [ProjectTab()]
         self.page = 0
-        self.mux = Tmux(self.store.server)
+        self.mux = Tmux(self.store.server, self.warn_permissions)
         self.init_activity()
         self.start = Path(os.getenv("TRAMA_START_DIR", os.getcwd()))
         self.project = None
@@ -821,6 +821,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             return
         self.open_independent("baseline")
 
+    def warn_permissions(self, name):
+        message = self.tr("No se pudieron verificar los permisos totales. {agent} usará sus permisos habituales.")
+        self.notify(message.format(agent=name), severity="warning", timeout=8)
+
     def open_independent(self, mode):
         if (not self.project and mode != "free") or len(self.screen_stack) != 1:
             return
@@ -833,7 +837,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     return
             tool = {"shell": "shell", "baseline": "codex"}.get(mode, self.prefs.tool)
             folder = self.free_root if mode == "free" else self.project
-            name = self.mux.start(folder, mode, "", tool=tool, language=self.prefs.language)
+            name = self.mux.start(folder, mode, "", tool=tool, language=self.prefs.language,
+                                  full_permissions=mode == "free" and self.prefs.full_permissions)
             self.store.remember(name, folder, mode, "", [], tool)
             agent = self.store.active({name})[0]
             if mode == "free":
@@ -908,7 +913,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             if mode == "develop":
                 prior = archives(branch.folder)
             name = self.mux.start(branch.folder, mode, native_key, message, self.prefs.tool, self.prefs.language,
-                                  images=images)
+                                  images=images, full_permissions=self.prefs.full_permissions)
             self.store.remember(name, project, mode, branch.key, [], self.prefs.tool)
             if mode == "develop":
                 self.store.track_development(name, branch.folder, native_key, prior)

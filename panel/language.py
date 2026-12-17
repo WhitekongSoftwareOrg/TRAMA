@@ -100,6 +100,11 @@ EN = {
     "Cerrar":"Close", "ACTIVIDAD":"ACTIVITY", "PROGRESO":"PROGRESS", "F2 Especificaciones":"F2 Specifications",
     "F4 Progreso":"F4 Progress", "F7 Archivos":"F7 Files", "ARCHIVOS":"FILES", "F9 Ajustes":"F9 Settings",
     "Configuración":"Settings", "Tema":"Theme", "Agente para sesiones nuevas":"Agent for new sessions",
+    "No se pudieron verificar los permisos totales. {agent} usará sus permisos habituales.":
+        "Full permissions could not be verified. {agent} will use its usual permissions.",
+    "Permisos totales por defecto":"Full permissions by default",
+    "En todos los proyectos, el agente podría ejecutar comandos y modificar archivos fuera del proyecto sin confirmación.":
+        "In all projects, the agent could run commands and modify files outside the project without confirmation.",
     "Ninguno instalado":"None installed", "Idioma":"Language", "Fuente monoespaciada":"Monospace font",
     "Usar la del terminal":"Terminal default", "Cambiar la fuente abre Trama en otra ventana de terminal.":"Changing the font opens Trama in a new terminal window.",
     "Cancelar":"Cancel", "Guardar":"Save", "Fuente aplicada en una ventana nueva.":"Font applied in a new window.",

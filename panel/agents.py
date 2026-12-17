@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -187,8 +188,36 @@ class Store:
             self.db.execute("UPDATE agents SET spec=? WHERE name=?", (new[0], agent.name))
 
 
+FULL_PERMISSION_FLAGS = {
+    "codex": "--dangerously-bypass-approvals-and-sandbox",
+    "claude": "--dangerously-skip-permissions",
+    "opencode": "--auto",
+}
+
+
+def supports_full_permissions(executable, tool, resume):
+    # Probe the interactive command, never a separate batch interface such as "run".
+    probe = ["resume", "--help"] if resume and tool == "codex" else ["--help"]
+    if tool == "pi":
+        probe = ["--version"]
+    try:
+        output = subprocess.check_output([executable, *probe], stdin=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if tool == "pi":
+        # This version runs tools as the current user. --approve concerns project trust.
+        return output.strip() == "1.10.0"
+    options = set(re.findall(r"(?m)^[ \t]*(?:-\w,? +)?(--[a-z-]+)(?=[ ,=\t]|$)", output))
+    if resume and tool in ("claude", "opencode"):
+        if ("--resume" if tool == "claude" else "--session") not in options:
+            return False
+    return FULL_PERMISSION_FLAGS[tool] in options
+
+
 class Tmux:
-    def __init__(self, server):
+    def __init__(self, server, on_unsupported=None):
+        self.on_unsupported = on_unsupported
         self.cmd = ["tmux", "-L", server, "-f", "/dev/null"]
         self.env = {k: v for k, v in os.environ.items()
                     if k not in ("TMUX", "TMUX_PANE", "CODEX_THREAD_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE")}
@@ -203,7 +232,26 @@ class Tmux:
     def sessions(self):
         return set(self.run("list-sessions", "-F", "#{session_name}", optional=True).splitlines())
 
-    def start(self, project, mode, key, description="", tool="codex", language="es", *, images=()):
+    def agent_args(self, executable, tool, project, full_permissions, *, resume=False):
+        args = []
+        if tool == "codex":
+            args.append("--no-daemon")
+            if resume:
+                args.append("resume")
+            args.extend(["-C", str(project)])
+        if full_permissions is True:
+            if supports_full_permissions(executable, tool, resume):
+                if tool != "pi":
+                    args.append(FULL_PERMISSION_FLAGS[tool])
+                return args
+            if self.on_unsupported:
+                self.on_unsupported(TOOLS[tool])
+        if tool == "codex":
+            args.extend(["--sandbox", "workspace-write"])
+        return args
+
+    def start(self, project, mode, key, description="", tool="codex", language="es", *,
+              images=(), full_permissions=False):
         if mode == "shell":
             shell = shutil.which(os.environ.get("SHELL", "")) or "/bin/sh"
             return self.spawn(project, [shell, "-i"])
@@ -216,13 +264,12 @@ class Tmux:
         executable = shutil.which(tool) if tool in TOOLS else None
         if not executable:
             raise FileNotFoundError(f"{tool} · " + ("not installed" if language == "en" else "no instalado"))
-        args = ["--no-daemon", "-C", str(project), "--sandbox", "workspace-write"] if tool == "codex" else []
+        args = self.agent_args(executable, tool, project, full_permissions)
         if mode == "free":
             return self.spawn(project, [executable, *args])
         message = prompt(mode, key, description, language)
         if tool != "codex":
             # Use explicit paths, including for agents with a different skill invocation syntax.
-            import re
             message = re.sub(r"\$(openspec-[a-z-]+)", r".agents/skills/\1/SKILL.md", message)
         if tool == "codex" and images:
             args.extend(f"--image={path}" for path in images)
@@ -231,19 +278,24 @@ class Tmux:
             args.append("--prompt")
         return self.spawn(project, [executable, *args, message], openspec=True)
 
-    def resume(self, conversation, openspec=False):
+    def resume(self, conversation, openspec=False, *, full_permissions=False):
         executable = shutil.which(conversation.tool) if conversation.tool in TOOLS else None
         if not executable:
             raise FileNotFoundError(conversation.tool)
-        return self.spawn(conversation.cwd, [executable, *conversation.arguments], openspec=openspec)
+        args = self.agent_args(executable, conversation.tool, conversation.cwd, full_permissions, resume=True)
+        return self.spawn(conversation.cwd, [executable, *args, *conversation.arguments], openspec=openspec)
 
     def spawn(self, project, argv, openspec=False):
         env = [f"PATH={BIN}:{os.environ['PATH']}", "OPENSPEC_TELEMETRY=0"] if openspec else []
         name = "cx-" + uuid.uuid4().hex[:16]
+        # tmux's exit banner can push a one-line rejection into scrollback.
+        options = []
+        if any(flag in argv for flag in FULL_PERMISSION_FLAGS.values()):
+            options = [";", "set-option", "-wq", "-t", name, "remain-on-exit-format", ""]
         # Multiple arguments use exec directly, without interpreting a path or prompt as shell.
         self.run("new-session", "-d", "-s", name, "-c", str(project), "-x", "90", "-y", "26",
                  "/usr/bin/env", *env, "TERM=tmux-256color", *argv,
-                 ";", "set-option", "-w", "-t", name, "remain-on-exit", "failed")
+                 ";", "set-option", "-w", "-t", name, "remain-on-exit", "failed", *options)
         return name
 
     def frame(self, name, size, offset=0):

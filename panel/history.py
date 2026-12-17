@@ -31,7 +31,7 @@ class Conversation:
     @property
     def arguments(self):
         if self.tool == "codex":
-            return ["--no-daemon", "resume", "-C", str(self.cwd), "--sandbox", "workspace-write", self.identifier]
+            return [self.identifier]
         if self.tool == "claude":
             return ["--resume", self.identifier]
         if self.tool == "pi":
