@@ -25,7 +25,6 @@ class Review:
     target: str
     head: str
     state: str
-    conflict: bool = False
     merge_commit: str = ""
 
     @property
@@ -133,18 +132,16 @@ class Forge:
             source, target, oid = head.get("ref"), base.get("ref"), head.get("sha")
             if row.get("merged") or row.get("merged_at"):
                 state = "merged"
-            conflict = row.get("mergeable") is False or row.get("mergeable_state") == "dirty"
         else:
             if not row.get("source_project_id") or row["source_project_id"] != row.get("target_project_id"):
                 return None
             source, target, oid = row.get("source_branch"), row.get("target_branch"), row.get("sha")
             if state == "opened":
                 state = "open"
-            conflict = row.get("has_conflicts") is True or row.get("detailed_merge_status") == "conflict"
         if not isinstance(source, str):
             raise git.GitError("Respuesta inesperada del proveedor.")
         return Review(self.review_url(row), source, target or "", oid or "", state or "",
-                      state == "open" and conflict, row.get("merge_commit_sha") or row.get("squash_commit_sha") or "")
+                      row.get("merge_commit_sha") or row.get("squash_commit_sha") or "")
 
     def detail(self, number, source):
         if not self.cli or not re.fullmatch(r"[0-9]+", number):
@@ -173,13 +170,6 @@ class Forge:
             for source in sources - result.keys():
                 if review := self.by_source(source):
                     result[source] = review
-        # GitHub only reports mergeability in the detail endpoint.
-        for source, review in result.items():
-            if review.state == "open" and self.github:
-                try:
-                    result[source] = self.detail(review.number, source)
-                except git.GitError:
-                    pass  # Still show the PR, without claiming a conflict.
         return result
 
     def by_source(self, source):

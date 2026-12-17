@@ -8,6 +8,7 @@ import subprocess
 
 from panel import repository as git, specs
 from panel.app import Trama
+from panel.conflicts import check, merge_preview
 from panel.pulls import Forge, PullRequest, Review, push_for_review, remote_base
 from panel.scenery import SCENES, load_scene, palette
 from textual.widgets import Link
@@ -52,7 +53,7 @@ class ProviderTests(unittest.TestCase):
             self.assertIn("head=org%3Aspec%2Fa", web.call_args.args[0])
             self.assertNotIn("base=", web.call_args.args[0])
 
-    def test_review_states_and_conflicts(self):
+    def test_review_list_does_not_poll_mergeability(self):
         forge = Forge.parse("https://github.com/org/demo")
         def row(n, state="open", **fields):
             return dict(html_url=f"https://github.com/org/demo/pull/{n}", state=state,
@@ -60,18 +61,17 @@ class ProviderTests(unittest.TestCase):
                         base=dict(ref="develop"), **fields)
         rows = [row(1, "closed", merged_at="today", merge_commit_sha="7"*40),
                 row(2), row(3), row(4, "closed", mergeable=False), row(5)]
-        with patch.object(Forge, "read", side_effect=[rows, row(2, mergeable=False),
-                                                       row(3, mergeable=None, mergeable_state="blocked")]) as read:
+        with patch.object(Forge, "read", return_value=rows) as read:
             found = forge.reviews({f"spec/{n}" for n in range(1,5)})
-        self.assertEqual(read.call_count, 3)
+        self.assertEqual(read.call_count, 1)
         self.assertEqual(found["spec/1"].state, "merged")
         self.assertEqual(found["spec/2"].target, "develop")
-        self.assertEqual([r.number for r in found.values() if r.conflict], ["2"])
+        self.assertEqual(found["spec/2"].state, "open")
         gl = Forge.parse("git@gitlab.com:org/demo.git")
         data = dict(state="opened", source_branch="spec/a", target_branch="main", source_project_id=12,
                     target_project_id=12, web_url="https://gitlab.com/org/demo/-/merge_requests/6",
                     detailed_merge_status="conflict")
-        self.assertTrue(gl.parse_review(data).conflict)
+        self.assertEqual(gl.parse_review(data).state, "open")
         self.assertIsNone(gl.parse_review(dict(data, source_project_id=13)))
 
     def test_remote_and_form(self):
@@ -158,7 +158,46 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(git.git(p, "show-ref"), before)
         self.assertFalse((p/".git/FETCH_HEAD").exists())
 
-    async def test_conflict_for_archived_change_starts_existing_branch_only(self):
+    def test_real_merge_preview_preserves_both_worktrees_and_index(self):
+        p = self.project
+        branch = git.create_branch(p, self.app.store.home, specs.scan(p)[0])
+        file = Path("openspec/changes/añadir-FILTROS/tasks.md")
+        for path, text in [(p, "base"), (branch.tree, "feature")]:
+            (path/file).write_text(text)
+            git.git(path, "commit", "-qam", text)
+        upstream = self.root/"remote.git"
+        git.git(self.root, "clone", "--bare", p, upstream)
+        (branch.tree/file).write_text("staged")
+        git.git(branch.tree, "add", file)
+        (branch.tree/file).write_text("unstaged")
+        before = git.git(p, "show-ref"), git.git(branch.tree, "write-tree")
+        head, base, paths = merge_preview(branch.tree, str(upstream), branch.name, "main")
+        self.assertEqual(paths, (str(file),))
+        self.assertEqual(head, git.git(branch.tree, "rev-parse", "HEAD"))
+        self.assertEqual(base, git.git(p, "rev-parse", "HEAD"))
+        self.assertEqual(before, (git.git(p, "show-ref"), git.git(branch.tree, "write-tree")))
+        self.assertEqual((branch.tree/file).read_text(), "unstaged")
+        self.assertEqual((p/file).read_text(), "base")
+        git.git(upstream, "update-ref", "refs/heads/main", head)
+        self.assertEqual(merge_preview(branch.tree, str(upstream), branch.name, "main")[2], ())
+        with self.assertRaises(git.GitError):
+            merge_preview(branch.tree, str(upstream), branch.name, "missing")
+
+    def test_unavailable_provider_marks_fallback_target_unconfirmed(self):
+        p = self.project
+        git.git(p, "remote", "add", "origin", "git@github.com:org/demo.git")
+        branch = git.create_branch(p, self.app.store.home, specs.scan(p)[0])
+        forge = Forge.parse("git@github.com:org/demo.git")
+        url = "https://github.com/org/demo/pull/8"
+        with patch.object(Forge, "detail", side_effect=git.GitError()), \
+                patch("panel.conflicts.merge_preview", return_value=("a", "b", ("foo",))):
+            known = Review(url, branch.name, "develop", "a", "open")
+            self.assertEqual(check(branch, "origin", forge, url, known).target, "develop")
+            fallback = check(branch, "origin", forge, url, None)
+            self.assertFalse(fallback.confirmed)
+            self.assertEqual(fallback.target, "main")
+
+    async def test_manual_check_for_archived_pr_and_explicit_agent(self):
         app, p = self.app, self.project
         git.git(p, "remote", "add", "origin", "git@github.com:org/demo.git")
         branch = git.create_branch(p, app.store.home, specs.scan(p)[0])
@@ -169,14 +208,15 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         git.git(branch.tree, "add", ".")
         git.git(branch.tree, "commit", "-qm", "archive")
         oid = git.git(branch.tree, "rev-parse", "HEAD")
-        review = Review("https://github.com/org/demo/pull/8", branch.name, "develop", oid, "open", True)
-        access = git.Access("origin", heads={"main":branch.base,branch.name:oid})
+        review = Review("https://github.com/org/demo/pull/8", branch.name, "develop", oid, "open")
+        access = git.Access("origin", heads={"main":branch.base,branch.name:oid, "develop":branch.base})
         with patch.object(app, "poll_bases"), patch.object(git, "probe", return_value=access), \
                 patch.object(Forge, "reviews", return_value={branch.name:review}), \
                 patch.object(Forge, "detail", return_value=review) as detail, \
                 patch.object(Forge, "find", return_value=review.url), \
+                patch("panel.conflicts.merge_preview", return_value=(oid,branch.base,("app.py",))) as preview, \
                 patch.object(app.mux, "spawn", return_value="cx-test") as spawn, \
-                patch.object(app, "connect"), patch("panel.app.shutil.which", return_value="/usr/bin/codex"):
+                patch.object(app, "connect"), patch("panel.app.shutil.which", side_effect=lambda name: "/usr/bin/" + name):
             async with app.run_test(size=(128,36)) as pilot:
                 app.open_project(p)
                 await pilot.pause(.3)
@@ -185,29 +225,43 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
                 app.poll()
                 await pilot.pause()
                 self.assertEqual(app.current.kind, "archive")
-                self.assertIn("PR #8 ⚠ Conflictos", app.last["specs"][0].plain)
-                self.assertIn("Fuera de main", app.last["specs"][0].plain)
-                self.assertTrue(app.w("resolve").display)
-                self.assertFalse(app.w("develop").display)
-                await pilot.press("d")
-                spawn.assert_not_called()
-                await pilot.click("#resolve")
-                await pilot.pause(.3)
+                self.assertNotIn("Conflictos", app.last["specs"][0].plain)
+                self.assertTrue(app.w("check-conflicts").display)
+                detail.assert_not_called()
+                preview.assert_not_called()
+                await pilot.click("#check-conflicts")
+                await pilot.pause(.2)
                 detail.assert_called_once_with("8", branch.name)
+                self.assertIn("app.py", str(app.screen.query_one("#comparison-files").content))
+                self.assertTrue(app.screen.query_one("#comparison-agent").display)
+                await pilot.press("escape")
+                app.poll()
+                self.assertIn("PR #8 ⚠ Conflictos", app.last["specs"][0].plain)
+                spawn.assert_not_called()
+                preview.return_value = (oid, branch.base, ())
+                await pilot.click("#check-conflicts")
+                await pilot.pause(.2)
+                self.assertIn("Sin conflictos", str(app.screen.query_one("#comparison-status").content))
+                self.assertFalse(app.screen.query_one("#comparison-agent").display)
+                await pilot.press("escape")
+                spawn.assert_not_called()
+                app.prefs.tool = "claude"
+                preview.return_value = (oid, branch.base, ("app.py",))
+                await pilot.click("#check-conflicts")
+                await pilot.pause(.2)
+                self.assertIn("Claude", str(app.screen.query_one("#comparison-agent").label))
+                await pilot.click("#comparison-agent", offset=(6,1))
+                await pilot.pause(.3)
                 spawn.assert_called_once()
                 path, args = spawn.call_args.args
                 self.assertEqual(path, branch.folder)
+                self.assertEqual(args[0], "/usr/bin/claude")
                 message = args[-1]
-                for word in (review.url, branch.name, "develop", "git merge", "commit", "git push", "sin forzar"):
+                for word in (review.url, branch.name, "develop", "app.py", "Espera mis instrucciones"):
                     self.assertIn(word, message)
-                self.assertNotIn("no hagas commits", message)
                 self.assertEqual(app.store.active({"cx-test"})[0].mode, "resolve")
                 self.assertEqual(git.git(p, "branch", "--show-current"), "main")
                 self.assertEqual(git.git(branch.tree, "rev-parse", "HEAD"), oid)
-                detail.return_value = Review(review.url, branch.name, "develop", oid, "open", False)
-                await pilot.click("#resolve")
-                await pilot.pause(.2)
-                spawn.assert_called_once()
 
     async def test_dashboard_cover(self):
         app = self.app

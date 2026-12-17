@@ -17,7 +17,7 @@ from .specs import BIN, prompt
 from .repository import Branch
 from .preferences import TOOLS
 
-MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre", "create": "Crear", "edit": "Modificar", "develop": "Desarrollar", "resolve": "Resolver conflictos"}
+MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre", "create": "Crear", "edit": "Modificar", "develop": "Desarrollar", "resolve": "Revisar conflictos"}
 
 
 @dataclass(frozen=True)

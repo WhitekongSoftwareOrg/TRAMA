@@ -160,7 +160,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     with Horizontal(id="controls"):
                         yield Button("Modificar", id="edit", classes="secondary", tooltip="Modificar especificación  M")
                         yield Button("Desarrollar", classes="cta", id="develop", tooltip="Desarrollar especificación  D")
-                        yield Button("Resolver conflictos", classes="cta", id="resolve")
+                        yield Button("Comprobar conflictos", classes="secondary", id="check-conflicts")
                         yield Button("Retomar", id="resume", classes="secondary")
                     with Horizontal(classes="tabs", id="docs"):
                         yield Button("‹", id="prev")
@@ -368,8 +368,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             hint = "R Revisar   N Crear"
         if not home and not self.agent and specs.read_only(self.project, self.items):
             hint = "Git · Solo lectura"
-        if not self.agent and self.conflict(self.current):
-            hint = "Resolver conflictos"
         if free:
             hint = "Ctrl+N Nueva sesión"
         self.change("keys", hint if self.view in ("main", "full") else "Esc Volver")
@@ -702,18 +700,16 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.w("branch").tooltip = Text(label + "\n" + str(path))
         for button in ("upload", "make-branch", "pull-request"):
             self.w(button).disabled = self.busy
-        conflict = self.conflict(item) if ready else None
-        self.show(controls=editable or linked or bool(conflict), edit=editable,
-                  develop=editable and not conflict and not self.development(item),
-                  resolve=bool(conflict), resume=linked)
-        self.w("controls").set_class(linked and editable and not conflict, "linked")
-        self.w("controls").set_class(bool(conflict), "conflict")
-        if conflict:
-            button = self.w("resolve")
-            button.label = self.tr("Resolver conflictos")
-            button.disabled = self.busy
-            button.tooltip = Text(self.tr("El agente resolverá los conflictos, hará commit y actualizará la PR.")
-                                  + f"\n#{conflict.number} · {conflict.source} → {conflict.target}")
+        checkable = ready and bool(self.checkable_review(item))
+        self.show(controls=editable or linked or checkable, edit=editable,
+                  develop=editable and not self.development(item),
+                  check_conflicts=checkable, resume=linked)
+        self.w("controls").set_class(linked and editable and not checkable, "linked")
+        self.w("controls").set_class(checkable, "conflict")
+        button = self.w("check-conflicts")
+        button.label = self.tr("Comprobar conflictos")
+        button.disabled = self.busy
+        button.tooltip = self.tr("La comprobación no modifica tus archivos.")
         docs = item.documents()
         self.show(docs=bool(docs), prev=len(docs) > 1, next=len(docs) > 1)
         if docs:
@@ -754,7 +750,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.poll()
         if resume and key and self.current and self.current.kind != "archive":
             agent = self.preferred_agent(self.current)
-            if (agent and not self.conflict(self.current)
+            if (agent and not self.checkable_review(self.current)
                     and (agent.name in self.waiting or agent.mode == "develop" and agent.name not in self.failed)):
                 self.connect(agent)
                 return
@@ -905,12 +901,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if mode == "create" and not description and not attachments:
             self.push_screen(NewSpec(), self.submit_spec)
             return
-        conflict = self.conflict(self.current)
         if mode == "resolve":
-            if not conflict or self.current.kind == "draft" or self.agent or len(self.screen_stack) != 1:
+            if not description or not self.checkable_review(self.current) or self.agent or len(self.screen_stack) != 1:
                 return
-        elif mode != "create" and (not self.current or self.current.kind in ("archive", "draft")
-                                   or (mode == "develop" and conflict)):
+        elif mode != "create" and (not self.current or self.current.kind in ("archive", "draft")):
             return
         if mode == "develop" and (running := self.development(self.current)):
             self.connect(running)
@@ -935,7 +929,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             item = self.current if mode != "create" else None
             branch = await self.workspace(item)
             if mode == "resolve":
-                description = await self.resolution_context(branch, conflict)
                 generated = ()
             else:
                 generated = await asyncio.to_thread(specs.prepare, branch.folder, self.prefs.tool, self.prefs.language)
@@ -1050,7 +1043,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     self.action_specs()
             case "baseline":
                 self.action_baseline()
-            case "begin" | "create" | "edit" | "develop" | "resolve":
+            case "check-conflicts":
+                self.action_check_conflicts()
+            case "begin" | "create" | "edit" | "develop":
                 await self.launch("create" if id == "begin" else id)
             case "home" | "clone" | "add" | "expand" | "progress" | "quit" | "free" | "shell" | "upload":
                 await self.run_action(id)

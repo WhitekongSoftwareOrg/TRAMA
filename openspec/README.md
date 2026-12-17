@@ -54,6 +54,8 @@ La columna de cierre enlaza el plan de tareas y la propuesta de cada cambio. Las
 
 - [Sesiones libres e integración](changes/archive/2026-12-17-sesiones-e-integracion/proposal.md) · [✓ 6/6](changes/archive/2026-12-17-sesiones-e-integracion/tasks.md) · [Sesiones](specs/sesiones/spec.md) · [Publicación Git](specs/publicacion-git/spec.md)
 
+- [Comprobar conflictos](changes/archive/2026-12-17-comprobar-conflictos/proposal.md) · [✓ 4/4](changes/archive/2026-12-17-comprobar-conflictos/tasks.md) · [Publicación Git](specs/publicacion-git/spec.md) · [Pruebas](../tests/test_reviews.py)
+
 ## Trabajar con el siguiente cambio
 
 - Consulta la capacidad vigente en `specs/<capacidad>/spec.md`. Usa **N** para un cambio nuevo o **M** para proponer una modificación.
