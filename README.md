@@ -210,6 +210,8 @@ Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina su proce
 | En revisión | Todas las tareas están marcadas y el cambio sigue sin archivar. |
 | ✓ Hecha | El cambio está archivado en OpenSpec. |
 
+**Cerrar un cambio importado.** Si sincronizas una propuesta con 3/3 tareas marcadas, en **Cambios** aparecerá **En revisión**. Abre su detalle en una copia editable y pulsa **Marcar como completada**. Trama vuelve a leer las tareas, valida el cambio y ensaya la sincronización. Si todo encaja, OpenSpec incorpora los requisitos a **Vigentes** y archiva la propuesta, que pasa a **Hecha**. No hace falta una rama propia ni una sesión de agente. Si hay un conflicto, corrige el delta y vuelve a intentarlo.
+
 La detección de preguntas y actividad depende del texto visible en cada terminal. Los avisos de escritorio y sonido requieren las herramientas opcionales. El archivado se comprueba por separado y puede generar un sonido incluso después de salir de Trama.
 
 **F3 Sesiones** busca en los historiales locales por título, agente, proyecto, ruta, especificación o identificador. Recupera la terminal activa si existe. Para una conversación guardada, intenta abrir su proyecto y su especificación. Si falta la asociación, abre una pestaña libre. La reanudación requiere el registro local y la CLI correspondiente.

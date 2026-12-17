@@ -14,7 +14,7 @@ from textual.css.scalar import Scalar
 from textual.containers import Vertical, Horizontal, VerticalScroll, Center
 from textual.widgets import Button, Link, Static
 
-from . import specs, repository as git
+from . import completion, specs, repository as git
 from .git_ui import GitPanel
 from .spec_table import SpecList
 from .agents import Store, Tmux
@@ -97,6 +97,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.listed = []
         self.agents = []
         self.catalogs = {}
+        self.closing_roots = set()
         self.projects = []
         self.recent = []
         self.saved = []
@@ -178,6 +179,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                         yield Button("Desarrollar", classes="cta", id="develop", tooltip="Desarrollar especificación  D")
                         yield Button("Comprobar conflictos", classes="secondary", id="check-conflicts")
                         yield Button("Retomar", id="resume", classes="secondary")
+                    yield Button("Marcar como completada", id="complete", classes="secondary")
                     with Horizontal(classes="tabs", id="docs"):
                         yield Button("‹", id="prev")
                         yield Static("", id="document", markup=False)
@@ -260,7 +262,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.bottom = self.w("shell-terminal")
         self.w("scenery").start_playback()
         self.labels = {}
-        for id in ("home", "settings", "quit", "add", "first", "create", "edit", "develop", "resume",
+        for id in ("home", "settings", "quit", "add", "first", "create", "edit", "develop", "resume", "complete",
                    "close-dead", "upload", "begin", "projects-label",
                    "first-copy", "hint", "specs-label", "activity-label", "progress-head",
                    "copy-shell", "paste-shell", "hide-shell",
@@ -737,6 +739,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.track_change(item)
         self.render_trail(item)
         self.render_tasks(item)
+        can_close = bool(item and not locked and item.kind == "changes" and item.plan_complete)
+        self.show(complete=can_close)
+        if can_close:
+            self.w("complete").disabled = item.path.parents[2].resolve() in self.closing_roots
         if not item:
             self.change("summary", Text(self.tr("Esperando especificación…" if self.agent else "Sin selección"), self.tones["muted"]))
             return
@@ -1135,11 +1141,37 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if event.index < len(self.listed):
             self.select(self.listed[event.index].key)
 
+    def complete_change(self):
+        item = self.current
+        if (not item or item.kind != "changes" or not item.plan_complete or self.agent
+                or specs.read_only(self.project, self.items)):
+            return
+        root = item.path.parents[2].resolve()
+        if root in self.closing_roots:
+            return
+        self.closing_roots.add(root)
+        self.w("complete").disabled = True
+        self.run_worker(self.finish_change(root, item.name))
+
+    async def finish_change(self, root, name):
+        try:
+            await asyncio.to_thread(completion.complete, root, name)
+        except ERRORS as error:
+            self.notify(f"{name} · {self.tr('No se pudo completar el cambio.')} {self.tr(str(error))}",
+                        severity="error")
+        else:
+            self.notify(f"{name} · {self.tr('Cambio archivado.')}")
+        finally:
+            self.closing_roots.discard(root)
+            self.poll()
+
     async def on_button_pressed(self, event):
         id = event.button.id
         match id:
             case "prev-tab" | "next-tab":
                 self.action_cycle(-1 if id == "prev-tab" else 1)
+            case "complete":
+                self.complete_change()
             case "history-filter":
                 self.cycle_history()
             case "copy-doc":
