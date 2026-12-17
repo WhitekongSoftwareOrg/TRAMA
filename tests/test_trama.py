@@ -10,10 +10,11 @@ from unittest.mock import patch
 from rich.cells import cell_len
 from textual import events
 
-from panel import specs
+from panel import repository as git, specs
 from panel.repository import Branch
 from panel.agents import Agent, Store
 from panel.app import Trama
+from panel.pulls import Forge
 from panel.widgets import Folder, NewSpec
 from panel.recent import SessionHistory
 
@@ -1402,6 +1403,105 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     await pilot.press("down")
                 await pilot.press("up")
                 self.assertEqual(table.highlighted_option.id, app.listed[-1].key)
+    async def test_all_prioritizes_pending_then_unmerged_local_work(self):
+        app = self.app()
+        p = self.project
+        git.configure(p, "Demo", "demo@example.org")
+        # The store returns managed archives before current specs. The previous
+        # All order was A B C D E F G, while Changes keeps the store order.
+        items = [
+            specs.Spec("changes", "A", p, ((True, "one"), (False, "two"))),
+            specs.Spec("changes", "B", p, ((False, "one"),)),
+            specs.Spec("changes", "C", p, ((True, "one"),)),
+            specs.Spec("changes", "D", p),
+            specs.Spec("archive", "F", p, branch="spec/f"),
+            specs.Spec("archive", "G", p, branch="spec/g"),
+            specs.Spec("specs", "E", p),
+        ]
+        branches = {s.branch: git.Branch(s.branch, p, p, "", ()) for s in items if s.branch}
+
+        def order():
+            return "".join(s.title for s in app.listed)
+
+        with patch.object(app.store, "catalog", return_value=items), \
+                patch.object(app.store, "branches", return_value=branches), patch.object(app, "update_git"):
+            async with app.run_test(size=(120, 34)) as pilot:
+                app.open_project(p)
+                self.assertEqual(order(), "BDACEFG")
+                self.assertEqual(app.current.title, "B")
+                app.git_states = {
+                    "spec/f": git.CatalogState("Sin publicar", "En main", True, True),
+                    "spec/g": git.CatalogState("Sin publicar", "En main", False, True),
+                }
+                app.poll()
+                self.assertEqual(order(), "BDGACEF")
+                self.assertEqual(len({s.key for s in app.listed}), len(items))
+                self.assertIn("En main", app.last["specs"][2].plain)
+                await pilot.pause()
+                await pilot.click("#changes")
+                self.assertEqual(order(), "ABCDFG")
+                await pilot.click("#base")
+                self.assertEqual(order(), "E")
+                await pilot.click("#all")
+                self.assertEqual(order(), "BDGACEF")
+                for integrated, pending in ((False, False), (None, True), (False, None)):
+                    app.git_states["spec/g"] = git.CatalogState("Rama local", "En main", integrated, pending)
+                    app.poll()
+                    self.assertEqual(order(), "BDACEFG")
+
+    async def test_focused_selection_follows_confirmed_push(self):
+        app = self.app()
+        p = self.project
+        git.configure(p, "Demo", "demo@example.org", "https://github.com/org/demo.git")
+        write_change(p, "active")
+        git.git(p, "add", ".")
+        git.git(p, "commit", "-qm", "Initial")
+        branch = git.create_branch(p, app.store.home)
+        app.store.save_branch(p, branch)
+        folder = write_change(branch.folder, "finished")
+        (folder / "tasks.md").write_text("- [x] Finished work")
+        (folder.parent / "archive").mkdir()
+        folder.rename(folder.parent / "archive/2026-01-01-finished")
+        git.git(branch.tree, "add", ".")
+        git.git(branch.tree, "commit", "-qm", "Archived")
+        plan = git.preview(branch, "origin")
+
+        async def wait_for_status():
+            async with asyncio.timeout(5):
+                while app.checking or app.reading_status:
+                    await asyncio.sleep(.02)
+
+        with patch.object(app, "poll_bases"), patch.object(Forge, "reviews", return_value={}), \
+                patch.object(Forge, "find", return_value=""), patch.object(git, "publish", return_value=plan.head), \
+                patch.object(git, "probe", return_value=git.Access("origin", heads={})) as probe:
+            async with app.run_test(size=(120, 34)) as pilot:
+                app.open_project(p)
+                await wait_for_status()
+                app.select(branch.key)
+                await pilot.pause()
+                self.assertEqual(app.listed[0].key, branch.key)
+                await pilot.click("#next")
+                widget = app.w("specs")
+                widget.focus()
+                self.assertEqual(widget.highlighted, 0)
+                document = app.last["markdown"]
+                self.assertEqual(document, (branch.key, 1, "- [x] Finished work"))
+                probe.return_value = git.Access("origin", heads={branch.name: plan.head})
+                await app.send_branch(plan).wait()
+                await wait_for_status()
+                app.poll()
+                await pilot.pause()
+                self.assertEqual(app.focused, widget)
+                self.assertEqual(widget.highlighted, 1)
+                self.assertEqual(app.listed[1].key, branch.key)
+                self.assertEqual(app.current.key, branch.key)
+                self.assertEqual(app.last["markdown"], document)
+                self.assertEqual(app.last["map"][1], 1)
+                self.assertIn("Sincronizada", app.last["specs"][1].plain)
+                await pilot.click("#map", offset=(0, 0))
+                self.assertEqual(app.current.title, "active")
+                await pilot.click("#map", offset=(2, 0))
+                self.assertEqual(app.current.key, branch.key)
 
     async def test_mixed_project(self):
         write_change(self.project)

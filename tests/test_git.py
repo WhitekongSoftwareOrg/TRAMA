@@ -41,6 +41,32 @@ class Repo:
 
 
 class BranchTests(Repo, unittest.TestCase):
+    def test_pending_push_requires_github_and_verified_local_work(self):
+        self.configured()
+        branch = git.create_branch(self.project, self.state)
+        git.git(branch.tree, "commit", "--allow-empty", "-qm", "change")
+        head = git.git(branch.tree, "rev-parse", "HEAD")
+        newer = git.git(self.project, "commit-tree", "HEAD^{tree}", "-p", head, "-m", "remote")
+
+        def state(heads, github=True):
+            return branch.state(git.Access("origin", heads=heads), revision=branch.base, github=github)
+
+        self.assertIs(state({}).pending_push, True)
+        self.assertIs(state({branch.name: branch.base}).pending_push, True)
+        self.assertIs(state({branch.name: newer}).pending_push, False)
+        self.assertIsNone(state({branch.name: "a" * 40}).pending_push)
+        self.assertIsNone(state(None).pending_push)
+        self.assertIsNone(state({}, github=False).pending_push)
+        self.assertIsNone(branch.state(git.Access()).pending_push)
+        published = {branch.name: head}
+        (branch.tree / ".env").write_text("private")
+        self.assertIs(state(published).pending_push, False)
+        (branch.tree / "archivo").write_text("modified")
+        self.assertIs(state(published).pending_push, True)
+        self.assertIs(state(published).integrated, False)
+        self.assertIsNone(state(published, github=False).pending_push)
+        self.assertIsNone(state(None).pending_push)
+
     def test_missing_github_credentials(self):
         for prompt in ("Username for 'https://github.com'", "Password for 'https://sam@github.com'"):
             error = f"fatal: could not read {prompt}: terminal prompts disabled".encode()

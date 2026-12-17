@@ -184,6 +184,10 @@ Selecciona la propuesta y pulsa **D · Desarrollar**. Trama crea automáticament
 
 Con **F4** revisas el avance. Si el agente pide una decisión, **F11** te lleva a la pregunta. Al terminar las pruebas y la validación, el agente debe sincronizar los requisitos con `openspec/specs/` y archivar la propuesta. El cambio archivado aparece como **Hecha** en esa copia. La integración en `develop` todavía está pendiente.
 
+En **Todas**, la lista y el mapa muestran primero las especificaciones en estado **Pendiente**. Después aparecen las que figuran como **Hecha** y tienen trabajo que aún falta integrar en la base elegida y subir a GitHub. Puede tratarse de una rama sin publicar, commits locales o archivos modificados que se pueden subir. El resto queda al final, incluidos los casos en que Git no puede confirmar ambas condiciones. Cada grupo conserva su orden anterior. **Cambios** y **Vigentes** mantienen su orden habitual.
+
+Por ejemplo, si **Reservar butacas** y **Avisar de vacantes** ya están archivadas y ambas siguen fuera de `develop`, la primera aparece en el segundo grupo si tiene commits por subir. Si la segunda ya está sincronizada con GitHub, queda en el grupo general. Al subir la primera, la selección y el documento abierto siguen a la misma especificación.
+
 ### 4. Revisa y fusiona
 
 1. **F8 · Rama completa.** Comprueba los archivos y el parche desde el inicio de la rama. Revisa también los requisitos y las pruebas. **Sin commit** acota la vista a los archivos pendientes.

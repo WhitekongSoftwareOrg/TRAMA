@@ -1,5 +1,7 @@
 """Git configuration, branch indicators and the explicit publication action."""
 import asyncio
+from dataclasses import dataclass
+from pathlib import Path
 from time import monotonic
 import re
 
@@ -205,6 +207,24 @@ class ReviewPush(ModalScreen[bool]):
         self.dismiss(event.button.id == "publish")
 
 
+@dataclass(frozen=True)
+class BranchContext:
+    epoch: int
+    project: Path
+    selected: str
+    checkout: str
+    access: git.Access
+    forge: Forge | None
+
+    def revision(self):
+        try:
+            revision = git.git(self.project, "--no-lazy-fetch", "rev-parse", "--verify",
+                               "--end-of-options", (self.selected or "HEAD") + "^{commit}", optional=True)
+        except (git.GitError, OSError):
+            revision = None
+        return revision
+
+
 class GitPanel:
     def reset_git(self):
         self.base_ref = ""
@@ -212,6 +232,7 @@ class GitPanel:
         self.next_checkout = 0
         self.branches = {}
         self.git_states = {}
+        self.status_context = None
         self.branch_details = {}
         self.remote_url = ""
         self.status_cache = {}
@@ -409,10 +430,16 @@ class GitPanel:
             except git.GitError as exc:
                 self.git_warning = str(exc)
                 self.next_probe = now + 60
+        context = self.branch_context()
+        if context != self.status_context:
+            self.status_context = context
+            self.git_states.clear()
+            self.next_status = 0
+            self.reading_status = False
         if self.branches and not self.reading_status and now >= self.next_status:
             self.reading_status = True
             self.next_status = now + 3
-            self.branch_states(self.git_epoch, self.branches, self.access)
+            self.branch_states(self.status_context, self.branches)
         warning = self.git_warning or self.access.warning
         if not warning and not self.access.remote:
             warning = ("⚠ Sin remoto · F9 Ajustes → Git" if (self.project / ".git").exists() or specs.bare(self.project)
@@ -489,25 +516,32 @@ class GitPanel:
             self.review_due[forge, name] = due
         self.next_status = 0
 
+    def branch_context(self):
+        return BranchContext(self.git_epoch, self.project, self.base_ref, "" if self.base_ref else self.checkout,
+                             self.access, self.forge)
+
     @work(exclusive=True, group="git-status", exit_on_error=False)
-    async def branch_states(self, epoch, branches, access):
+    async def branch_states(self, context, branches):
         reviews = self.reviews.copy()
+        access = context.access
 
         def inspect():
+            revision = context.revision()
+            github = bool(context.forge and context.forge.github)
             states = {name: b.inspect(access) for name, b in branches.items()}
-            main = {name: b.main_status(access, states[name], reviews.get(name)) for name, b in branches.items()}
-            return states, main
+            catalog = {name: b.state(access, reviews.get(name), revision=revision,
+                                     github=github, details=states[name]) for name, b in branches.items()}
+            return states, catalog
 
-        states, main = await asyncio.to_thread(inspect)
-        if self.is_running and epoch == self.git_epoch:
-            self.reading_status = False
-            if access != self.access:
-                self.next_status = 0
-                self.update_git()
-                return
+        try:
+            states, catalog = await asyncio.to_thread(inspect)
+        finally:
+            if context is self.status_context:
+                self.reading_status = False
+        if self.is_running and context is self.status_context and context == self.branch_context():
             self.branch_details = states
-            self.main_states = main
-            self.git_states = {name: state.label for name, state in states.items()}
+            self.main_states = {name: state.main for name, state in catalog.items()}
+            self.git_states = catalog
             self.track_change(self.current)
             self.render_trail(self.current)
 
@@ -589,7 +623,8 @@ class GitPanel:
             return "Solo lectura"
         if not item.branch:
             return "Sin rama propia"
-        status = self.git_states.get(item.branch, "Rama local")
+        state = self.git_states.get(item.branch)
+        status = state.status if state else "Rama local"
         if status == "Sin publicar" and item.branch in self.reviews:
             return "Sin rama remota"
         return status
@@ -619,7 +654,8 @@ class GitPanel:
         self.push_screen(ConflictDialog(branch, remote, self.forge, url, self.reviews.get(branch.name)), open_agent)
 
     def integration_label(self, item):
-        main = self.main_states.get(item.branch, "main sin comprobar")
+        state = self.git_states.get(item.branch)
+        main = state.main if state else self.main_states.get(item.branch, "main sin comprobar")
         label = Text("✓ " if main == "En main" else "· ")
         label.append(self.tr(main), self.tones["finished" if main == "En main" else "muted"])
         review = self.reviews.get(item.branch)

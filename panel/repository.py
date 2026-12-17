@@ -197,6 +197,14 @@ def probe(project, target):
 
 
 @dataclass(frozen=True)
+class CatalogState:
+    status: str
+    main: str
+    integrated: bool | None = None
+    pending_push: bool | None = None
+
+
+@dataclass(frozen=True)
 class BranchState:
     head: str = ""
     dirty: bool = False
@@ -259,6 +267,38 @@ class Branch:
 
     def status(self, access):
         return self.inspect(access).label
+
+    def integrated_into(self, revision, head, dirty, review):
+        if not revision:
+            return None
+        if dirty:
+            return False
+        ancestor = git(self.tree, "--no-lazy-fetch", "merge-base", head, revision, optional=True)
+        if ancestor == head:
+            return True
+        # Squash and rebase change hashes. Only the exact submitted revision counts.
+        if (review and review.state == "merged" and review.head == head
+                and re.fullmatch(r"[a-f0-9]{40,64}", review.merge_commit)):
+            merged = git(self.tree, "--no-lazy-fetch", "merge-base", review.merge_commit, revision, optional=True)
+            if merged == review.merge_commit:
+                return True
+            if not merged:
+                return None
+        return False if ancestor else None
+
+    def state(self, access, review=None, *, revision=None, github=False, details=None):
+        details = details or self.inspect(access)
+        pending = integrated = None
+        if details.head:
+            integrated = self.integrated_into(revision, details.head, details.dirty, review)
+            if github and access.remote and access.heads is not None:
+                if details.publication == "unpublished":
+                    pending = True
+                elif details.publication == "matching":
+                    pending = details.dirty
+                elif details.counts:
+                    pending = details.dirty or not details.counts.startswith("↑0 ")
+        return CatalogState(details.label, self.main_status(access, details, review), integrated, pending)
 
     def inspect(self, access):
         try:

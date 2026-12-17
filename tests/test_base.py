@@ -6,7 +6,8 @@ from unittest.mock import patch
 
 from panel import base
 from panel.app import Trama
-from panel.repository import GitError, configure, create_branch, git
+from panel.pulls import Forge
+from panel.repository import Access, GitError, configure, create_branch, git
 
 
 class Projects:
@@ -141,6 +142,45 @@ class BaseTests(Projects, unittest.TestCase):
 
 
 class BaseUI(Projects, unittest.IsolatedAsyncioTestCase):
+    async def test_branch_states_follow_selected_base_and_ignore_late_results(self):
+        app = Trama(self.root / "data")
+        self.addCleanup(app.store.db.close)
+        p = self.project
+        branch = create_branch(p, app.store.home)
+        git(branch.tree, "commit", "--allow-empty", "-qm", "change")
+        head = git(branch.tree, "rev-parse", "HEAD")
+        git(p, "branch", "develop")
+        git(p, "merge", "--ff-only", branch.name)
+        git(p, "remote", "set-url", "--push", "origin", "git@github.com:org/demo.git")
+        with patch.object(app, "poll_bases"), patch.object(app, "probe_access"):
+            async with app.run_test() as pilot:
+                app.open_project(p)
+                await pilot.pause()
+                app.access = Access("origin", heads={"main": head})
+                app.branches = {branch.name: branch}
+
+                async def check(ref, expected):
+                    app.base_ref = ref
+                    app.update_git()
+                    await app.workers.wait_for_complete()
+                    state = app.git_states[branch.name]
+                    self.assertIs(state.integrated, expected)
+                    self.assertIs(state.pending_push, True)
+                    self.assertEqual(state.main, "En main")
+
+                await check("refs/heads/develop", False)
+                old = app.status_context
+                await check("refs/heads/main", True)
+                await app.branch_states(old, app.branches).wait()
+                self.assertIs(app.git_states[branch.name].integrated, True)
+                await check("refs/remotes/origin/topic", False)
+                await check("", True)
+                await check("refs/heads/missing", None)
+                app.forge = Forge.parse("https://gitlab.com/org/demo")
+                app.update_git()
+                await app.workers.wait_for_complete()
+                self.assertIsNone(app.git_states[branch.name].pending_push)
+
     async def test_updates_catalog_and_checks_inactive_tabs(self):
         app = Trama(self.root / "data")
         self.addCleanup(app.store.db.close)

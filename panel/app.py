@@ -491,6 +491,20 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             return "Espera respuesta"
         return item.state(any(a.name in self.working for a in self.linked(item)))
 
+    def catalog_order(self, item):
+        # Use OpenSpec progress before transient agent badges or translation.
+        progress = item.state()
+        state = self.git_states.get(item.branch)
+        if progress == "Pendiente":
+            priority = 0
+        elif (progress == "Hecha" and item.branch and state
+              and state.integrated is False and state.pending_push is True):
+            priority = 1
+        else:
+            priority = 2
+        # Keep the previous archive-last order within each stable group.
+        return priority, item.kind == "archive"
+
     def preferred_agent(self, item):
         linked = self.linked(item)
         for group in (self.waiting, self.working, self.completed):
@@ -665,7 +679,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             if not self.in_category(item):
                 self.category = "all"
         if self.category == "all":
-            category = sorted(self.items, key=lambda s: s.kind == "archive")
+            category = sorted(self.items, key=self.catalog_order)
         else:
             category = [s for s in self.items if self.in_category(s)]
         self.listed = specs.search(category, self.active_page.query, self.search_cache)
