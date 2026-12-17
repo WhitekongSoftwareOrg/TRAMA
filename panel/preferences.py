@@ -14,7 +14,7 @@ from textual.color import Color
 from textual.theme import Theme
 from textual.containers import Vertical, Horizontal, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Select, Static, Button, Input
+from textual.widgets import Select, Static, Button, Input, Checkbox
 
 PALETTES = json.loads(Path(__file__).with_name("palettes.json").read_text())
 DEFAULT_THEME = "GitHub Dark"
@@ -53,6 +53,7 @@ class Preferences:
     services: int = 32
     accent: str = DEFAULT_ACCENT
     font_size: int = 0
+    full_permissions: bool = False
 
     @classmethod
     def load(cls, home):
@@ -206,6 +207,10 @@ class Settings(ModalScreen[Preferences]):
                              allow_blank=False, id="pick-tool", disabled=not choices, compact=True)
                 self.available = available
                 yield Static("", id="installed-tools")
+                yield Checkbox(tr("Permisos totales por defecto"), prefs.full_permissions,
+                               id="full-permissions", compact=True)
+                yield Static(tr("En todos los proyectos, el agente podría ejecutar comandos y modificar "
+                                "archivos fuera del proyecto sin confirmación."), id="permission-warning")
                 yield Static(tr("Idioma"), classes="field")
                 yield Select([("Español", "es"), ("English", "en")], value=prefs.language,
                              allow_blank=False, id="pick-language", compact=True)
@@ -222,6 +227,10 @@ class Settings(ModalScreen[Preferences]):
             with Horizontal(classes="row"):
                 yield Button(tr("Cancelar"), id="cancel")
                 yield Button(tr("Guardar"), id="save-settings", classes="cta")
+
+    def on_checkbox_changed(self, event):
+        if event.value:
+            self.query_one("#permission-warning").scroll_visible(animate=False)
 
     def on_select_changed(self, event):
         if event.select.id in ("pick-theme", "pick-accent"):
@@ -265,6 +274,7 @@ class Settings(ModalScreen[Preferences]):
             return
         values = asdict(self.app.prefs)
         values["accent"] = self.accent
+        values["full_permissions"] = self.query_one("#full-permissions", Checkbox).value
         values["font_size"] = self.query_one("#pick-size", Select).value
         for key in ("theme", "tool", "language", "font"):
             values[key] = self.query_one("#pick-" + key, Select).value

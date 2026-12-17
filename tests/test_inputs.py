@@ -70,11 +70,28 @@ class Inputs(unittest.TestCase):
             with Image.open(images[0]) as image:
                 self.assertEqual(image.size,(16,16))
             mux = Tmux('dummy')
-            with patch.object(mux,'spawn') as spawn, patch('shutil.which',return_value='codex'):
+            with patch.object(mux,'spawn') as spawn, patch('shutil.which',side_effect=lambda tool: tool):
                 mux.start(home,'create','',message,images=images)
                 args = spawn.call_args.args[1]
                 self.assertIn('--image='+str(images[0]),args)
                 self.assertIn('openspec-propose',args[-1])
+                with patch("panel.agents.supports_full_permissions", return_value=True):
+                    mux.start(home, "create", "", message, images=images, full_permissions=True)
+                    cwd, args = spawn.call_args.args
+                    self.assertEqual(cwd, home)
+                    self.assertEqual(args[:-1], ["codex", "--no-daemon", "-C", str(home),
+                                     "--dangerously-bypass-approvals-and-sandbox", "--image="+str(images[0]), "--"])
+                    self.assertIn(message, args[-1])
+                    self.assertIn("No implementes código", args[-1])
+                    for phase, skill in (("create", "propose"), ("edit", "update-change"), ("develop", "apply-change")):
+                        mux.start(home, phase, "changes/demo", message, tool="opencode", full_permissions=True)
+                        cwd, args = spawn.call_args.args
+                        self.assertEqual(cwd, home)
+                        self.assertEqual(args[1:-1], ["--auto", "--prompt"])
+                        self.assertIn(f"openspec-{skill}/SKILL.md", args[-1])
+                        self.assertIn("Empieza ahora" if phase == "develop" else "No implementes código", args[-1])
+                        if phase == "create":
+                            self.assertIn(message, args[-1])
             long_text = 'ñ'*30000
             message,_ = prepare_inputs(home,long_text,[],'es')
             self.assertLess(len(message),1000)

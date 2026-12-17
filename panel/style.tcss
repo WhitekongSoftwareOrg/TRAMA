@@ -219,6 +219,8 @@ Divider:hover, Divider.drag { background: $accent; color: $ink; }
 #settings-scroll SelectOverlay > .option-list--option-highlighted {
     background: $selected-row; color: $accent; text-style: bold;
 }
+#full-permissions { margin-top: 1; }
+#permission-warning { color: $warning; height: auto; }
 #swatches { height: 1; }
 .dialog { border: round $primary; }
 .dialog .heading { color: $accent; }
