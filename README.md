@@ -1,0 +1,229 @@
+<p align="center">
+  <img src="desktop/trama.svg" width="92" alt="Logotipo de Trama">
+</p>
+
+<h1 align="center">Trama</h1>
+
+<p align="center">
+  <strong>De una idea a una pull request, desde la terminal.</strong><br>
+  Proyectos, especificaciones OpenSpec y agentes de IA en un mismo espacio de trabajo para Linux.
+</p>
+
+<p align="center">
+  <a href="#instalación">Instalación</a> ·
+  <a href="#primera-especificación">Primer cambio</a> ·
+  <a href="#atajos">Atajos</a> ·
+  <a href="docs/manual.md">Manual completo</a> ·
+  <a href="openspec/README.md">OpenSpec de Trama</a>
+</p>
+
+![Trama con la propuesta de reserva de butacas, su rama Git y tres de cinco tareas completadas](docs/especificacion.png)
+
+En **Lumbre**, un teatro ficticio, dos personas intentan reservar la misma butaca. ¿Qué debería ocurrir? En Trama puedes escribir la regla, pedir a un agente que la desarrolle y revisar el cambio en su propia rama. Mientras trabaja, puedes cambiar de proyecto. Si necesita una decisión, **F11** te devuelve a la conversación.
+
+Las capturas proceden de la interfaz de Trama con proyectos de demostración, un repositorio Git temporal y datos simulados de sesiones y servicios.
+
+## Qué puedes hacer
+
+| Área | Funciones |
+| --- | --- |
+| Proyectos | Añadir carpetas, clonar por URL, abrir pestañas y recuperar sesiones recientes. |
+| OpenSpec | Leer requisitos, propuestas, diseños y tareas. Importar especificaciones, crear cambios y documentar con Codex lo que ya existe. |
+| Agentes | Elegir entre Codex, Claude Code, Pi y OpenCode. Desarrollar en paralelo, retomar conversaciones y abrir sesiones libres. |
+| Seguimiento | Ver tareas, porcentaje y mapa de actividad. Recibir avisos de preguntas, fin de turno y archivado. |
+| Git | Elegir rama de origen, aislar cambios en `worktrees`, consultar diferencias, subir ramas y abrir pull requests. |
+| Entorno | Abrir una shell, explorar archivos, consultar puertos y ver contenedores Docker en ejecución. |
+| Interfaz | Usar teclado y ratón, redimensionar paneles, cambiar tema, acento, idioma, fuente y tamaño. |
+
+## Instalación
+
+### Requisitos
+
+- **Linux**, Bash, Git con `worktree`, [tmux](https://github.com/tmux/tmux/wiki) y [uv](https://docs.astral.sh/uv/getting-started/installation/) para gestionar Python **3.11 o posterior**.
+- **Node.js 22.20 o posterior** con npm. Trama instala su propia versión de OpenSpec con el archivo de bloqueo.
+- Para trabajar con IA, instala y autentica al menos una CLI disponible en el `PATH`. En **F9 → Agente** verás cuáles ha encontrado Trama. Puedes explorar documentos sin iniciar un agente.
+
+| Agente | Ejecutable | Para qué se utiliza |
+| --- | --- | --- |
+| [Codex](https://github.com/openai/codex) | `codex` | Propuestas, desarrollo, sesiones libres y revisión inicial de proyectos. Requiere soporte para `--no-daemon`. |
+| [Claude Code](https://github.com/anthropics/claude-code) | `claude` | Propuestas, desarrollo, sesiones libres e historial. |
+| [Pi](https://pi.dev/) | `pi` | Propuestas, desarrollo, sesiones libres e historial. |
+| [OpenCode](https://opencode.ai/) | `opencode` | Propuestas, desarrollo, sesiones libres e historial. |
+
+Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
+
+### Ejecutar desde el código fuente
+
+```bash
+git clone https://github.com/WhitekongSoftwareOrg/TRAMA.git
+cd TRAMA
+./trama
+```
+
+Si utilizas SSH, la URL de clonación es `git@github.com:WhitekongSoftwareOrg/TRAMA.git`. La primera ejecución necesita conexión para instalar las dependencias en `.venv/` y `node_modules/`. Para mantener la ventana de terminal actual incluso si hay una fuente compatible configurada, ejecuta `TRAMA_FONT_ACTIVE=1 ./trama`.
+
+### Instalar como aplicación de escritorio
+
+El instalador para **Wayland** necesita Foot, `rsvg-convert`, `gtk-update-icon-cache` y `desktop-file-utils`. Instala **JetBrains Mono** y Fontconfig para usar la tipografía prevista. También se reconoce JetBrainsMono Nerd Font. Si faltan ambas, se conserva la fuente del terminal.
+
+```bash
+# Desde el directorio TRAMA, sin sudo
+./scripts/install.sh
+~/.local/bin/trama
+```
+
+Busca **Trama** en tu lanzador de aplicaciones. El instalador crea una copia independiente en `~/.local/opt/trama`, el comando `~/.local/bin/trama`, el archivo de escritorio y el icono. Para usar `trama` desde cualquier carpeta, incluye `~/.local/bin` en tu `PATH`.
+
+Para actualizar la copia instalada, vuelve al clon original y ejecuta lo siguiente.
+
+```bash
+git pull --ff-only
+./scripts/install.sh
+```
+
+Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama para usar la versión nueva.
+
+<details>
+<summary>Dependencias opcionales por función</summary>
+
+| Función | Herramientas |
+| --- | --- |
+| Pegar imágenes y archivos | `wl-clipboard` en Wayland o `xclip` en X11 |
+| Abrir archivos en su aplicación | `xdg-open` |
+| Consultar puertos y contenedores | `ss` de iproute2 y, opcionalmente, `docker ps` con permisos de usuario |
+| Avisos del escritorio y sonido | `notify-send`, sonidos freedesktop y `pw-play` o `paplay` |
+| Crear solicitudes por API | `gh` para GitHub.com o `glab` para GitLab.com, con sesión iniciada |
+| Elegir fuente y tamaño en una ventana nueva | Foot en Wayland, Kitty, Ghostty o Alacritty |
+
+</details>
+
+## Primera especificación
+
+![Inicio de Trama con las carpetas de Lumbre y el historial de los cuatro agentes](docs/inicio.png)
+
+1. **Abre el proyecto.** Pulsa **A** para añadir una carpeta o **C** para clonar desde una URL HTTPS o SSH. Si falta la identidad Git, configura el nombre y el correo en **F9 → Git**. Comprueba el acceso al remoto antes de publicar.
+2. **Elige la base.** Pulsa **⑂ Base** en la barra superior. En el ejemplo usamos `develop`. Las ramas que ya existen conservan su origen.
+3. **Escribe la propuesta.** Pulsa **N**, describe el objetivo y envíalo con **Ctrl+S** o **Ctrl+Intro**. Puedes pegar texto o imágenes con **Ctrl+V** y adjuntar documentos con **Ctrl+O**. Trama prepara los archivos de OpenSpec que falten y pide al agente que se limite a planificar.
+4. **Lee y ajusta.** Con **F2** vuelves a la especificación. Recorre la propuesta, el diseño, los requisitos y las tareas. Usa **M** si quieres modificar el plan.
+5. **Desarrolla.** Pulsa **D** para iniciar directamente la implementación. La confianza en la carpeta y los permisos de las herramientas dependen de la CLI. El agente recibe instrucciones para probar, actualizar las tareas, validar y archivar el cambio.
+6. **Revisa.** Abre **F8**, selecciona un archivo y comprueba el diff. **U** abre la revisión de subida. **P** prepara una pull request. Confirmar la publicación es una acción explícita.
+
+> **Ejemplo de petición**
+>
+> Dos personas pueden elegir la butaca B12 a la vez. Solo la primera podrá bloquearla durante cinco minutos. Si cancela o vence el plazo, la siguiente podrá reservarla. Incluye escenarios para los tres casos.
+
+### Si el proyecto ya existe
+
+- **Con OpenSpec.** Selecciona la raíz o una carpeta dentro de `openspec/`. **Todas** reúne cambios activos, archivados y especificaciones vigentes. Trama puede consultar los documentos de `HEAD` en modo de solo lectura cuando falta la copia local.
+- **Sin especificaciones vigentes.** Usa **R · Revisar con Codex**. La revisión de solo lectura busca comportamientos que ya estén implementados. Trama comprueba las evidencias y valida los documentos en una carpeta temporal antes de añadirlos. Revisa el resultado antes de publicarlo.
+
+| Crear con referencias | Importar una base existente |
+| --- | --- |
+| [![Formulario con un plano y un PDF de ejemplo](docs/adjuntos.png)](docs/adjuntos.png) | [![Revisión de una carpeta sin especificaciones](docs/revision.png)](docs/revision.png) |
+
+## Agentes en paralelo
+
+Cada pestaña conserva su contexto. **Ctrl+N** crea una sesión libre independiente en la raíz de la instalación de Trama. **F5** abre una shell en el proyecto. Cerrar una pestaña o salir con **F10** deja las sesiones en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
+
+![Un agente trabaja en las reservas mientras otro solicita una decisión sobre la lista de espera](docs/avisos.png)
+
+| Indicador | Qué está pasando |
+| --- | --- |
+| ⠋ Trabajando | El indicador de la lista y el botón **Retomar** se animan mientras el agente trabaja. |
+| ? Responder | Hay una pregunta o una aprobación pendiente. Pulsa **F11** o el aviso azul para ir a esa sesión. Las preguntas tienen prioridad sobre los resultados. |
+| ✓ Turno listo | El agente ha terminado de responder. Puede quedar trabajo en la especificación. |
+| En revisión | Todas las tareas están marcadas y el cambio sigue sin archivar. |
+| ✓ Hecha | El cambio está archivado en OpenSpec. |
+
+La detección de preguntas y actividad depende del texto visible en cada terminal. Los avisos de escritorio y sonido requieren las herramientas opcionales. El archivado se comprueba por separado y puede generar un sonido incluso después de salir de Trama.
+
+**F3 Sesiones** busca en los historiales locales por título, agente, proyecto, ruta, especificación o identificador. Recupera la terminal activa si existe. Para una conversación guardada, intenta abrir su proyecto y su especificación. Si falta la asociación, abre una pestaña libre. La reanudación requiere el registro local y la CLI correspondiente.
+
+![Búsqueda de conversaciones en Codex, Claude Code, Pi y OpenCode](docs/historial.png)
+
+## Git y revisión de código
+
+Cada cambio tiene una rama `spec/<nombre>-<id>` o `spec/<id>` y su propio directorio de trabajo. Dos cambios pueden avanzar en paralelo sin cambiar la rama del proyecto original. Las sesiones de la misma especificación comparten la copia. Para una especificación importada, **B** crea la rama automáticamente.
+
+![Visor de diferencias de Lumbre con la reserva temporal de una butaca](docs/diff.png)
+
+- **Rama completa** compara con el commit de partida. **Sin commit** compara con el último commit de la rama. Sin rama propia, el visor muestra los cambios de todo el proyecto.
+- **Subir** permite revisar archivos y destino antes de confirmar. Trama evita el envío forzado. El estado de la rama indica modificaciones y diferencias respecto al remoto.
+- **Pull request** permite revisar destino, título y descripción. Trama reutiliza una solicitud abierta equivalente o crea una mediante la CLI del proveedor. En proveedores compatibles también ofrece el formulario web. La fusión queda a cargo del equipo.
+
+Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/manual.md#crear-ramas-y-pull-requests).
+
+## Archivos, servicios y aspecto
+
+![Explorador de la rama y servicios de desarrollo de Lumbre](docs/servicios.png)
+
+**F7** abre el árbol de archivos de la rama o del proyecto. Un clic despliega una carpeta o abre el archivo con su aplicación predeterminada. **F12** muestra los puertos TCP y UDP y los contenedores Docker. Empieza en **Desarrollo**, que filtra por números de puerto habituales. **Todos** muestra el resto. Arrastra los separadores para ajustar las columnas.
+
+**F9** permite elegir entre 112 temas, cambiar el acento y seleccionar agente, idioma, fuente y tamaño. El valor inicial es **GitHub Dark** con acento azul. El inicio rota entre 15 escenas locales. Usa `TRAMA_ART=text ./trama` para forzar el modo de texto.
+
+<details>
+<summary>Ver ajustes de apariencia y agente</summary>
+
+![Configuración de tema, color, agente, idioma y tipografía](docs/ajustes.png)
+
+</details>
+
+## Atajos
+
+| Tecla | Acción | Tecla | Acción |
+| --- | --- | --- | --- |
+| F1 | Proyectos | F2 | Volver a leer la especificación o abrir la lista |
+| F3 | Buscar sesiones | F4 | Progreso y tareas |
+| F5 | Terminal del proyecto | F6 | Ampliar o restaurar el panel central |
+| F7 | Archivos | F8 | Diferencias Git |
+| F9 | Ajustes y Git | F10 | Salir y conservar las sesiones |
+| F11 | Abrir el aviso pendiente | F12 | Puertos y Docker |
+| Ctrl+T / Ctrl+W | Abrir o cerrar pestaña | Ctrl+N | Nueva sesión libre |
+| Ctrl+Re Pág / Av Pág | Cambiar pestaña | Esc | Volver o cerrar un diálogo |
+| A / C / S | Añadir carpeta, clonar o ver sesiones recientes | R | Revisar el proyecto con Codex |
+| N / M / D | Crear, modificar o desarrollar | B / U / P | Crear rama, subir o abrir PR |
+
+Las letras se aplican en su vista correspondiente. Cuando escribes dentro de un agente, el texto se envía a su terminal.
+
+## Trama en OpenSpec
+
+Abre este mismo clon en Trama. El filtro **Vigentes** muestra el comportamiento esperado de cada capacidad. En **Cambios** puedes leer las propuestas archivadas con sus tareas completadas. El [índice de especificaciones](openspec/README.md) enlaza cada capacidad con su implementación, sus pruebas y el cambio archivado.
+
+El catálogo inicial documenta retrospectivamente las funciones existentes. Para los cambios siguientes, parte de los requisitos vigentes y registra solo las diferencias de comportamiento en la nueva propuesta.
+
+**Documentación oficial de OpenSpec** · [Primeros pasos](https://github.com/Fission-AI/OpenSpec/blob/main/docs/getting-started.md) · [Conceptos y ciclo de vida](https://github.com/Fission-AI/OpenSpec/blob/main/docs/concepts.md) · [Índice de documentación](https://github.com/Fission-AI/OpenSpec/tree/main/docs)
+
+## Tecnologías y arquitectura
+
+| Capa | Tecnologías | Código |
+| --- | --- | --- |
+| Interfaz | Python, Textual 8.2.8, Rich y estilos TCSS | [Aplicación](panel/app.py) · [Pestañas](panel/workspace.py) |
+| Documentos | OpenSpec CLI 2.4.1, Markdown, Node.js y npm | [Lectura y prompts](panel/specs.py) · [Revisión inicial](panel/baseline.py) |
+| Ejecución | tmux, subprocess, asyncio y SQLite | [Sesiones](panel/agents.py) · [Actividad](panel/activity.py) · [Historial](panel/history.py) |
+| Control de versiones | Git CLI, worktrees y adaptadores de proveedores | [Ramas](panel/repository.py) · [Diff](panel/diffs.py) · [PR](panel/pulls.py) |
+| Gráficos | Pillow, Unicode braille, SIXEL y protocolo gráfico de Kitty | [Fondos](panel/scenery.py) · [Renderizado](panel/dot_art.py) |
+| Distribución | Bash, uv, npm, SVG y Desktop Entry | [Arranque](trama) · [Instalador](scripts/install.sh) |
+
+## Datos locales y permisos
+
+- Trama guarda preferencias, asociaciones de sesiones, adjuntos y copias de trabajo en `$XDG_DATA_HOME/trama` o `~/.local/share/trama`. Conserva los cambios de esas copias antes de borrar datos o mover el repositorio.
+- El historial consulta los registros de los agentes del usuario. Los agentes reciben los documentos y adjuntos que les envíes. Comprueba sus permisos y revisa el diff antes de publicar.
+- Las credenciales de Git, las de la API de GitHub o GitLab y las del agente se configuran por separado. Evita incluir tokens en la URL de clonación.
+- Si no aparece un agente, comprueba su ejecutable y su autenticación desde una shell. Si falta un puerto, activa **Todos**. Si no se ven imágenes del fondo, consulta los [modos de renderizado](docs/manual.md#fondos-del-selector-de-proyectos).
+
+## Desarrollo y pruebas
+
+```bash
+uv sync --frozen
+npm ci --ignore-scripts --no-audit --no-fund
+.venv/bin/python -m unittest discover -s tests -v
+TRAMA_TEST_TMUX=1 .venv/bin/python -m unittest discover -s tests -v
+node_modules/.bin/openspec validate --all --strict
+node_modules/.bin/openspec validate --archived --strict
+```
+
+La segunda ejecución de las pruebas añade sesiones temporales de tmux y agentes simulados. Las pruebas Git usan repositorios locales. Para contribuir, revisa [las capacidades vigentes](openspec/specs), describe el escenario que cambia, añade pruebas y registra el resultado en OpenSpec. En una pull request incluye cómo reproducir el cambio y una captura si modifica la interfaz.
+
+## Créditos
+
+Los paisajes se incluyen desde [bas3line/ascii](https://github.com/bas3line/ascii) bajo su [licencia MIT](panel/scenes/LICENSE). Las paletas proceden de [Terminal Colors](https://terminalcolors.com/). Trama utiliza [OpenSpec](https://github.com/Fission-AI/OpenSpec) para organizar los requisitos y el ciclo de los cambios.

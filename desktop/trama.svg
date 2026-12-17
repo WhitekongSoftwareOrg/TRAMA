@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <title>Trama</title>
+  <defs>
+    <linearGradient id="tile" x2=".28" y2="1">
+      <stop stop-color="#17375e"/>
+      <stop offset="1" stop-color="#041223"/>
+    </linearGradient>
+    <linearGradient id="edge" x2=".3" y2="1">
+      <stop stop-color="#6097d6"/>
+      <stop offset=".48" stop-color="#2b5686"/>
+      <stop offset="1" stop-color="#0c203b"/>
+    </linearGradient>
+    <linearGradient id="up" x1=".8" y1="0" x2=".06" y2="1">
+      <stop stop-color="#c1ecff"/>
+      <stop offset=".54" stop-color="#67b6ff"/>
+      <stop offset="1" stop-color="#3184f6"/>
+    </linearGradient>
+    <linearGradient id="down" x1=".15" y1="1" x2=".9" y2="0">
+      <stop stop-color="#7acaff"/>
+      <stop offset=".55" stop-color="#388af9"/>
+      <stop offset="1" stop-color="#1854ce"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="5" width="120" height="120" rx="29" fill="#030d1c"/>
+  <rect x="5" y="4" width="118" height="118" rx="28" fill="url(#tile)" stroke="url(#edge)" stroke-width="2"/>
+  <path d="M20 95 71 44v46q0 5-5 5Z" fill="url(#down)"/>
+  <path d="M57 83V37q0-5 5-5h46Z" fill="url(#up)"/>
+  <path d="M57 83 71 69v14Z" fill="#124baf" opacity=".66"/>
+  <path d="M58 44v-7q0-4 4-4h43" fill="none" stroke="#dcf5ff" stroke-width="2" opacity=".65"/>
+</svg>

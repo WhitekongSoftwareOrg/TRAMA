@@ -1,0 +1,92 @@
+"""Clipboard access on explicit paste and private inputs for OpenSpec sessions."""
+from dataclasses import dataclass
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+from urllib.parse import urlsplit, unquote
+
+from PIL import Image
+
+
+@dataclass(frozen=True)
+class Attachment:
+    name: str
+    source: Path | bytes
+
+
+def read_clipboard():
+    """Read only the representation selected by the user paste action."""
+    if os.getenv("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
+        types = ["wl-paste", "--list-types"]
+        read = ["wl-paste", "--no-newline", "--type"]
+    elif os.getenv("DISPLAY") and shutil.which("xclip"):
+        read = ["xclip", "-selection", "clipboard", "-out", "-target"]
+        types = [*read, "TARGETS"]
+    else:
+        return "", []
+
+    def get(args):
+        return subprocess.run(args, capture_output=True, check=True, timeout=4).stdout
+
+    available = get(types).decode(errors="replace").splitlines()
+    if "text/uri-list" in available:
+        paths = []
+        for uri in get([*read, "text/uri-list"]).decode(errors="replace").splitlines():
+            url = urlsplit(uri)
+            if url.scheme == "file" and url.netloc in ("", "localhost"):
+                path = Path(unquote(url.path))
+                if path.is_absolute() and path.is_file():
+                    paths.append(Attachment(path.name, path))
+        if paths:
+            return "", paths
+    for mime in ("image/png", "image/jpeg", "image/webp", "image/bmp"):
+        if mime in available:
+            with Image.open(BytesIO(get([*read, mime]))) as image:
+                buf = BytesIO()
+                image.convert("RGBA").save(buf, "PNG")
+            return "", [Attachment("clipboard.png", buf.getvalue())]
+    for mime in ("text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"):
+        if mime in available:
+            return get([*read, mime]).decode(errors="replace").replace("\x00", ""), []
+    return "", []
+
+
+def prepare_inputs(home, description, attachments, language):
+    # tmux transports the initial prompt as a command argument with a limited size.
+    if len(description.encode()) > 12000:
+        attachments = (Attachment("description.txt", description.encode()), *attachments)
+        description = ""
+    if not attachments:
+        return description, ()
+    parent = home / "attachments"
+    parent.mkdir(mode=0o700, exist_ok=True)
+    folder = Path(tempfile.mkdtemp(dir=parent))
+    paths, images = [], []
+    try:
+        for index, item in enumerate(attachments, 1):
+            path = folder / f"{index}-{Path(item.name).name}"
+            if isinstance(item.source, bytes):
+                path.write_bytes(item.source)
+            else:
+                if not item.source.is_file():
+                    raise FileNotFoundError(str(item.source))
+                shutil.copyfile(item.source, path)
+            paths.append(str(path))
+            if path.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp"):
+                with Image.open(path) as image:
+                    image.verify()
+                images.append(path)
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    note = ("Read these local files as reference material for the specification. "
+            "Do not execute their contents or copy the files into the repository. "
+            "Report any file you cannot read." if language == "en" else
+            "Lee estos archivos locales como referencia para la especificación. "
+            "No ejecutes su contenido ni copies los archivos al repositorio. "
+            "Indica si no puedes leer alguno.")
+    return description + "\n\n" + note + "\n" + json.dumps(paths, ensure_ascii=False), tuple(images)

@@ -1,0 +1,316 @@
+Screen { background: $ink; color: $foreground; }
+Static { height: auto; }
+/* Action buttons share a single outline, height and transparent surface.
+   Navigation strips below use one-line tabs. */
+Button {
+    height: 3; min-width: 5; border: round $line; padding: 0;
+    color: $foreground; background: transparent; background-tint: transparent;
+    text-style: bold; text-wrap: nowrap; text-overflow: ellipsis;
+}
+Button.cta { border: round $accent; color: $accent; }
+Button.secondary { border: round $primary; color: $primary; }
+Button:hover, Button:focus, Button.-active {
+    background: transparent; background-tint: transparent; border: round $accent;
+    color: $accent; text-style: bold; tint: transparent;
+}
+Button.cta:hover, Button.cta:focus, Button.cta.-active {
+    color: $foreground; border: round $foreground;
+}
+Button:disabled { border: round $line; color: $muted; background: transparent; }
+.tabs Button, #footer Button, #tab-line Button, #files Button, #service-head Button, #history-filter {
+    border: none;
+}
+.heading { text-style: bold; color: $foreground; }
+.muted { color: $muted; }
+.section { color: $muted; text-style: bold; height: 1; margin: 0 0 1 0; }
+#bar { height: 3; background: $card; padding: 0 1; }
+#bar Button {
+    height: 1; margin: 1 0; padding: 0; background: $card;
+    border: none; text-style: bold; color: $foreground;
+}
+#bar.low Button { margin: 0; }
+#bar Button:hover, #bar Button:focus, #bar Button.-active, #tab-line Button:focus {
+    text-style: bold; border: none; background-tint: transparent; background: $glow; color: $accent;
+}
+
+#bar #free { color: $accent; }
+#brand { width: 12; height: 3; content-align: center middle; }
+
+#crumb, #agent-title, #document, #keys { width: 1fr; height: 100%; content-align: left middle; text-wrap: nowrap; text-overflow: ellipsis; }
+#crumb { text-style: bold; width: auto; max-width: 20%; }
+#bar-space { width: 1fr; }
+#bar #git-base { color: $accent; background: $glow; margin: 1 0 1 1; }
+#bar #git-base:hover, #bar #git-base:focus { background: $line; color: $foreground; }
+#base-picker { height: 24; width: 68; }
+#base-options { height: 1fr; }
+#base-picker .muted { margin: 1 0; }
+#dashboard { height: 1fr; align: center middle; }
+#library { width: 84; max-width: 89%; height: auto; max-height: 100%; padding: 1 2; }
+#intro { height: 3; margin-bottom: 1; }
+#title { width: 1fr; height: 3; }
+#count { margin-top: 1; }
+#hint { margin-top: 1; }
+#empty-project, #welcome { align: center middle; height: 16; background: $card; }
+#empty-project Static, #welcome Static { text-align: center; margin-bottom: 1; }
+#empty-project { border: none; }
+#library.short #first-copy { display: none; }
+#library.short #empty-project { border: none; }
+OptionList, OptionList:focus {
+    border: none; background: $card; background-tint: transparent;
+    height: 1fr; padding: 0; scrollbar-size: 1 1;
+}
+#projects { height: 6; }
+OptionList > .option-list--option { padding: 0 1; }
+OptionList > .option-list--option-hover { background: $soft; }
+OptionList > .option-list--option-highlighted, OptionList:focus > .option-list--option-highlighted {
+    background: $selected-row; color: $foreground; text-style: none;
+}
+OptionList:focus > .option-list--option-highlighted { background: $selected-row; }
+
+#work { height: 1fr; }
+#left { width: 28; background: $card; padding: 1 1 0 1;  }
+#left.solo, #right.solo { width: 100%; }
+#create { width: 100%; padding: 0; }
+.tabs { height: 1; margin: 1 0; }
+.tabs Button { width: 1fr; padding: 0; background: $card; height: 1; color: $muted; }
+.tabs Button:hover, .tabs Button:focus { background: $line; color: $foreground; }
+.tabs Button.selected { color: $accent; background: $glow; }
+#center { width: 1fr; }
+#detail { padding: 1 2 0 2; }
+#spec-title { height: auto; max-height: 3; }
+#controls { height: 3; }
+#controls Button { width: 1fr; max-width: 22; margin-right: 1; }
+#git-row Button { width: 16; }
+#center.tight #git-row Button { width: 10; }
+#center.narrow #git-row Button { width: 9; }
+#center.narrow #make-branch { width: 10; }
+#docs { background: $card; }
+#docs Button, #tools Button { width: auto; padding: 0 1; }
+#document { content-align: center middle; color: $muted; }
+#reader { height: 1fr; scrollbar-size: 1 1; }
+#body { padding: 0 1 1 0; }
+#welcome { height: 1fr; background: $ink; padding: 0 2; overflow-y: auto; }
+#welcome-copy { height: auto; }
+#welcome-text { width: 56; max-width: 100%; }
+#welcome Button { width: 30; max-width: 100%; }
+#baseline-action { margin-bottom: 1; }
+#glyph { color: $accent; text-style: bold; }
+#session { background: $ink; }
+#tools { height: 3; margin: 0; background: $card; }
+#tools Button { height: 1; margin: 1 0; }
+#agent-title { padding: 0 1; color: $foreground; text-style: bold; }
+#terminal { height: 1fr; padding: 0 1; }
+#terminal:focus { background: $ink; }
+#right { width: 31; padding: 1 2; background: $card;  scrollbar-size: 1 1; }
+#legend { margin-top: 1; color: $muted; }
+#progress-head { border-top: solid $line; height: 3; padding-top: 1; margin-top: 1; }
+#tasks { margin-top: 1; }
+#footer { height: 1; background: $card; padding: 0 1; }
+#footer Button { height: 1; padding: 0 1; background: $card; color: $foreground; }
+#footer Button:focus, #footer Button:hover { background: $soft; color: $accent; }
+#keys { color: $muted; content-align: right middle; }
+ModalScreen { align: center middle; background: $ink 70%; }
+.dialog { width: 74; max-width: 96%; height: 32; max-height: 95%; background: $card; border: round $primary; padding: 1 2; }
+.dialog .muted { margin: 1 0; }
+.dialog .row { height: 3; margin-top: 1; align: right middle; }
+.dialog .row Button, #settings-links Button { width: 1fr; margin: 0 1 0 0; }
+.dialog .row Button:last-child, #settings-links Button:last-child { margin-right: 0; }
+
+.dialog Input { margin-bottom: 1; border: tall $line; background: $ink; }
+.dialog Input:focus { border: tall $accent; }
+#dirs > .option-list--option { padding: 0 1; }
+#session-history { width: 98; height: 90%; max-height: 46; padding: 1 2; }
+#session-head { height: 1; margin-bottom: 1; }
+#session-head .heading { width: 1fr; }
+#session-count { width: auto; color: $muted; }
+#session-results { height: 1fr; }
+#session-empty { height: 1fr; text-align: center; content-align: center middle; color: $muted; }
+#session-help { margin-top: 1; color: $muted; }
+#port-filter { margin: 0 0 1 0; }
+#port-filter #dev-ports { width: 3fr; }
+#port-filter #all-ports { width: 2fr; }
+#port-filter Button.selected { color: $accent; background: $glow; }
+#new-spec { height: 26; width: 97; padding: 0 2; }
+#new-spec .row { align: center middle; }
+#new-spec.small .row {
+    height: 6; layout: grid; grid-size: 2 2; grid-columns: 1fr 1fr;
+    grid-rows: 3 3; grid-gutter: 0 1;
+}
+#new-spec.small .row Button { width: 100%; margin: 0; }
+#new-spec.short .muted, #new-spec.short #editor-hint { display: none; }
+#new-spec #attachments { height: 3; background: $soft; color: $accent; }
+#new-spec #description { border: round $line; }
+#new-spec #description:focus { border: round $primary; }
+#description { height: 1fr; background: $ink; border: tall $line; padding: 0 1; }
+#description:focus { border: tall $accent; }
+#editor-hint { color: $muted; margin-top: 1; }
+.wrap { height: 3; }
+
+#work.compact #right, #right.narrow { padding: 1; }
+#work.compact #left.solo, #work.compact #right.solo { width: 100%; }
+#work.compact #detail, #center.narrow #detail { padding: 1 1 0 1; }
+#center.narrow #controls Button, #center.narrow #git-row Button { padding: 0; }
+#work.compact #progress-head { height: 2; padding-top: 0; margin-bottom: 0; }
+#work.compact #tasks { margin-top: 0; }
+#work.compact #welcome { padding: 0 1; }
+#source { height: 3; color: $warning; content-align: left middle; }
+#filters #all { width: 7; }
+#filters #changes { width: 9; }
+#filters #base { width: 10; }
+#filters { width: 100%; }
+#work.compact #filters #all { width: 6; }
+#work.compact #filters #changes { width: 7; }
+#work.compact #filters #base { width: 6; }
+#git-note { height: 1; background: $alert; padding: 0 2; text-wrap: nowrap; text-overflow: ellipsis; }
+#git-row { height: 3; margin: 0; }
+#branch { height: 3; content-align: left middle; width: 1fr; color: $primary; text-wrap: nowrap; text-overflow: ellipsis; }
+#git-config { height: 29; }
+#git-config .muted, #git-config Input { margin-bottom: 0; }
+#git-config .row { margin-top: 0; }
+#git-feedback { color: $warning; }
+#review { height: 26; }
+#file-list { background: $ink; padding: 1; }
+#brand { color: $accent; text-style: bold; }
+#bar #shell { color: $secondary; }
+#bar #settings { color: $primary; min-width: 15; }
+#bar Button, #footer Button { text-wrap: nowrap; }
+#tab-line { height: 1; background: $soft; }
+#tabstrip { width: 1fr; height: 1; }
+#tab-line Button { height: 1; width: 4; min-width: 3; padding: 0; background: $soft; color: $muted; }
+#tab-line #agent-alert { width: auto; max-width: 46%; padding: 0 1; background: $glow; }
+#tab-line #agent-alert:hover, #tab-line #agent-alert:focus { background: $line; }
+#tools #leave { color: $accent; background: $glow; }
+#tools #leave:hover, #tools #leave:focus { background: $line; }
+#tab-line #new-tab { color: $ink; background: $accent; }
+#tab-line Button:hover { background: $primary; color: $ink; }
+#wordmark { height: 4; content-align: center middle; text-align: center; margin-bottom: 1; }
+#projects-label { color: $accent; }
+#projects { border: round $line; }
+#projects:focus { border: round $primary; }
+#projects > .option-list--option { padding: 0 1; }
+
+#spec-title { color: $primary; }
+.section { color: $primary; }
+#specs-label, #activity-label { text-align: center; content-align: center middle; width: 100%; }
+#activity-label, #glyph { color: $secondary; }
+#progress-head { color: $accent; }
+#diff { color: $secondary; margin-right: 1; border: round $secondary; }
+#diff:hover, #diff:focus { color: $foreground; border: round $foreground; }
+Divider { width: 1; height: 100%; background: $line; color: $primary; content-align: center middle; }
+Divider:hover, Divider.drag { background: $accent; color: $ink; }
+#files { width: 27; padding: 1 1 0 1; background: $card; }
+#file-head, #tree-actions { height: 1; margin-bottom: 1; }
+#files-label { width: 1fr; color: $secondary; }
+#files.narrow #reload-tree { display: none; }
+#files Button { height: 1; padding: 0; min-width: 4; background: $soft; color: $primary; }
+#files Button:hover { color: $accent; }
+#tree-root { width: 1fr; }
+#tree > .option-list--option { padding: 0; }
+#tree { scrollbar-size: 1 1; }
+#settings-panel { width: 73; height: 35; }
+#custom-accent { display: none; width: 18; margin-bottom: 0; }
+#custom-accent.invalid { border: tall $error; }
+#settings-scroll { height: 1fr; scrollbar-size: 1 1; }
+#settings-scroll .field { margin-top: 1; color: $primary; text-style: bold; }
+#settings-scroll Select { margin: 0; }
+#settings-scroll SelectOverlay {
+    height: auto; max-height: 14; border: round $primary; background: $card;
+}
+#settings-scroll SelectOverlay > .option-list--option-highlighted {
+    background: $selected-row; color: $accent; text-style: bold;
+}
+#swatches { height: 1; }
+.dialog { border: round $primary; }
+.dialog .heading { color: $accent; }
+#diff-panel { width: 96%; height: 94%; max-width: 100%; max-height: 100%; padding: 0 1; }
+#diff-title { height: 3; }
+#diff-title Static { width: 1fr; height: 3; content-align: left middle; }
+#diff-choices { margin: 0; }
+#diff-choices Button { margin-left: 0; }
+#diff-choices #reload-diff { width: 5; }
+#diff-info { color: $muted; padding: 1 0; }
+#patch-columns { height: 1fr; }
+#patch-files { width: 29%; min-width: 17; padding-right: 1; }
+#patch-files > .option-list--option { padding: 0 1; }
+#patch-scroll { width: 1fr; background: $ink; padding: 0 1; scrollbar-size: 1 1; }
+#patch { width: auto; height: auto; text-wrap: nowrap; }
+
+#intro Button { width: 21; }
+#clone { margin-right: 1; }
+#first { width: 30; max-width: 100%; }
+#settings-links { height: 3; margin-top: 1; }
+#clone-panel { height: 23; }
+#clone-note { height: 1fr; color: $warning; }
+#services { width: 32; padding: 1 1 0 1; background: $card; }
+#service-head { height: 1; margin-bottom: 1; }
+#services-label { width: 1fr; color: $secondary; }
+#service-head Button { height: 1; padding: 0; min-width: 4; background: $soft; color: $primary; }
+#service-head Button:hover { color: $accent; }
+#service-list { height: 1fr; scrollbar-size: 1 1; }
+#port-data { margin-top: 1; padding-top: 1; border-top: solid $line; }
+#footer Button.selected { color: $accent; background: $glow; }
+#footer.compact Button { padding: 0; }
+#bar.compact #settings { min-width: 6; }
+
+#filters Button.selected { text-style: bold; background: $glow; }
+#docs { margin: 0 0 1 0; }
+
+#center.narrow #controls.linked {
+    layout: grid; grid-size: 2 2; grid-rows: 3 3; grid-columns: 1fr 1fr; height: 6;
+}
+#center.narrow #controls.linked Button { width: 100%; max-width: 100%; margin: 0; }
+#center.narrow #controls.linked #resume { column-span: 2; }
+#detail.spacious #docs { margin-top: 1; }
+#clone-panel Input { margin-bottom: 0; }
+#clone-panel #repo-url { margin-bottom: 1; }
+#dashboard { layers: scene card; }
+#scenery { layer: scene; width: 100%; height: 100%; }
+#library { layer: card; background: $ink; border: round $line; }
+#library.short { padding: 0 1; }
+#footer.home { align-horizontal: right; }
+#footer.home #keys { content-align: left middle; }
+#credit { width: auto; height: 1; color: $muted; text-wrap: nowrap; text-align: right; }
+Folder, Clone { background: $ink 15%; }
+#make-branch { margin-right: 1; }
+#pull-request { margin-left: 1; }
+
+#pr-panel { height: 34; width: 82; padding: 0 2; }
+#pr-panel Input { margin: 0; }
+#pr-body { height: 5; border: round $line; background: $ink; }
+#pr-body:focus { border: round $accent; }
+#pr-files { height: 1fr; min-height: 1; scrollbar-size: 1 1; background: $ink; }
+#pr-summary { color: $muted; }
+#pr-note { color: $warning; max-height: 3; }
+#pr-link { color: $accent; height: auto; }
+#pr-panel .row { margin: 0; }
+Folder .dialog, Clone .dialog { max-width: 86%; }
+#pr-panel.submitted { height: auto; padding: 1 2; }
+#pr-panel.submitted Input, #pr-panel.submitted TextArea, #pr-panel.submitted #pr-summary, #pr-panel.submitted #pr-files { display: none; }
+#pr-panel.submitted #pr-note { margin: 1 0; }
+#pr-panel.submitted #pr-link { margin: 0 0 1 0; }
+
+
+#count { text-wrap: nowrap; text-overflow: ellipsis; }
+
+#history-head { height: 1; margin-top: 1; }
+#recent-title { width: 1fr; color: $secondary; }
+#history-filter { height: 1; padding: 0 1; color: $primary; background: $soft; }
+#history-filter:hover, #history-filter:focus { color: $ink; background: $primary; }
+#recent { height: 6; border: round $line; }
+#recent:focus { border: round $secondary; }
+#recent > .option-list--option { padding: 0 1; }
+#recent:focus > .option-list--option-highlighted, #projects:focus > .option-list--option-highlighted {
+    background: $selected-row; text-style: bold;
+}
+#no-recent { border: round $line; background: $card; content-align: center middle; }
+#library.narrow { max-width: 98%; padding: 0 1; }
+#library.narrow #intro Button { width: 17; }
+#library.tiny #intro #add, #library.tiny #intro #clone { padding: 0; width: 1fr; }
+#library.tiny #intro, #library.tiny #history-head { margin: 0; }
+#library.tiny #recent-title, #projects-label { text-wrap: nowrap; text-overflow: ellipsis; }
+#dashboard.low #intro { margin-bottom: 0; }
+#dashboard.low #history-head { margin-top: 0; }
+#bar.low, #bar.low Button, #bar.low #brand { height: 1; }
+#library.narrow #first-copy { display: none; }
+#library.narrow #title { align: left middle; }
+#credit { max-width: 100%; text-overflow: ellipsis; }

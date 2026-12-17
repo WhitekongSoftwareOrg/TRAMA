@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Trama
+GenericName=AI project manager
+GenericName[es]=Gestor de proyectos y agentes de IA
+Comment=Manage projects, OpenSpec specifications and AI agents
+Comment[es]=Organiza proyectos, especificaciones de OpenSpec y sesiones de agentes
+Exec=trama --desktop
+TryExec=foot
+Icon=trama
+X-Omarchy-Titlebar-Icon=trama
+StartupWMClass=trama
+Terminal=false
+Categories=Development;ProjectManagement;
+Keywords=OpenSpec;Codex;Claude;Pi;OpenCode;Git;AI;
+Keywords[es]=OpenSpec;Codex;Claude;Pi;OpenCode;Git;IA;Proyectos;Agentes;

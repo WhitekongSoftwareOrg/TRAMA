@@ -1,0 +1,274 @@
+"""Detached agent sessions shared by project tabs and terminal instances."""
+from dataclasses import dataclass, replace
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import uuid
+import time
+
+from . import specs
+from .specs import BIN, prompt
+from .repository import Branch
+from .preferences import TOOLS
+
+MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre", "create": "Crear", "edit": "Modificar", "develop": "Desarrollar"}
+
+
+@dataclass(frozen=True)
+class Agent:
+    name: str
+    project: Path
+    mode: str
+    key: str
+    initial: str
+    tool: str = "codex"
+    native: str = ""
+    started: float = 0
+
+    @property
+    def independent(self):
+        return self.mode in ("free", "shell", "baseline") or (self.mode == "resume" and not self.key)
+
+    @property
+    def title(self):
+        if self.independent:
+            return MODES[self.mode] + " · " + self.name[-5:]
+        return MODES[self.mode] + " · " + (self.key.partition("/")[2] or "Nueva especificación")
+
+
+class Store:
+    def __init__(self, home):
+        self.home = home.resolve()
+        home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.db = sqlite3.connect(home / "trama.db", isolation_level=None)
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS projects(path TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS project_bases(project TEXT PRIMARY KEY, ref TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS agents(
+                name TEXT PRIMARY KEY, project TEXT, mode TEXT, spec TEXT, initial TEXT
+            );
+            CREATE TABLE IF NOT EXISTS developments(
+                name TEXT PRIMARY KEY, folder TEXT NOT NULL, spec TEXT NOT NULL, prior TEXT NOT NULL, finished TEXT
+            );
+            CREATE TABLE IF NOT EXISTS agent_runs(
+                name TEXT PRIMARY KEY, started REAL, native TEXT
+            );
+            CREATE TABLE IF NOT EXISTS branches(
+                project TEXT, name TEXT PRIMARY KEY, tree TEXT, folder TEXT,
+                origin TEXT, initial TEXT, generated TEXT, seed TEXT
+            );
+        """)
+        if "seed" not in {row[1] for row in self.db.execute("PRAGMA table_info(branches)")}:
+            self.db.execute("ALTER TABLE branches ADD COLUMN seed TEXT DEFAULT '[]'")
+        for table, field, default in [("agents", "tool", "codex"), ("branches", "base", "")]:
+            if field not in {row[1] for row in self.db.execute(f"PRAGMA table_info({table})")}:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {field} TEXT DEFAULT '{default}'")
+        digest = hashlib.sha256(os.fsencode(home.resolve())).hexdigest()[:12]
+        self.server = "trama-" + digest
+
+    def projects(self):
+        return [Path(p) for p, in self.db.execute("SELECT path FROM projects ORDER BY rowid DESC")]
+
+    def add(self, project):
+        self.db.execute("INSERT OR REPLACE INTO projects VALUES (?)", (str(project),))
+
+    def base_ref(self, project):
+        row = self.db.execute("SELECT ref FROM project_bases WHERE project=?", (str(project),)).fetchone()
+        return row[0] if row else ""
+
+    def set_base_ref(self, project, ref):
+        self.db.execute("INSERT OR REPLACE INTO project_bases VALUES (?,?)", (str(project), ref))
+
+    def save_branch(self, project, branch):
+        self.db.execute("INSERT OR REPLACE INTO branches VALUES (?,?,?,?,?,?,?,?,?)", (
+            str(project), branch.name, str(branch.tree), str(branch.folder), branch.origin,
+            json.dumps(branch.initial), json.dumps(branch.generated), json.dumps(branch.seed), branch.base))
+
+    def branches(self, project):
+        rows = self.db.execute(
+            "SELECT name,tree,folder,origin,initial,generated,seed,base FROM branches WHERE project=? ORDER BY rowid DESC",
+            (str(project),))
+        return {name: Branch(name, Path(tree), Path(folder), origin,
+                             tuple(json.loads(initial)), tuple(json.loads(generated)),
+                             tuple((p, tuple(info)) for p, info in json.loads(seed)), base)
+                for name, tree, folder, origin, initial, generated, seed, base in rows}
+
+    @staticmethod
+    def branch_item(branch, *, include_tasks=False):
+        contents = specs.scan(branch.folder, include_tasks=include_tasks) if branch.folder.is_dir() else []
+        item = specs.locate(contents, branch.origin)
+        if not branch.origin or branch.origin.startswith("specs/"):
+            new = [s for s in contents if s.kind in ("changes", "archive") and s.key not in branch.initial]
+            if len(new) == 1:
+                item = new[0]
+        return item
+
+    def catalog(self, project, branches, *, include_tasks=True):
+        """Only show the assigned change from each worktree, not its siblings from HEAD."""
+        base = specs.scan(project, include_tasks=include_tasks)
+        if specs.read_only(project, base):
+            return base
+        managed, hidden = [], set()
+        for branch in branches.values():
+            item = self.branch_item(branch, include_tasks=include_tasks)
+            if item:
+                hidden.add(item.key)
+                if branch.origin.startswith("changes/"):
+                    hidden.add(branch.origin)
+            else:
+                item = specs.Spec("draft", branch.origin.partition("/")[2] or branch.name,
+                                  branch.folder / "openspec")
+            managed.append(replace(item, branch=branch.name))
+        return managed + [item for item in base if item.key not in hidden]
+
+    def remember(self, name, project, mode, key, specs, tool="codex", native=""):
+        initial = json.dumps([s.key for s in specs if s.kind == "changes"])
+        self.db.execute("INSERT INTO agents VALUES (?, ?, ?, ?, ?, ?)",
+                        (name, str(project), mode, key, initial, tool))
+
+        self.db.execute("INSERT INTO agent_runs VALUES (?, ?, ?)", (name, time.time(), native))
+
+    def track_development(self, name, folder, key, prior):
+        self.db.execute("INSERT OR IGNORE INTO developments(name,folder,spec,prior) VALUES(?,?,?,?)",
+                        (name, str(folder), key, json.dumps(sorted(prior))))
+
+    def active(self, sessions):
+        if not sessions:
+            return []
+        rows = self.db.execute("""SELECT a.name, a.project, a.mode, a.spec, a.initial, a.tool,
+                                     coalesce(r.native,''), coalesce(r.started,0)
+                              FROM agents a LEFT JOIN agent_runs r ON a.name=r.name
+                              ORDER BY a.rowid DESC""")
+        return [Agent(name, Path(root), *rest) for name, root, *rest in rows if name in sessions]
+
+    def session_spec(self, project, key):
+        if not key or not project.is_dir():
+            return None
+        if key.startswith("branch/"):
+            branch = self.branches(project).get(key.removeprefix("branch/"))
+            if not branch or not branch.folder.is_dir():
+                return None
+            return self.branch_item(branch)
+        return specs.locate(specs.scan(project, include_tasks=False), key)
+
+    def project_for_session(self, cwd, native=""):
+        # Prefer an exact native conversation ID. A free session may have been
+        # started inside a project before free tabs were introduced.
+        row = self.db.execute("""SELECT a.project,a.spec,a.mode FROM agents a
+                                 JOIN agent_runs r USING(name) WHERE r.native=? AND r.native!=''
+                                 ORDER BY r.started DESC LIMIT 1""", (native,)).fetchone()
+        if row:
+            project, key, mode = row
+            if mode == "free":
+                return cwd, ""
+            if self.session_spec(Path(project), key):
+                return Path(project), key
+        row = self.db.execute("SELECT project, name FROM branches WHERE folder=?", (str(cwd),)).fetchone()
+        if row:
+            project, key = Path(row[0]), "branch/" + row[1]
+            if self.session_spec(project, key):
+                return project, key
+        return cwd, ""
+
+    def associate(self, agents, specs):
+        # A proposal has no name until the first conversation with the agent.
+        pending = [a for a in agents if not a.independent and (not a.key or a.key.startswith("specs/"))]
+        if len(pending) != 1:
+            return
+        agent = pending[0]
+        before = set(json.loads(agent.initial)) | {a.key for a in agents}
+        new = [s.key for s in specs if s.kind == "changes" and s.key not in before]
+        if len(new) == 1:
+            self.db.execute("UPDATE agents SET spec=? WHERE name=?", (new[0], agent.name))
+
+
+class Tmux:
+    def __init__(self, server):
+        self.cmd = ["tmux", "-L", server, "-f", "/dev/null"]
+        self.env = {k: v for k, v in os.environ.items()
+                    if k not in ("TMUX", "TMUX_PANE", "CODEX_THREAD_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE")}
+
+    def run(self, *args, data=None, optional=False):
+        result = subprocess.run([*self.cmd, *args], input=data, capture_output=True,
+                                env=self.env, timeout=4)
+        if result.returncode and not optional:
+            raise RuntimeError(result.stderr.decode(errors="replace").strip() or "Error de tmux")
+        return result.stdout.decode(errors="replace")
+
+    def sessions(self):
+        return set(self.run("list-sessions", "-F", "#{session_name}", optional=True).splitlines())
+
+    def start(self, project, mode, key, description="", tool="codex", language="es", *, images=()):
+        if mode == "shell":
+            shell = shutil.which(os.environ.get("SHELL", "")) or "/bin/sh"
+            return self.spawn(project, [shell, "-i"])
+        if mode == "baseline":
+            codex = shutil.which("codex")
+            if not codex:
+                raise FileNotFoundError("Codex · " + ("not installed" if language == "en" else "no instalado"))
+            worker = Path(__file__).with_name("baseline.py").resolve()
+            return self.spawn(project, [sys.executable, "-I", str(worker), codex, language], openspec=True)
+        executable = shutil.which(tool) if tool in TOOLS else None
+        if not executable:
+            raise FileNotFoundError(f"{tool} · " + ("not installed" if language == "en" else "no instalado"))
+        args = ["--no-daemon", "-C", str(project), "--sandbox", "workspace-write"] if tool == "codex" else []
+        if mode == "free":
+            return self.spawn(project, [executable, *args])
+        message = prompt(mode, key, description, language)
+        if tool != "codex":
+            # Use explicit paths, including for agents with a different skill invocation syntax.
+            import re
+            message = re.sub(r"\$(openspec-[a-z-]+)", r".agents/skills/\1/SKILL.md", message)
+        if tool == "codex" and images:
+            args.extend(f"--image={path}" for path in images)
+            args.append("--")
+        if tool == "opencode":
+            args.append("--prompt")
+        return self.spawn(project, [executable, *args, message], openspec=True)
+
+    def resume(self, conversation, openspec=False):
+        executable = shutil.which(conversation.tool) if conversation.tool in TOOLS else None
+        if not executable:
+            raise FileNotFoundError(conversation.tool)
+        return self.spawn(conversation.cwd, [executable, *conversation.arguments], openspec=openspec)
+
+    def spawn(self, project, argv, openspec=False):
+        env = [f"PATH={BIN}:{os.environ['PATH']}", "OPENSPEC_TELEMETRY=0"] if openspec else []
+        name = "cx-" + uuid.uuid4().hex[:16]
+        # Multiple arguments use exec directly, without interpreting a path or prompt as shell.
+        self.run("new-session", "-d", "-s", name, "-c", str(project), "-x", "90", "-y", "26",
+                 "/usr/bin/env", *env, "TERM=tmux-256color", *argv,
+                 ";", "set-option", "-w", "-t", name, "remain-on-exit", "failed")
+        return name
+
+    def frame(self, name, size, offset=0):
+        args = []
+        if size:
+            w, h = size
+            args.extend(["resize-window", "-t", name, "-x", str(w), "-y", str(h), ";"])
+        args.extend(["display-message", "-p", "-t", name,
+                     "#{cursor_x} #{cursor_y} #{cursor_flag} #{history_size} #{pane_dead}",
+                     ";", "capture-pane", "-ep", "-t", name])
+        if offset:
+            distance, height = offset
+            args.extend(["-S", str(-distance), "-E", str(height - distance - 1)])
+        return self.run(*args)
+
+    def send(self, name, key, literal=False):
+        # A literal semicolon is a command separator in tmux, even after "--".
+        if literal:
+            self.run("send-keys", "-t", name, "-H", *(f"{b:02x}" for b in key.encode()))
+        else:
+            self.run("send-keys", "-t", name, "--", key)
+
+    def paste(self, name, text):
+        self.run("load-buffer", "-b", name, "-", ";", "paste-buffer", "-d", "-p",
+                 "-b", name, "-t", name, data=text.encode())
+
+    def close(self, name):
+        self.run("kill-session", "-t", name, optional=True)

@@ -1,0 +1,191 @@
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from panel import repository as git, specs
+from panel.agents import Tmux
+from panel.app import Trama
+from panel.diffs import Comparison, DiffViewer
+from panel.preferences import PALETTES, Preferences, TOOLS, font_command, installed, make_theme
+
+
+class LocalProject:
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        env = patch.dict(os.environ, GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1')
+        env.start()
+        self.addCleanup(env.stop)
+        self.data = self.root / 'data'
+        self.project = self.root / 'one'
+        self.project.mkdir()
+        git.configure(self.project, 'Test', 'test@example.org')
+        folder = self.project / 'openspec/changes/idea'
+        folder.mkdir(parents=True)
+        (folder / 'proposal.md').write_text('# Example')
+        (folder / 'tasks.md').write_text('- [ ] First')
+        (self.project / 'a file').write_text('before\n')
+        (self.project / 'b').write_text('deleted\n')
+        git.git(self.project, 'add', '.')
+        git.git(self.project, 'commit', '-qm', 'Initial')
+
+
+class Comparisons(LocalProject, unittest.TestCase):
+    def test_isolated_branch_and_pending(self):
+        branch = git.create_branch(self.project, self.data, specs.scan(self.project)[0])
+        (self.project / 'other').write_text('unrelated')
+        (branch.tree / 'a file').write_text('after\n')
+        git.git(branch.tree, 'commit', '-am', 'Change')
+        (branch.tree / 'b').unlink()
+        (branch.tree / 'new [1]').write_text('added')
+        (branch.tree / '.env').write_text('secret')
+        (branch.tree / 'img').write_bytes(b'\x00\x01')
+        c = Comparison.load(self.project, branch)
+        self.assertEqual(c.files, [('a file','M'), ('b','D'), ('img','A'), ('new [1]','A')])
+        self.assertIn('-before\n+after', c.patch(0))
+        self.assertIn('-deleted', c.patch(1))
+        self.assertIn('Binary', c.patch(2))
+        self.assertIn('+added', c.patch(3))
+        pending = Comparison.load(self.project, branch, pending=True)
+        self.assertEqual(pending.files, c.files[1:])
+        self.assertEqual(git.git(branch.tree, 'diff', '--cached', '--name-only'), '')
+
+    def test_tools_and_font(self):
+        mux = Tmux('dummy')
+        with patch('shutil.which', side_effect=lambda name: '/bin/'+name), patch.object(mux, 'run') as run:
+            self.assertTrue(all(installed().values()))
+            for tool in TOOLS:
+                mux.start(self.project, 'develop', 'changes/idea', '', tool, 'en')
+                argv = run.call_args.args
+                index = argv.index('/bin/'+tool)
+                message = argv[argv.index(';')-1]
+                self.assertIn('Start implementing immediately', message)
+                self.assertIn('openspec-apply-change', message)
+                if tool != 'codex':
+                    self.assertIn('/SKILL.md', message)
+                if tool == 'opencode':
+                    self.assertEqual(argv[index+1], '--prompt')
+            with patch.dict(os.environ, WAYLAND_DISPLAY='wayland-0'), patch('panel.preferences.fonts', return_value=['Test Mono']):
+                self.assertEqual(font_command('Test Mono')[:-1], ['foot','--app-id=trama','-T','Trama','-f','Test Mono:size=12','-o','pad=0x0'])
+                self.assertFalse(font_command('Unknown'))
+        for name in PALETTES:
+            self.assertEqual(make_theme(name).background, PALETTES[name][0])
+
+
+class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
+    async def test_settings_dropdown_sizes_and_mouse(self):
+        app = Trama(self.data)
+        with patch("panel.preferences.installed",return_value=dict.fromkeys(TOOLS, True)), \
+                patch("panel.preferences.fonts",return_value=[f"Font {i}" for i in range(18)]):
+            async with app.run_test(size=(80,24)) as pilot:
+                await pilot.press("f9")
+                for name, count in (("theme",12), ("font",12), ("tool",4), ("language",2)):
+                    select = app.screen.query_one("#pick-" + name)
+                    select.scroll_visible(animate=False)
+                    await pilot.pause()
+                    await pilot.click(select)
+                    await pilot.pause()
+                    overlay = select.query_one("SelectOverlay")
+                    self.assertEqual(overlay.content_region.height, count)
+                    self.assertTrue(app.screen.region.contains_region(overlay.region))
+                    if name == "language":
+                        await pilot.click(overlay, offset=(3,2))
+                        self.assertEqual(select.value, "en")
+                    else:
+                        await pilot.press("escape")
+
+    async def test_tabs_drag_tree_and_settings(self):
+        app = Trama(self.data)
+        two = self.root / 'two'
+        two.mkdir()
+        git.configure(two, 'Test', 'test@example.org')
+        app.store.add(two)
+        app.store.add(self.project)
+        async with app.run_test(size=(148,38)) as pilot:
+            self.assertEqual(app.prefs.theme, 'GitHub Dark')
+            await pilot.press('enter')
+            for name in ('create', 'develop'):
+                button = app.w(name)
+                self.assertEqual(button.styles.border_top[0], 'round')
+                self.assertEqual(button.styles.background.a, 0)
+            await pilot.click('#next')
+            self.assertFalse(app.w('files').display)
+            await pilot.press('f7')
+            await pilot.click('#tree', offset=(1,0))
+            tree = app.w('tree')
+            self.assertIn(self.project/'openspec/changes', tree.paths)
+            with patch.object(tree, 'open_external') as opener:
+                await pilot.click('#tree', offset=(1,2))
+                opener.assert_called_once_with(self.project/'a file')
+            width = app.w('left').region.width
+            await pilot.mouse_down('#split-left', offset=(0,4))
+            await pilot.hover('#split-left', offset=(7,4))
+            await pilot.mouse_up('#split-left', offset=(0,4))
+            self.assertEqual(app.w('left').region.width, width + 7)
+            await pilot.click('#new-tab')
+            self.assertIsNone(app.project)
+            await pilot.press('down','enter')
+            self.assertEqual(app.project, two)
+            await pilot.click('#tabstrip', offset=(3,0))
+            self.assertEqual(app.project, self.project)
+            self.assertEqual(app.doc, 1)
+            self.assertIn(self.project/'openspec/changes', tree.paths)
+            await pilot.press('ctrl+pagedown','ctrl+w')
+            self.assertEqual(len(app.pages), 1)
+            self.assertEqual(app.project, self.project)
+            await pilot.press('f9')
+            app.screen.query_one('#pick-theme').value = 'Catppuccin Mocha'
+            await pilot.pause()
+            await pilot.press('escape')
+            self.assertEqual(app.theme, make_theme('GitHub Dark').name)
+            with patch('panel.preferences.installed', return_value={'pi':'pi','codex':'codex','claude':None,'opencode':None}):
+                await pilot.click('#settings')
+                app.screen.query_one('#pick-language').value = 'en'
+                app.screen.query_one('#pick-theme').value = 'Catppuccin Mocha'
+                app.screen.query_one('#pick-tool').value = 'pi'
+                await pilot.click('#save-settings')
+                await pilot.pause()
+                saved = Preferences.load(self.data)
+                self.assertEqual((saved.left, saved.language, saved.tool, saved.theme),
+                                 (width+7, 'en', 'pi', 'Catppuccin Mocha'))
+                self.assertEqual(str(app.w('develop').label), 'Develop')
+            await pilot.resize_terminal(80,24)
+            await pilot.pause()
+            self.assertFalse(app.w('files').display)
+            await pilot.press('f7')
+            self.assertTrue(app.w('files').display)
+            await pilot.press('escape')
+            self.assertTrue(app.w('center').display)
+
+    async def test_diff_click_and_refresh(self):
+        app = Trama(self.data)
+        branch = git.create_branch(self.project, self.data, specs.scan(self.project)[0])
+        app.store.save_branch(self.project, branch)
+        (branch.tree / 'a file').write_text('after\n')
+        git.git(branch.tree, 'commit', '-am', 'Change')
+        (branch.tree / 'b').write_text('second\n')
+        with patch.object(app, 'branch_states'):
+            async with app.run_test(size=(120,32)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                self.assertFalse(app.w('files').display)
+                await pilot.click('#show-files')
+                self.assertEqual(app.w('tree').folder, branch.folder)
+                await pilot.click('#tree-root')
+                self.assertEqual(app.w('tree').folder, self.project)
+                await pilot.click('#diff')
+                viewer = app.screen
+                self.assertIsInstance(viewer, DiffViewer)
+                self.assertIn('+after', str(viewer.query_one('#patch').content))
+                await pilot.click('#patch-files', offset=(1,1))
+                self.assertIn('+second', str(viewer.query_one('#patch').content))
+                await pilot.click('#since-head')
+                self.assertEqual(viewer.comparison.files, [('b','M')])
+                (branch.tree / 'b').write_text('deleted\n')
+                await pilot.click('#reload-diff')
+                self.assertFalse(viewer.comparison.files)
+                await pilot.press('escape')
+                self.assertEqual(len(app.screen_stack), 1)

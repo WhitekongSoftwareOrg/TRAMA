@@ -1,0 +1,1007 @@
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+from rich.markdown import Markdown
+from rich.text import Text
+from textual.app import App
+from textual.binding import Binding
+from textual.containers import Vertical, Horizontal, VerticalScroll, Center
+from textual.widgets import Button, OptionList, Static
+
+from . import specs, repository as git
+from .git_ui import GitPanel
+from .agents import Store, Tmux
+from .attachments import prepare_inputs
+from .widgets import Folder, NewSpec, Map, Console, short
+from .workspace import Workspace, ProjectTab, TabStrip, Divider, FileTree
+from .preferences import Preferences, TOOLS
+from .language import Language
+from .diffs import DiffViewer
+from .services import Services
+from .clone import Clone
+from .scenery import Scenery, GlassColumn, GlassRow, GlassCenter, GlassLabel, GlassList
+from .recent import RecentPanel, SessionHistory
+from .activity import Activity
+from .watch import archives
+
+ERRORS = (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError)
+
+
+class Trama(Workspace, RecentPanel, Activity, Language, GitPanel, App):
+    free_root = Path(__file__).resolve().parents[1]
+    normalize_project = staticmethod(specs.project_root)
+
+    @property
+    def tool_name(self):
+        return TOOLS[self.prefs.tool]
+
+    graphics = None
+    TITLE = "Trama"
+    CSS_PATH = "style.tcss"
+    ENABLE_COMMAND_PALETTE = False
+    BINDINGS = [
+        Binding(key, action, label, priority=True)
+        for key, action, label in [
+            ("f1", "home", "Proyectos"), ("f2", "specs", "Especificaciones"),
+            ("f3", "agents", "Historial de sesiones"), ("f4", "progress", "Progreso"),
+            ("f5", "shell", "Terminal"), ("f6", "expand", "Ampliar"), ("f10", "quit", "Salir"),
+            ("f7", "files", "Archivos"), ("f8", "diff", "Diff"), ("f9", "settings", "Ajustes"),
+            ("f11", "alert", "Abrir aviso"), ("f12", "services", "Servicios"), ("ctrl+n", "free", "Sesión libre"),
+            ("ctrl+t", "new_tab", "Nueva pestaña"), ("ctrl+w", "close_tab", "Cerrar pestaña"),
+            ("ctrl+pageup", "cycle(-1)", "Anterior"), ("ctrl+pagedown", "cycle(1)", "Siguiente"),
+        ]
+    ] + [("s", "recent", "Sesiones recientes"), ("c", "clone", "Clonar"), ("a", "add", "Añadir"), ("n", "create", "Crear"), ("r", "baseline", "Revisar con Codex"), ("m", "edit", "Modificar"),
+         ("b", "branch", "Crear rama"), ("p", "pull_request", "Pull request"),
+         ("d", "develop", "Desarrollar"), ("u", "upload", "Subir"), ("escape", "back", "Volver")]
+
+    def __init__(self, home=None):
+        super().__init__()
+        data = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "trama"
+        self.reset_git()
+        self.store = Store(home or data)
+        self.prefs = Preferences.load(self.store.home)
+        self.apply_palette(self.prefs.theme)
+        self.pages = [ProjectTab()]
+        self.page = 0
+        self.mux = Tmux(self.store.server)
+        self.init_activity()
+        self.start = Path(os.getenv("TRAMA_START_DIR", os.getcwd()))
+        self.project = None
+        self.key = ""
+        self.agent = None
+        self.items = []
+        self.listed = []
+        self.agents = []
+        self.catalogs = {}
+        self.projects = []
+        self.recent = []
+        self.saved = []
+        self.history_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="trama-history")
+        self.history_scan = None
+        self.category = "all"
+        self.busy = False
+        self.view = "main"
+        self.doc = 0
+        self.last = {}
+        self.spinning_rows = []
+
+    def compose(self):
+        with Horizontal(id="bar"):
+            yield Static("◢◤ TRAMA", id="brand")
+            yield Button("F1 Proyectos", id="home")
+            yield Static("", id="crumb", markup=False)
+            yield Button("", id="git-base")
+            yield Static("", id="bar-space")
+            yield Button("＋ Sesión libre", id="free", tooltip="Ctrl+N")
+            yield Button("F5 Terminal", id="shell")
+            yield Button("F9 Ajustes", id="settings")
+            yield Button("F10 Salir", id="quit")
+        with Horizontal(id="tab-line"):
+            yield Button("‹", id="prev-tab")
+            yield TabStrip("", id="tabstrip")
+            yield Button("›", id="next-tab")
+            yield Button("＋", id="new-tab", tooltip="Ctrl+T")
+            yield Button("", id="agent-alert")
+        yield Static("", id="git-note", markup=False)
+        with Center(id="dashboard"):
+            self.scenery = Scenery(id="scenery")
+            yield self.scenery
+            with GlassColumn(id="library"):
+                yield GlassLabel("", id="wordmark")
+                with GlassRow(id="intro"):
+                    with GlassColumn(id="title"):
+                        yield GlassLabel("Proyectos", classes="heading", id="projects-label")
+                        yield GlassLabel("", classes="muted", id="count")
+                    yield Button("⑂ Clonar URL", id="clone", classes="secondary", tooltip="C")
+                    yield Button("＋ Añadir carpeta", id="add", classes="cta")
+                yield GlassList(id="projects")
+                with GlassColumn(id="empty-project"):
+                    yield GlassLabel("Abre una carpeta o clona un repositorio de Git.", classes="muted", id="first-copy")
+                    with GlassCenter(classes="wrap"):
+                        yield Button("Elegir carpeta  →", id="first", classes="secondary")
+                with GlassRow(id="history-head"):
+                    yield GlassLabel("", id="recent-title", classes="heading")
+                    yield Button("", id="history-filter")
+                yield GlassList(id="recent")
+                yield GlassLabel("Sin sesiones recientes", id="no-recent", classes="muted")
+                yield GlassLabel("Las sesiones siguen abiertas al salir de Trama.", classes="muted", id="hint")
+        with Horizontal(id="work"):
+            with Vertical(id="left"):
+                yield Static("ESPECIFICACIONES", id="specs-label", classes="section")
+                yield Button("Nueva especificación", id="create", classes="cta")
+                yield Static("", id="source", markup=False)
+                with Horizontal(classes="tabs", id="filters"):
+                    yield Button("Todas", id="all")
+                    yield Button("Cambios", id="changes")
+                    yield Button("Vigentes", id="base")
+                yield OptionList(id="specs")
+                yield Static("", classes="muted", id="empty-list")
+            yield Divider("┃", name="left", id="split-left")
+            with Vertical(id="center"):
+                with Vertical(id="detail"):
+                    yield Static("", id="spec-title", markup=False, classes="heading")
+                    with Horizontal(id="git-row"):
+                        yield Static("", id="branch", markup=False)
+                        yield Button("Crear rama", id="make-branch", classes="secondary", tooltip="B")
+                        yield Button("± Diff", id="diff", tooltip="F8")
+                        yield Button("↑ Subir", id="upload", classes="cta", tooltip="Revisar y subir esta rama  U")
+                        yield Button("Pull request", id="pull-request", classes="secondary", tooltip="Pull request  P")
+                    with Horizontal(id="controls"):
+                        yield Button("Modificar", id="edit", classes="secondary", tooltip="Modificar especificación  M")
+                        yield Button("Desarrollar", classes="cta", id="develop", tooltip="Desarrollar especificación  D")
+                        yield Button("Retomar", id="resume", classes="secondary")
+                    with Horizontal(classes="tabs", id="docs"):
+                        yield Button("‹", id="prev")
+                        yield Static("", id="document", markup=False)
+                        yield Button("›", id="next")
+                    with VerticalScroll(id="reader"):
+                        yield Static("", id="body", markup=False)
+                with Vertical(id="welcome"):
+                    yield Static("◇", id="glyph")
+                    yield Static("", classes="heading", id="welcome-title")
+                    with Center(id="welcome-copy"):
+                        yield Static("", classes="muted", id="welcome-text")
+                    with Center(classes="wrap", id="baseline-action"):
+                        yield Button("Revisar con Codex", id="baseline", classes="cta", tooltip="R")
+                    with Center(classes="wrap", id="welcome-action"):
+                        yield Button("Crear una especificación", id="begin", tooltip="N")
+                with Vertical(id="session"):
+                    with Horizontal(classes="tabs", id="tools"):
+                        yield Button("‹ F2", id="leave")
+                        yield Static("", id="agent-title", markup=False)
+                        yield Button("Cerrar", id="close-dead")
+                        yield Button("⛶ F6", id="expand")
+                    yield Console(id="terminal", markup=False)
+            yield Divider("┃", name="right", id="split-right")
+            with VerticalScroll(id="right"):
+                yield Static("ACTIVIDAD", id="activity-label", classes="section")
+                yield Map(id="map")
+                yield Static("", id="legend")
+                yield Static("PROGRESO", classes="section", id="progress-head")
+                yield Static("", id="summary")
+                yield Static("", id="tasks")
+            yield Divider("┃", name="files", id="split-files")
+            with Vertical(id="files"):
+                with Horizontal(id="file-head"):
+                    yield Static("ARCHIVOS", id="files-label", classes="section")
+                    yield Button("↻", id="reload-tree")
+                    yield Button("×", id="hide-files")
+                with Horizontal(id="tree-actions"):
+                    yield Button("Proyecto", id="tree-root")
+                    yield Button("↗", id="open-path", tooltip="xdg-open  O")
+                yield Static("Sin archivos", id="no-files", classes="muted")
+                yield FileTree(id="tree")
+            yield Divider("┃", name="services", id="split-services")
+            with Vertical(id="services"):
+                with Horizontal(id="service-head"):
+                    yield Static("SERVICIOS", id="services-label", classes="section")
+                    yield Button("↻", id="reload-services")
+                    yield Button("×", id="hide-services")
+                with Horizontal(classes="tabs", id="port-filter"):
+                    yield Button("Desarrollo", id="dev-ports", classes="selected")
+                    yield Button("Todos", id="all-ports")
+                yield Services(id="service-list")
+        with Horizontal(id="footer"):
+            yield Button("F2 Especificaciones", id="show-specs")
+            yield Button("F3 Sesiones", id="show-history")
+            yield Button("F4 Progreso", id="progress")
+            yield Button("F7 Archivos", id="show-files")
+            yield Button("F12 Servicios", id="show-services")
+            yield Static("", id="keys")
+            yield Static("", id="credit", markup=False)
+
+    def on_mount(self):
+        self.terminal = self.query_one(Console)
+        self.w("scenery").start_playback()
+        self.labels = {}
+        for id in ("home", "settings", "quit", "add", "first", "create", "edit", "develop", "resume",
+                   "close-dead", "upload", "begin", "show-specs", "progress", "show-files", "projects-label",
+                   "first-copy", "hint", "specs-label", "activity-label", "progress-head",
+                   "files-label", "no-files", "services-label", "show-services", "dev-ports", "all-ports", "clone", "free", "no-recent"):
+            widget = self.w(id)
+            self.labels[id] = str(widget.label) if isinstance(widget, Button) else str(widget.content)
+        self.apply_palette(self.prefs.theme)
+        self.localize()
+        self.show_dashboard()
+        self.restore_pages()
+        for agent in reversed(self.agents):
+            if agent.mode == "free" and not any(t.session == agent.name for t in self.pages):
+                self.pages.append(ProjectTab(session=agent.name))
+        self.w("tabstrip").draw()
+        self.set_interval(1, self.poll)
+        self.set_interval(0.10, self.paint)
+        self.set_interval(.16, self.animate_work)
+
+    def _end_update(self):
+        # Keep the graphics inside Textual's synchronized terminal update.
+        try:
+            if self.graphics and hasattr(self, "scenery"):
+                layout = self.scenery.graphics_layout()
+                self.graphics.paint(self._driver, layout, self.scenery.repaint_art)
+                self.scenery.repaint_art = False
+        finally:
+            super()._end_update()
+
+    def on_unmount(self):
+        self.sync_terminal(None)
+        self.alert_pool.shutdown(wait=False, cancel_futures=True)
+        self.activity_pool.shutdown(wait=False, cancel_futures=True)
+        self.history_pool.shutdown(wait=False, cancel_futures=True)
+        self.store.db.close()
+
+    def w(self, id):
+        return self.screen_stack[0].query_one("#" + id)
+
+    def show(self, **widgets):
+        for id, display in widgets.items():
+            self.w(id.replace("_", "-")).display = display
+
+    def change(self, id, value):
+        if isinstance(value, str) and id not in ("crumb", "spec-title", "agent-title", "branch"):
+            value = self.tr(value)
+        if self.last.get(id) != value:
+            self.w(id).update(value)
+            self.last[id] = value
+
+    def options(self, id, rows, selected=None):
+        widget = self.w(id)
+        if rows != self.last.get(id):
+            index = widget.highlighted or 0
+            widget.clear_options().add_options(rows)
+            if rows:
+                widget.highlighted = min(index, len(rows) - 1)
+            self.last[id] = rows
+        if selected is not None and widget.highlighted != selected:
+            widget.highlighted = selected
+
+    def layout_panels(self):
+        home = self.at_home
+        free = self.active_page.free
+        width = self.size.width
+        independent = self.agent and self.agent.independent
+        self.show(dashboard=home, work=not home, show_specs=bool(self.project), progress=bool(self.project),
+                  shell=bool(self.project), free=True, leave=not free, expand=not free,
+                  detail=not self.agent and bool(self.current),
+                  session=bool(self.agent), welcome=not self.agent and not self.current,
+                  left=not free and (self.view == "left" or (self.view == "main" and width >= (111 if self.agent else 80))),
+                  center=self.view in ("main", "full"),
+                  right=self.view == "right" or (self.view == "main" and not independent and width >= (76 if self.agent else 80)))
+        self.show(show_files=bool(self.project), show_services=bool(self.project), credit=home, keys=not home or width >= 58)
+        self.w("footer").set_class(home, "home")
+        self.w("bar").set_class(home and self.size.height < 21, "low")
+        if home or free:
+            self.show(files=False, services=False, split_left=False, split_right=False,
+                      split_files=False, split_services=False)
+        else:
+            self.arrange_sidebars()
+        self.draw_alerts()
+        self.w("tabstrip").draw()
+        compact = not home and self.w("work").has_class("compact")
+        if compact != self.last.get("compact"):
+            self.w("create").label = self.tr("＋ Nueva  N" if compact else "Nueva especificación")
+            self.w("base").label = self.tr("Base" if compact else "Vigentes")
+            self.w("all").label = self.tr("Todo" if compact else "Todas")
+            self.w("changes").label = self.tr("Plan" if compact else "Cambios")
+            self.last["compact"] = compact
+        with_base = bool(self.project) and not specs.read_only(self.project, self.items)
+        self.w("git-base").display = with_base
+        if with_base:
+            self.render_base(width)
+        self.w("bar").set_class(width < (118 if with_base else 85), "compact")
+        self.w("footer").set_class(width < 92, "compact")
+        self.w("shell").label = "F5 >_" if width < 73 else "F5 Terminal"
+        self.w("free").label = self.tr("＋ Sesión libre") if width >= 60 else "＋ AI"
+        self.w("brand").display = width >= (135 if with_base else 93 if not home else 83)
+        self.w("quit").display = width >= 74
+        reading = self.agent and not independent and self.current
+        if reading:
+            self.w("leave").label = "‹ " + self.tr("F2 Leer spec" if self.w("center").has_class("tight")
+                                                   else "F2 Volver a leer la especificación")
+            self.w("show-specs").label = self.tr("F2 Leer spec" if width < 76 else "F2 Leer especificación")
+        else:
+            self.w("leave").label = "‹ " + self.tr("F2 Especificaciones")
+            self.w("show-specs").label = "F2 Specs" if width < 98 else self.tr("F2 Especificaciones")
+        self.w("leave").tooltip = self.tr("F2 Volver a leer la especificación" if reading else "F2 Especificaciones")
+        self.w("show-history").label = "F3" if width < 80 else self.tr("F3 Sesiones")
+        self.w("show-services").label = "F12" if width < 60 else self.tr("F12 Servicios")
+        self.w("settings").label = "⚙ F9" if width < 65 else self.tr("F9 Ajustes")
+        self.w("detail").set_class(self.size.height > 26, "spacious")
+        self.w("crumb").display = not home and width >= (96 if with_base else 88)
+        if (with_base and width < 118) or width < 64:
+            self.w("settings").label = "⚙ F9"
+            self.w("shell").label = "F5 >_"
+            self.w("free").label = "＋ AI"
+            self.w("quit").display = width >= 80
+            self.w("home").label = "F1" if width < 64 else self.tr("F1 Proyectos")
+        else:
+            self.w("home").label = self.tr("F1 Proyectos")
+        if home:
+            self.size_library()
+        hint = "A Carpeta  C Clonar  S Recientes" if home else (
+            "F6 Ampliar" if self.agent else "N Crear   M Modificar   D Desarrollar")
+        if not home and not self.agent and width < 110:
+            hint = "N · M · D" if width < 96 else "N Crear  M Editar  D Desarrollar"
+        if not home and not self.agent and not self.current and not any(s.kind == "specs" for s in self.items):
+            hint = "R Revisar   N Crear"
+        if not home and not self.agent and specs.read_only(self.project, self.items):
+            hint = "Git · Solo lectura"
+        if free:
+            hint = "Ctrl+N Nueva sesión"
+        self.change("keys", hint if self.view in ("main", "full") else "Esc Volver")
+
+    def on_resize(self):
+        self.call_after_refresh(self.refresh_layout)
+
+    def refresh_layout(self):
+        if hasattr(self, "terminal") and self.terminal.is_attached:
+            self.layout_panels()
+            if self.project:
+                self.render_specs(self.current)
+            elif self.at_home:
+                self.dashboard(resizing=True)
+
+    @property
+    def current(self):
+        return specs.locate(self.items, self.key)
+
+    @property
+    def local_agents(self):
+        return [a for a in self.agents if a.project == self.project and a.mode != "free"]
+
+    def linked(self, item):
+        return [a for a in self.local_agents if specs.locate(self.items, a.key) == item]
+
+    def development(self, item):
+        return next((a for a in self.linked(item) if a.mode == "develop" and a.name not in self.failed), None)
+
+    def state(self, item):
+        if any(a.name in self.waiting for a in self.linked(item)):
+            return "Espera respuesta"
+        return item.state(any(a.name in self.working for a in self.linked(item)))
+
+    def preferred_agent(self, item):
+        linked = self.linked(item)
+        for group in (self.waiting, self.working, self.completed):
+            for agent in linked:
+                if agent.name in group:
+                    return agent
+        return self.development(item) or next(iter(linked), None)
+
+    spin_index = 0
+    frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+    def animate_work(self):
+        if not self.working or not self.project or len(self.screen_stack) > 1:
+            return
+        self.spin_index = (self.spin_index + 1) % len(self.frames)
+        frame = self.frames[self.spin_index]
+        if self.w("left").display:
+            widget = self.w("specs")
+            for index, offset in self.spinning_rows:
+                row = self.last["specs"][index].copy()
+                row.plain = row.plain[:offset] + frame + row.plain[offset + 1:]
+                widget.replace_option_prompt_at_index(index, row)
+            if self.spinning_rows:
+                widget.refresh()
+        if not self.agent and self.current:
+            agent = self.preferred_agent(self.current)
+            if agent and agent.name in self.working:
+                self.w("resume").label = frame + " " + self.tr("Retomar")
+
+    def dashboard(self, resizing=False):
+        self.draw_alerts()
+        self.w("tabstrip").draw()
+        logo = Text()
+        for line, color in zip(("▀▀█▀▀  █▀▀█  ▄▀▀▄  █▄ ▄█  ▄▀▀▄", "  █    █▄▄▀  █▄▄█  █ ▀ █  █▄▄█", "  ▀    ▀  ▀  ▀  ▀  ▀   ▀  ▀  ▀"),
+                               ("logo-top", "logo-mid", "accent")):
+            logo.append(line + "\n", "bold " + self.tones[color])
+        self.change("wordmark", logo)
+        # A drag can generate dozens of resize events between regular polls.
+        if not resizing:
+            self.projects = self.store.projects()
+            self.catalogs = {p: self.store.catalog(p, self.store.branches(p), include_tasks=False)
+                             for p in self.projects}
+        rows = []
+        for path in self.projects:
+            items = self.catalogs[path]
+            count = sum(item.kind == "changes" for item in items)
+            bases = sum(item.kind == "specs" for item in items)
+            live = sum(a.project == path and a.mode != "free" for a in self.agents)
+            status = f"{count} cambio{'s' if count != 1 else ''} · {bases} vigente{'s' if bases != 1 else ''}"
+            if not path.is_dir():
+                status = "Carpeta no disponible"
+            elif specs.read_only(path, items):
+                status += " · Git (solo lectura)"
+            if self.prefs.language == "en":
+                status = (f"{count} changes · {bases} current" + (" · Git (read only)" if specs.read_only(path, items) else "")) if path.is_dir() else self.tr("Carpeta no disponible")
+            badge = self.tab_badge(path, [a for a in self.agents if a.project == path and a.mode != "free"])
+            icon = (" " + badge[0] + "  ", badge[1]) if badge else (" ▰  ", self.tones["accent"])
+            row = Text.assemble(icon, (path.name or "/", "bold"))
+            if live:
+                row.append(f"  ● {live}", self.tones["primary"])
+            if self.size.width >= 90:
+                row.truncate(29, overflow="ellipsis", pad=True)
+                row.append(status, self.tones["muted"])
+                if items and row.cell_len < 60:
+                    row.pad_right(61 - row.cell_len)
+                    for item in items[:12]:
+                        row.append("▪", self.state_colors[item.state()])
+            else:
+                row.append("   " + status, self.tones["muted"])
+            row.truncate(self.row_width(),overflow="ellipsis")
+            if self.size.height >= 32:
+                directory = Text("    " + short(path), self.tones["muted"])
+                directory.truncate(self.row_width(),overflow="ellipsis")
+                row.append("\n")
+                row.append_text(directory)
+            rows.append(row)
+        self.options("projects", rows)
+        self.render_history()
+        self.show(projects=bool(rows), empty_project=not rows)
+        count = len(rows)
+        live = len(self.agents)
+        if self.prefs.language == "en":
+            summary = f"{count} folder{'s' if count != 1 else ''} · {live} session{'s' if live != 1 else ''}"
+        else:
+            summary = f"{count} carpeta{'s' if count != 1 else ''} · {live} " + ("sesión" if live == 1 else "sesiones")
+        self.change("count", summary)
+
+    def session_title(self, title):
+        badge = self.agent_badge(self.agent)
+        label = Text()
+        if badge:
+            label.append(badge[0] + " " + self.tr(badge[2]) + "  ·  ", "bold " + badge[1])
+        label.append(title)
+        self.change("agent-title", label)
+
+    def poll_free_tab(self):
+        tab = self.active_page
+        agent = next((a for a in self.agents if a.name == tab.session), None)
+        if not agent:
+            tab.session = ""
+            self.notify(self.tr("La sesión ha terminado."))
+            self.show_dashboard()
+            return
+        if self.agent != agent:
+            self.agent = agent
+            self.terminal.connect(self.mux, agent.name)
+            self.show(close_dead=False)
+            self.terminal.focus()
+        self.change("crumb", " / " + self.tr("Sesión libre"))
+        self.session_title(TOOLS[agent.tool] + "  /  " + self.tr("Sesión libre") + " · " + agent.name[-5:])
+        self.layout_panels()
+
+    def poll(self):
+        if not self.is_running or not self.terminal.is_attached:
+            return
+        try:
+            sessions = self.mux.sessions()
+        except ERRORS:
+            sessions = {a.name for a in self.agents}
+        self.agents = self.store.active(sessions)
+        self.update_activity()
+        if self.active_page.free:
+            self.poll_free_tab()
+            return
+        if not self.project:
+            self.dashboard()
+            return
+        self.branches = self.store.branches(self.project)
+        self.items = self.store.catalog(self.project, self.branches)
+        self.update_git()
+        self.store.associate(self.local_agents, self.items)
+        self.agents = self.store.active(sessions)
+        if self.agent:
+            reviewing = self.agent.mode == "baseline"
+            self.agent = next((a for a in self.local_agents if a.name == self.agent.name), None)
+            if self.agent:
+                if not self.agent.independent:
+                    self.key = self.agent.key
+                current = self.current
+                title = self.agent.title
+                if not self.agent.independent and current and current.branch and current.kind != "draft":
+                    title = title.partition(" · ")[0] + " · " + current.title
+                mode, _, name = title.partition(" · ")
+                if self.agent.native:
+                    name = next((s.title for s in self.saved if s.key == self.agent.native), name)
+                prefix = "" if self.agent.mode == "shell" else TOOLS[self.agent.tool] + "  /  "
+                self.session_title(prefix + self.tr(mode) + " · " + self.tr(name))
+            else:
+                self.view = "main"
+                if reviewing:
+                    available = any(s.kind == "specs" for s in self.items)
+                    self.category = "base" if available else "all"
+                    self.key = ""
+                    self.notify(self.tr("Especificaciones vigentes creadas." if available else
+                                        "No se crearon especificaciones."))
+                else:
+                    self.notify(self.tr("La sesión ha terminado."))
+        item = self.current
+        if item:
+            self.key = item.key
+            if self.category != "all" and (item.kind == "specs") != (self.category == "base"):
+                self.category = "all"
+        if self.category == "all":
+            self.listed = sorted(self.items, key=lambda s: s.kind == "archive")
+        else:
+            self.listed = [s for s in self.items if (s.kind == "specs") == (self.category == "base")]
+        if not item and self.listed and not self.agent:
+            item = self.listed[0]
+            self.key = item.key
+        self.layout_panels()
+        self.render_specs(item)
+
+    def render_specs(self, item):
+        locked = specs.read_only(self.project, self.items)
+        offer = not locked and not any(s.kind == "specs" for s in self.items)
+        self.show(create=not locked, source=locked, welcome_action=not locked, baseline_action=offer)
+        title = "Sin especificaciones"
+        description = "Describe tu idea y el agente preparará la propuesta y sus tareas."
+        if locked:
+            rev = self.items[0].source.revision[:8] if self.items and self.items[0].source else "sin copia local"
+            self.change("source", f"Git · {self.tr(rev)}\n" + self.tr("Solo lectura"))
+            title = "Repositorio sin copia de trabajo"
+            description = "Abre una copia de trabajo con los archivos del proyecto para usar el agente."
+        elif offer:
+            title = "Sin especificaciones vigentes"
+            description = "Codex documentará solo las funciones ya implementadas. El código se mantiene intacto."
+            reviewing = any(a.mode == "baseline" for a in self.local_agents)
+            self.w("baseline").label = self.tr("Retomar revisión" if reviewing else "Revisar con Codex")
+            installed = reviewing or bool(shutil.which("codex"))
+            self.w("baseline").disabled = not installed or self.busy
+            if not installed:
+                description = "Instala Codex para generar las especificaciones del código existente."
+        self.change("welcome-title", title)
+        self.change("welcome-text", description)
+        rows, states = [], []
+        self.spinning_rows = []
+        for s in self.listed:
+            state = self.state(s)
+            states.append(state)
+            agent = self.preferred_agent(s)
+            status = state
+            mark = {"Hecha": "✓", "Espera respuesta": "?"}.get(state, "●" if agent else "▪")
+            color = self.state_colors[state]
+            if agent and agent.name in self.working:
+                self.spinning_rows.append((len(rows), len(s.title) + 1))
+                mark, color, status = self.frames[0], self.tones["accent"], "Trabajando"
+            elif agent and agent.name in self.completed and s.kind != "archive":
+                mark, color, status = "✓", self.tones["finished"], "Turno listo"
+            elif agent and agent.name in self.failed:
+                mark, color, status = "!", self.tones["error"], "Error"
+            label = self.tr(status) + (f"  {s.done}/{len(s.tasks)}" if s.tasks else "")
+            rows.append(Text.assemble((s.title, "bold"), ("\n" + mark + " ", color), (label, color if agent else self.tones["muted"]),
+                                      ("\n⑂ " + self.tr(self.git_label(s)) + "\n ", self.tones["primary"] if s.branch else self.tones["muted"])))
+        index = self.listed.index(item) if item else None
+        self.options("specs", rows, index if self.w("specs") != self.focused or self.agent else None)
+        self.show(specs=bool(rows), empty_list=not rows)
+        self.change("empty-list", "Sin especificaciones vigentes." if self.category == "base" else "Aún no hay cambios.")
+        for category in ("all", "base", "changes"):
+            self.w(category).set_class(self.category == category, "selected")
+        columns = max(8, min(15, (int(self.w("right").styles.width.value) - 5) // 2))
+        if (states, index, columns) != self.last.get("map"):
+            self.w("map").columns = columns
+            self.w("map").draw(states, index)
+            self.last["map"] = (states, index, columns)
+        legend = Text()
+        labels = [("Pendiente","Pendiente"),("En curso","Curso"),("En revisión","Revisión"),("Hecha","Hecha")]
+        if self.category == "base":
+            labels = []
+        if "Espera respuesta" in states:
+            labels.append(("Espera respuesta", "Espera respuesta"))
+        if "Vigente" in states:
+            labels.append(("Vigente", "Vigente"))
+        for i, (state, label) in enumerate(labels):
+            if i:
+                legend.append("  " if i % 2 else "\n")
+            legend.append("■ ", self.state_colors[state])
+            legend.append(self.tr(label), self.tones["muted"])
+        self.change("legend", legend)
+        if not item:
+            self.change("summary", Text(self.tr("Esperando especificación…" if self.agent else "Sin selección"), self.tones["muted"]))
+            self.change("tasks", "")
+            return
+        total = len(item.tasks)
+        state = self.state(item)
+        color = self.state_colors[state]
+        summary = Text.assemble((item.title + "\n", "bold"), (self.tr(state), color))
+        if total:
+            blocks = round(item.done * 20 / total)
+            summary.append(f"   {item.done / total:.0%}", "bold")
+            summary.append("\n" + "━" * blocks, color)
+            summary.append("━" * (20 - blocks), self.tones["line"])
+            summary.append(f"\n\n{self.tr('TAREAS')}    {item.done} / {total}", self.tones["muted"])
+        self.change("summary", summary)
+        lines = Text()
+        for checked, task in item.tasks:
+            lines.append("✓ " if checked else "○ ", self.tones["accent"] if checked else self.tones["muted"])
+            lines.append(task + "\n\n", self.tones["muted"] if checked else "")
+        unavailable = item.source and item.source.files.get(item.path / "tasks.md", "") is None
+        empty = "Tareas no disponibles en el clon local." if unavailable else "Sin tareas definidas."
+        self.change("tasks", lines if total else Text(self.tr(empty), self.tones["muted"]))
+        if self.agent:
+            return
+        self.change("spec-title", item.title)
+        agent = self.preferred_agent(item)
+        linked = bool(agent)
+        if agent:
+            badge = self.agent_badge(agent)
+            button = self.w("resume")
+            title = self.tr("Responder" if agent.name in self.waiting else "Retomar")
+            button.label = (self.frames[self.spin_index] + " " if agent.name in self.working else
+                            badge[0] + " " if badge else "") + title
+            button.styles.color = badge[1] if badge else self.tones["primary"]
+            button.tooltip = self.tr(badge[2]) + " · " + TOOLS[agent.tool] if badge else TOOLS[agent.tool]
+        editable = not locked and item.kind not in ("archive", "draft")
+        ready = not locked and item.kind != "draft"
+        self.show(git_row=not locked, make_branch=ready and not item.branch,
+                  pull_request=ready and bool(item.branch),
+                  upload=ready and (item.kind != "archive" or bool(item.branch)))
+        narrow = self.w("center").has_class("tight")
+        self.w("make-branch").label = "⑂ " + self.tr("Rama") if narrow else self.tr("Crear rama")
+        self.w("diff").label = "Diff" if narrow else "± Diff"
+        self.w("upload").label = self.tr("Subir" if narrow else "↑ Subir")
+        self.w("make-branch").tooltip = self.tr("Crear rama") + "  B"
+        self.w("pull-request").label = "PR" if narrow else "Pull request"
+        self.w("branch").display = bool(item.branch) or not narrow
+        label = "⑂ " + (item.branch or self.tr("Sin rama propia"))
+        self.change("branch", "⑂ —" if not item.branch and self.w("center").has_class("narrow") else label)
+        path = self.branches[item.branch].folder if item.branch else self.project
+        self.w("branch").tooltip = Text(label + "\n" + str(path))
+        for button in ("upload", "make-branch", "pull-request"):
+            self.w(button).disabled = self.busy
+        self.show(controls=editable or linked, edit=editable, develop=editable and not self.development(item),
+                  resume=linked)
+        self.w("controls").set_class(linked and editable, "linked")
+        docs = item.documents()
+        self.show(docs=bool(docs), prev=len(docs) > 1, next=len(docs) > 1)
+        if docs:
+            self.doc %= len(docs)
+            label, file = docs[self.doc]
+            self.change("document", f"{self.tr(label)}   {self.doc + 1}/{len(docs)}")
+            content = item.content(file)
+        else:
+            content = "_Waiting for OpenSpec documents…_" if self.prefs.language == "en" else "_Esperando los documentos de OpenSpec…_"
+        if self.last.get("markdown") != (item.key, self.doc, content):
+            self.w("body").update(Markdown(content))
+            self.last["markdown"] = (item.key, self.doc, content)
+
+    def show_dashboard(self):
+        self.next_history = 0
+        self.project = self.agent = None
+        self.reset_git()
+        self.show(git_note=False)
+        self.view = "main"
+        self.key = ""
+        self.items = []
+        self.change("crumb", "")
+        self.layout_panels()
+        self.poll()
+        self.w("projects" if self.projects else "recent" if self.recent else "add").focus()
+
+    def action_diff(self):
+        if self.project and self.current and len(self.screen_stack) == 1 and not specs.read_only(self.project, self.items):
+            self.push_screen(DiffViewer(self.project, self.branches.get(self.current.branch), self.current.title))
+
+    def select(self, key, *, resume=True):
+        self.agent = None
+        self.view = "main"
+        self.key = key
+        self.doc = 0
+        self.w("reader").scroll_home(animate=False)
+        self.w("right").scroll_home(animate=False)
+        self.poll()
+        if resume and key and self.current and self.current.kind != "archive":
+            agent = self.preferred_agent(self.current)
+            if agent and (agent.name in self.waiting or agent.mode == "develop" and agent.name not in self.failed):
+                self.connect(agent)
+                return
+        if self.current and self.w("left").display:
+            self.w("specs").highlighted = self.listed.index(self.current)
+            self.w("specs").focus()
+        elif self.current:
+            self.w("reader").focus()
+        else:
+            self.w("begin").focus()
+
+    def action_clone(self):
+        if self.at_home and len(self.screen_stack) == 1:
+            parent = self.start.parent if self.start == Path(__file__).resolve().parents[1] else self.start
+            self.choose_project(Clone(parent))
+
+    def action_add(self):
+        if self.at_home and len(self.screen_stack) == 1:
+            self.choose_project(Folder(self.start))
+
+    def choose_project(self, picker):
+        def chosen(path):
+            self.w("library").display = True
+            if path:
+                self.open_project(path)
+            else:
+                self.w("projects" if self.projects else "recent" if self.recent else "add").focus()
+
+        self.w("library").display = False
+        self.push_screen(picker, chosen)
+
+    def action_specs(self):
+        if not self.project or len(self.screen_stack) > 1:
+            return
+        if self.view == "left":
+            self.action_back()
+        elif self.size.width >= 80 or (self.agent and not self.agent.independent and self.current):
+            self.select(self.key, resume=False)
+        else:
+            self.view = "left"
+            self.layout_panels()
+            self.w("specs" if self.listed else "create").focus()
+
+    def action_progress(self):
+        if self.project and len(self.screen_stack) == 1:
+            if self.view == "right":
+                self.action_back()
+            else:
+                self.layout_panels()
+                if not self.w("right").display:
+                    self.view = "right"
+                self.layout_panels()
+                self.w("right").focus()
+
+    def action_expand(self):
+        if self.project and len(self.screen_stack) == 1:
+            self.view = "main" if self.view == "full" else "full"
+            self.layout_panels()
+            (self.terminal if self.agent else self.w("reader")).focus()
+
+    def action_back(self):
+        if self.view != "main":
+            self.view = "main"
+            self.layout_panels()
+            (self.terminal if self.agent else self.w("specs")).focus()
+        elif self.agent:
+            self.terminal.focus()
+        else:
+            self.action_home()
+
+    def action_agents(self):
+        if isinstance(self.screen, SessionHistory):
+            self.screen.dismiss()
+        elif len(self.screen_stack) == 1:
+            self.poll()
+            self.push_screen(SessionHistory(), lambda entry: self.resume_recent(entry) if entry else None)
+
+    def action_shell(self):
+        self.open_independent("shell")
+
+    def action_free(self):
+        self.open_independent("free")
+
+    def action_baseline(self):
+        if not self.project or self.agent or self.busy or len(self.screen_stack) != 1:
+            return
+        self.poll()
+        if (self.current or specs.read_only(self.project, self.items)
+                or any(s.kind == "specs" for s in self.items)):
+            return
+        self.open_independent("baseline")
+
+    def open_independent(self, mode):
+        if (not self.project and mode != "free") or len(self.screen_stack) != 1:
+            return
+        try:
+            if mode in ("shell", "baseline"):
+                current = next((a for a in self.local_agents if a.mode == mode
+                                and a.name in self.mux.sessions()), None)
+                if current:
+                    self.connect(current)
+                    return
+            tool = {"shell": "shell", "baseline": "codex"}.get(mode, self.prefs.tool)
+            folder = self.free_root if mode == "free" else self.project
+            name = self.mux.start(folder, mode, "", tool=tool, language=self.prefs.language)
+            self.store.remember(name, folder, mode, "", [], tool)
+            agent = self.store.active({name})[0]
+            if mode == "free":
+                self.open_free_tab(agent)
+            else:
+                self.connect(agent)
+        except ERRORS as exc:
+            self.notify(self.tr(str(exc)), title=self.tr("No se pudo abrir la sesión"), severity="error")
+
+    def connect(self, agent):
+        self.agent = agent
+        if not agent.independent:
+            self.key = agent.key
+            self.category = "all"
+        self.view = "main"
+        self.terminal.connect(self.mux, agent.name)
+        self.show(close_dead=False)
+        self.w("right").scroll_home(animate=False)
+        self.poll()
+        self.terminal.focus()
+
+    def paint(self):
+        if self.terminal.is_attached and self.at_home and self.history_scan and self.history_scan.done():
+            self.finish_history()
+        if self.terminal.is_attached and self.agent and self.w("center").display and len(self.screen_stack) == 1:
+            self.terminal.paint()
+            if self.terminal.dead:
+                self.show(close_dead=True)
+
+    async def launch(self, mode, description="", attachments=()):
+        if not self.project or self.busy:
+            return
+        if specs.read_only(self.project, self.items):
+            self.notify(self.tr("Abre una copia de trabajo con los archivos de OpenSpec para iniciar el agente."), severity="warning")
+            return
+        if mode == "create" and not description and not attachments:
+            self.push_screen(NewSpec(), self.submit_spec)
+            return
+        if mode != "create" and (not self.current or self.current.kind in ("archive", "draft")):
+            return
+        if mode == "develop" and (running := self.development(self.current)):
+            self.connect(running)
+            return
+        key = "" if mode == "create" else self.key
+        project = self.project
+        for agent in self.local_agents:
+            if (key.startswith("branch/") and agent.key == key and agent.mode == mode
+                    and agent.tool == self.prefs.tool and agent.name not in self.failed):
+                self.connect(agent)
+                return
+        self.busy = True
+        self.change("crumb", " /  " + self.tool_name + "…")
+        try:
+            for executable in (self.prefs.tool, "tmux"):
+                if not shutil.which(executable):
+                    raise RuntimeError(executable + " · " + self.tr("No instalado"))
+            identity = git.identity(project)
+            if not all(identity):
+                self.setup_git(identity, required=True)
+                return
+            item = self.current if mode != "create" else None
+            branch = await self.workspace(item)
+            generated = await asyncio.to_thread(specs.prepare, branch.folder, self.prefs.tool, self.prefs.language)
+            exclude = tuple(str(path.relative_to(branch.tree)) for path in generated
+                            if ".agents" in path.relative_to(branch.folder).parts or path.name == ".gitkeep")
+            if exclude:
+                branch = replace(branch, generated=branch.generated + exclude)
+                self.store.save_branch(project, branch)
+            native_key = item.native_key if item else ""
+            message, images = await asyncio.to_thread(prepare_inputs, self.store.home, description,
+                                                      attachments, self.prefs.language)
+            if mode == "develop":
+                prior = archives(branch.folder)
+            name = self.mux.start(branch.folder, mode, native_key, message, self.prefs.tool, self.prefs.language,
+                                  images=images)
+            self.store.remember(name, project, mode, branch.key, [], self.prefs.tool)
+            if mode == "develop":
+                self.store.track_development(name, branch.folder, native_key, prior)
+                self.ensure_watcher()
+            if self.project == project:
+                self.connect(self.store.active({name})[0])
+        except ERRORS as exc:
+            if mode == "create" and self.project == project:
+                self.push_screen(NewSpec(description, attachments), self.submit_spec)
+            self.notify(self.tr(str(exc)), title=self.tr("No se pudo iniciar el agente"), severity="error", timeout=8)
+        finally:
+            self.busy = False
+            if self.project == project:
+                self.change("crumb", " /  " + project.name)
+
+    async def submit_spec(self, draft):
+        if draft:
+            await self.launch("create", *draft)
+
+    async def action_create(self):
+        await self.launch("create")
+
+    async def action_edit(self):
+        await self.launch("edit")
+
+    async def action_develop(self):
+        await self.launch("develop")
+
+    def on_option_list_option_selected(self, event):
+        i = event.option_index
+        if event.option_list.id == "tree":
+            self.w("tree").choose()
+        elif event.option_list.id == "recent" and i < len(self.recent):
+            self.resume_recent(self.recent[i])
+        elif event.option_list.id == "projects":
+            self.open_project(self.projects[i])
+        elif event.option_list.id == "specs" and i < len(self.listed):
+            self.select(self.listed[i].key)
+
+    def on_map_selected(self, event):
+        if event.index < len(self.listed):
+            self.select(self.listed[event.index].key)
+
+    async def on_button_pressed(self, event):
+        id = event.button.id
+        match id:
+            case "prev-tab" | "next-tab":
+                self.action_cycle(-1 if id == "prev-tab" else 1)
+            case "history-filter":
+                self.cycle_history()
+            case "agent-alert":
+                self.action_alert()
+            case "new-tab":
+                self.action_new_tab()
+            case "settings":
+                self.action_settings()
+            case "git-base":
+                self.action_choose_base()
+            case "make-branch":
+                await self.action_branch()
+            case "pull-request":
+                await self.action_pull_request()
+            case "diff":
+                self.action_diff()
+            case "show-files" | "hide-files":
+                self.action_files()
+            case "show-history":
+                self.action_agents()
+            case "all-ports" | "dev-ports":
+                self.w("service-list").filter_ports(id == "all-ports")
+            case "show-services" | "hide-services":
+                self.action_services()
+            case "reload-services":
+                self.w("service-list").check(force=True)
+            case "reload-tree":
+                self.w("tree").action_refresh_tree()
+            case "open-path":
+                self.w("tree").action_open()
+            case "tree-root":
+                self.active_page.original = not self.active_page.original
+                self.arrange_sidebars()
+            case "all" | "base" | "changes":
+                self.category = id
+                self.select("")
+                if self.size.width < 80:
+                    self.action_specs()
+            case "baseline":
+                self.action_baseline()
+            case "begin" | "create" | "edit" | "develop":
+                await self.launch("create" if id == "begin" else id)
+            case "home" | "clone" | "add" | "expand" | "progress" | "quit" | "free" | "shell" | "upload":
+                await self.run_action(id)
+            case "first":
+                self.action_add()
+            case "leave" | "show-specs":
+                self.action_specs()
+            case "resume":
+                if self.current and (agent := self.preferred_agent(self.current)):
+                    self.connect(agent)
+            case "close-dead":
+                if self.agent and self.terminal.dead:
+                    self.mux.close(self.agent.name)
+                    self.poll()
+            case "prev" | "next":
+                self.doc += 1 if id == "next" else -1
+                self.w("reader").scroll_home(animate=False)
+                self.poll()

@@ -1,0 +1,344 @@
+"""Git operations for isolated OpenSpec branches. Never switch the user's checkout."""
+from dataclasses import dataclass
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import uuid
+import unicodedata
+from urllib.parse import urlsplit
+
+from . import specs
+
+
+class GitError(RuntimeError):
+    pass
+
+
+def git_env():
+    env = {k: v for k, v in os.environ.items() if k not in {
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+        "GIT_ASKPASS", "SSH_ASKPASS",
+    }}
+    env.update(GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never", LC_ALL="C",
+               GIT_LITERAL_PATHSPECS="1", GIT_OPTIONAL_LOCKS="0")
+    env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=8")
+    return env
+
+
+def git(path, *args, optional=False, timeout=15):
+    env = git_env()
+    try:
+        result = subprocess.run(["git", "-C", path, *args], env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=timeout)
+    except FileNotFoundError:
+        raise GitError("Instala Git para trabajar con ramas.") from None
+    except subprocess.TimeoutExpired:
+        raise GitError("Git tardó demasiado. Comprueba la red y el estado del repositorio.") from None
+    if result.returncode:
+        if optional:
+            return ""
+        message = result.stderr.decode(errors="replace").strip()
+        message = re.sub(r"(https?://)[^/\s]*@", r"\1", message)
+        raise GitError(message[-450:] or "Git no completó la operación.")
+    return os.fsdecode(result.stdout).rstrip("\n")
+
+
+def identity(project):
+    return tuple(git(project, "config", "--get", key, optional=True).strip()
+                 for key in ("user.name", "user.email"))
+
+
+def root(project):
+    result = git(project, "rev-parse", "--show-toplevel", optional=True)
+    return Path(result) if result else None
+
+
+def init(project):
+    repo = root(project)
+    if repo:
+        return repo
+    if specs.bare(project) or (project / ".git").exists():
+        raise GitError("No se puede inicializar esta copia de trabajo.")
+    git(project, "init", "-q")
+    return project
+
+
+def configure(project, name, email, url=""):
+    if not name.strip() or not re.fullmatch(r"[^\s@<>]+@[^\s@<>]+", email):
+        raise GitError("Escribe tu nombre y un correo válido.")
+    if url:
+        validate_url(url)
+        if remote(project):
+            raise GitError("El proyecto ya tiene un remoto.")
+    if not specs.bare(project):
+        init(project)
+    git(project, "config", "--local", "user.name", name.strip())
+    git(project, "config", "--local", "user.email", email)
+    if url:
+        git(project, "remote", "add", "origin", url)
+
+
+def remote(project):
+    names = git(project, "remote", optional=True).splitlines()
+    return "origin" if "origin" in names else (names[0] if len(names) == 1 else "")
+
+
+def validate_url(url):
+    if (not url or url.startswith("-") or "::" in url or "\n" in url
+            or ("://" in url and urlsplit(url).scheme not in {"https", "http", "ssh", "git", "file"})):
+        raise GitError("Usa una URL de Git o una ruta local válida.")
+    if url.startswith(("http://", "https://")) and urlsplit(url).password:
+        raise GitError("Configura las credenciales fuera de la URL.")
+
+
+def destination(project, target):
+    if not target or target.startswith("-"):
+        raise GitError("Configura un remoto de Git.")
+    urls = git(project, "remote", "get-url", "--push", "--all", target).splitlines()
+    if len(urls) != 1 or git(project, "config", "--bool", "--get", f"remote.{target}.mirror",
+                            optional=True) == "true":
+        raise GitError("Elige un único destino de subida sin modo espejo.")
+    validate_url(urls[0])
+    return urls[0]
+
+
+@dataclass(frozen=True)
+class Access:
+    remote: str = ""
+    warning: str = ""
+    heads: dict | None = None
+
+
+def probe(project, target):
+    """Check both read and receive-pack access. The server may still reject a real push."""
+    try:
+        url = destination(project, target)
+        refs = git(project, "ls-remote", "--heads", "--", url, timeout=12)
+        heads = {ref.removeprefix("refs/heads/"): oid for oid, ref in
+                 (line.split("\t", 1) for line in refs.splitlines())}
+    except (GitError, ValueError):
+        return Access(target, "⚠ Sin acceso al remoto. Revisa la red y las credenciales.")
+    try:
+        if git(project, "rev-parse", "--verify", "HEAD", optional=True):
+            git(project, "push", "--dry-run", "--no-verify", "--no-follow-tags",
+                "--recurse-submodules=no", "--", target,
+                "HEAD:refs/heads/spec/trama-access-check-" + uuid.uuid4().hex[:8], timeout=12)
+    except GitError:
+        return Access(target, "⚠ No se pudo verificar el permiso de escritura.", heads)
+    return Access(target, heads=heads)
+
+
+@dataclass(frozen=True)
+class Branch:
+    name: str
+    tree: Path
+    folder: Path
+    origin: str
+    initial: tuple[str, ...]
+    generated: tuple[str, ...] = ()
+    seed: tuple[tuple[str, tuple], ...] = ()
+    base: str = ""
+
+    @property
+    def key(self):
+        return "branch/" + self.name
+
+    def check(self):
+        if not (self.tree / ".git").is_file() or root(self.tree) != self.tree:
+            raise GitError("No se encuentra la copia de trabajo de esta rama.")
+        if git(self.tree, "branch", "--show-current") != self.name:
+            raise GitError(f"La copia de trabajo ya no está en {self.name}.")
+
+    def changes(self):
+        # Disable rename detection so each path can be staged literally, including deletions.
+        records = git(self.tree, "status", "--porcelain=v1", "--no-renames", "-z", "-uall")
+        paths = []
+        seed = dict(self.seed)
+        for record in records.split("\0"):
+            if not record:
+                continue
+            path = record[3:]
+            if record[:2] in {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}:
+                raise GitError("Resuelve los conflictos de Git antes de subir.")
+            if path in seed and record[:2] == "??" and stamp(self.tree / path) == seed[path]:
+                continue
+            if path not in self.generated and not private_file(Path(path)):
+                paths.append(path)
+        return tuple(sorted(paths))
+
+    def status(self, access):
+        try:
+            self.check()
+            dirty = bool(self.changes())
+            if not access.remote:
+                return "Modificada · local" if dirty else "Solo local"
+            if access.heads is None:
+                return "Modificada · local" if dirty else "Sin comprobar"
+            other = access.heads.get(self.name)
+            if not other:
+                return "Sin publicar"
+            head = git(self.tree, "rev-parse", "HEAD")
+            if other == head:
+                return "Modificada" if dirty else "Sincronizada"
+            counts = git(self.tree, "--no-lazy-fetch", "rev-list", "--left-right", "--count",
+                         f"{head}...{other}", optional=True)
+            if not counts:
+                return "Remoto distinto"
+            ahead, behind = map(int, counts.split())
+            return ("Modif. " if dirty else "") + f"↑{ahead} ↓{behind}"
+        except (GitError, OSError):
+            return "⚠ Revisar rama"
+
+
+def private_file(path):
+    return any(s in {".git", ".ssh", ".aws", ".gnupg", ".env", ".netrc", "id_rsa", "id_ed25519"}
+               or s.startswith(".env.") or s.endswith((".key", ".pem", ".p12"))
+               for s in path.parts)
+
+
+def stamp(path):
+    try:
+        stat = path.lstat()
+    except FileNotFoundError:
+        return ()
+    return stat.st_ino, stat.st_mode, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def seed_empty(project, folder, tree, item):
+    # A new repository has no tracked content. Copy only local, non-ignored project files.
+    files = git(project, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    copied = []
+    for value in files.split("\0"):
+        path = Path(value)
+        if not value or private_file(path) or path.parts[0] in {"node_modules", ".venv", "__pycache__"}:
+            continue
+        src, dest = project / path, folder / path
+        if item and src.is_relative_to(item.path):
+            continue
+        if src.is_file() and not src.is_symlink() and not dest.exists():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
+            copied.append((str(dest.relative_to(tree)), stamp(dest)))
+    return tuple(copied)
+
+
+def base_options(project):
+    refs = git(project, "for-each-ref", "--format=%(refname)%09%(symref)", "refs/heads", "refs/remotes",
+               optional=True)
+    return [line[:-1] for line in refs.splitlines() if line.endswith("\t")]
+
+
+def base_name(ref):
+    return ref.removeprefix("refs/heads/").removeprefix("refs/remotes/")
+
+
+def current_branch(project):
+    return git(project, "branch", "--show-current", optional=True) or "HEAD"
+
+
+def create_branch(project, home, item=None, base_ref=""):
+    if not all(identity(project)):
+        raise GitError("Configura primero tu nombre y correo de Git.")
+    repo = init(project)
+    start = "HEAD"
+    if base_ref:
+        if not base_ref.startswith(("refs/heads/", "refs/remotes/")):
+            raise GitError("Rama base no válida.")
+        start = git(repo, "show-ref", "--verify", "--hash", "--", base_ref, optional=True)
+        if not start:
+            raise GitError("La rama base ya no existe. Selecciona otra en la barra superior.")
+    elif not git(repo, "rev-parse", "--verify", "HEAD", optional=True):
+        # --only leaves the user's staged files out of the empty base commit.
+        git(repo, "commit", "--allow-empty", "--only", "-m", "Inicializar proyecto")
+    token = uuid.uuid4().hex[:10]
+    title = unicodedata.normalize("NFKD", item.title).encode("ascii", "ignore").decode() if item else ""
+    slug = re.sub("[^a-z0-9]+", "-", title.lower()).strip("-")[:45].rstrip("-")
+    name = "spec/" + (slug + "-" if slug else "") + token
+    tree = (home / "worktrees" / token).resolve()
+    tree.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    folder = tree / project.relative_to(repo)
+    git(repo, "worktree", "add", "-q", "--no-track", "-b", name, str(tree), start, timeout=180)
+    if not folder.resolve().is_relative_to(tree):
+        raise GitError("El subproyecto apunta fuera de la copia de trabajo.")
+    folder.mkdir(parents=True, exist_ok=True)
+    seed = ()
+    same_base = not base_ref or start == git(repo, "rev-parse", "--verify", "HEAD", optional=True)
+    if same_base and not git(tree, "ls-tree", "--name-only", "HEAD"):
+        seed = seed_empty(project, folder, tree, item)
+    # Bring along an existing OpenSpec proposal, even if it is still untracked.
+    if item:
+        relative = item.path.relative_to(project)
+        dest = folder / relative
+        if not dest.resolve().is_relative_to(folder.resolve()) or not item.path.resolve().is_relative_to(project):
+            raise GitError("La especificación apunta fuera del proyecto.")
+        if dest.exists():
+            # Only replace the copy created just above, never the source project.
+            if dest.is_symlink():
+                raise GitError("La especificación es un enlace simbólico.")
+            shutil.rmtree(dest)
+        shutil.copytree(item.path, dest, symlinks=True)
+    # Carry local baseline files, never tracked context from a different branch.
+    tracked = set() if same_base else set(git(project, "ls-files", "-z", "--", "openspec").split("\0"))
+    # Include local baseline specs as context,
+    # without publishing unrelated capabilities alongside a new proposal.
+    context = []
+    for src in specs.spec_files(project / "openspec/specs", None):
+        if str(src.relative_to(project)) in tracked:
+            continue
+        dest = folder / src.relative_to(project)
+        if dest.exists() or src.resolve() != src or dest.resolve() != dest:
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+        context.append((str(dest.relative_to(tree)), stamp(dest)))
+    seed += tuple(context)
+    for config in ("config.yaml", "config.yml", "project.md", "AGENTS.md"):
+        src = project / "openspec" / config
+        dest = folder / "openspec" / config
+        if str(src.relative_to(project)) in tracked:
+            continue
+        if src.is_file() and not dest.exists() and dest.resolve().is_relative_to(folder.resolve()):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
+    initial = tuple(s.key for s in specs.scan(folder, include_tasks=False))
+    return Branch(name, tree, folder, item.key if item else "", initial, seed=seed, base=git(tree, "rev-parse", "HEAD"))
+
+
+@dataclass(frozen=True)
+class Publication:
+    branch: Branch
+    remote: str
+    url: str
+    head: str
+    files: tuple[str, ...]
+    stamps: tuple[tuple, ...]
+
+
+def preview(branch, target):
+    branch.check()
+    url = destination(branch.tree, target)
+    files = branch.changes()
+    return Publication(branch, target, url, git(branch.tree, "rev-parse", "HEAD"), files,
+                       tuple(stamp(branch.tree / path) for path in files))
+
+
+def publish(plan):
+    branch = plan.branch
+    current = preview(branch, plan.remote)
+    if current != plan:
+        raise GitError("La rama, el destino o los archivos han cambiado. Revisa la subida de nuevo.")
+    if not all(identity(branch.tree)):
+        raise GitError("Configura tu identidad de Git.")
+    if plan.files:
+        git(branch.tree, "add", "-A", "--", *plan.files, timeout=90)
+        if tuple(stamp(branch.tree / p) for p in plan.files) != plan.stamps:
+            raise GitError("Un archivo cambió durante la preparación. Revisa la subida de nuevo.")
+        git(branch.tree, "commit", "--only", "-m", f"OpenSpec · {branch.name}", "--", *plan.files, timeout=120)
+    branch.check()
+    if destination(branch.tree, plan.remote) != plan.url:
+        raise GitError("El destino de la rama ha cambiado.")
+    git(branch.tree, "push", "--no-follow-tags", "--recurse-submodules=no", "-u", "--",
+        plan.remote, f"refs/heads/{branch.name}:refs/heads/{branch.name}", timeout=120)
+    return git(branch.tree, "rev-parse", "HEAD")
