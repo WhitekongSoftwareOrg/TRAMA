@@ -135,6 +135,7 @@ Console:focus { background: $ink; }
 .task-detail.done { color: $muted; }
 .task-detail:focus, .task-point:focus, .task-point:hover { background: $selected-row; color: $accent; text-style: bold; }
 .task-point { pointer: pointer; color: $primary; height: 1; text-wrap: nowrap; text-overflow: ellipsis; }
+#map-scroll { height: auto; max-height: 5; scrollbar-size: 1 1; }
 #legend { margin-top: 1; color: $muted; }
 #progress-head { border-top: solid $line; height: 3; padding-top: 1; margin-top: 1; }
 #tasks { margin-top: 1; }

@@ -20,7 +20,7 @@ from .git_ui import GitPanel
 from .spec_table import SpecList
 from .agents import Store, Tmux
 from .attachments import prepare_inputs
-from .widgets import Folder, FreeSessionFolder, NewSpec, Map, Console, Document, MarkdownEditor, short
+from .widgets import Folder, FreeSessionFolder, NewSpec, Map, MapScroll, Console, Document, MarkdownEditor, short
 from .clipboard import Clipboard
 from .workspace import Workspace, ProjectTab, TabStrip, Divider, FileTree
 from .preferences import Preferences, TOOLS
@@ -36,6 +36,7 @@ from .activity import Activity
 from .progress import Progress
 from .watch import archives
 
+SPEC_PAGE_SIZE = 100
 ERRORS = (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError)
 FOOTER_ACTIONS = {
     "show-specs": ("≡", "F2 Especificaciones"),
@@ -218,7 +219,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             yield Divider("┃", name="right", id="split-right")
             with VerticalScroll(id="right"):
                 yield Static("ACTIVIDAD", id="activity-label", classes="section")
-                yield Map(id="map")
+                with MapScroll(id="map-scroll"):
+                    yield Map(id="map")
                 yield Static("", id="legend")
                 with Vertical(id="trail"):
                     yield Static("", id="trail-heading", classes="heading")
@@ -686,10 +688,17 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
     def render_spec_table(self, item):
         widget = self.w("specs")
         widget.layout_header(bool(self.listed))
-        rows, states = [], []
-        for s in self.listed:
-            state = self.state(s)
-            states.append(state)
+        states = [self.state(s) for s in self.listed]
+        index = self.selected_index
+        start = (index or 0) // SPEC_PAGE_SIZE * SPEC_PAGE_SIZE
+        page = self.listed[start:start + SPEC_PAGE_SIZE]
+        rows, keys = [], []
+        if start:
+            keys.append("page:" + self.listed[start - 1].key)
+            rows.append(Text("‹ " + self.tr("Anterior"), self.tones["accent"]))
+        for i, s in enumerate(page, start):
+            keys.append(s.key)
+            state = states[i]
             agent = self.preferred_agent(s)
             status = state
             mark = {"Hecha": "✓", "Espera respuesta": "?"}.get(state, "●" if agent else "▪")
@@ -706,15 +715,19 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             if s.branch:
                 git_info.append("\n").append(self.integration_label(s))
             rows.append(widget.compose_row(len(rows), s, label, git_info, working))
-        keys = [s.key for s in self.listed]
+        end = start + len(page)
+        if end < len(self.listed):
+            keys.append("page:" + self.listed[end].key)
+            rows.append(Text(self.tr("Siguiente") + " ›", self.tones["accent"]))
         opened = item.key if item else None
-        index = keys.index(opened) if item else None
+        if widget.opened != opened or index != self.w("map").selected:
+            self.call_after_refresh(self.w("map").reveal_selection)
         if rows != self.last.get("specs") or keys != self.last.get("spec-keys"):
             widget.set_rows(keys, rows, opened)
             self.last["specs"] = rows
             self.last["spec-keys"] = keys
         elif index is not None and widget.opened != opened:
-            widget.highlighted = index
+            widget.highlighted = keys.index(opened)
         widget.opened = opened
         self.show(specs=bool(rows), empty_list=not rows)
         return states, index
@@ -749,11 +762,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.change("empty-list", "Sin coincidencias." if self.no_matches else "Sin especificaciones vigentes." if self.category == "base" else "Aún no hay cambios.")
         for category in ("all", "base", "changes"):
             self.w(category).set_class(self.category == category, "selected")
-        columns = max(8, min(15, (int(self.w("right").styles.width.value) - 5) // 2))
-        if (states, index, columns) != self.last.get("map"):
-            self.w("map").columns = columns
-            self.w("map").draw(states, index)
-            self.last["map"] = (states, index, columns)
+        grid = ([s.key for s in self.listed], states, index)
+        if grid != self.last.get("map"):
+            self.w("map").draw(*grid)
+            self.last["map"] = grid
         legend = Text()
         labels = [("Pendiente","Pendiente"),("En curso","Curso"),("En revisión","Revisión"),("Hecha","Hecha")]
         if self.category == "base":
@@ -899,11 +911,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if self.project and self.current and len(self.screen_stack) == 1 and not specs.read_only(self.project, self.items):
             self.push_screen(DiffViewer(self.project, self.branches.get(self.current.branch), self.current.title))
 
-    def select(self, key, *, resume=True):
+    def select(self, key, *, resume=True, keep_list=False):
         self.agent = None
-        self.view = "main"
+        if not keep_list:
+            self.view = "main"
         self.key = key
         self.doc = 0
+        self.last.pop("spec-selection", None)
         self.w("reader").scroll_home(animate=False)
         self.w("right").scroll_home(animate=False)
         self.poll()
@@ -917,7 +931,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
 
     def focus_specs(self):
         if self.selected_index is not None and self.w("left").display:
-            self.w("specs").highlighted = self.selected_index
+            self.w("specs").highlighted = self.w("specs").get_option_index(self.key)
             self.w("specs").focus()
         elif self.current:
             self.w("reader").focus()
@@ -951,6 +965,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             return
         if self.view == "left":
             self.action_back()
+        elif self.view == "main" and self.w("left").display and self.current and not self.agent:
+            widget = self.w("specs")
+            widget.highlighted = widget.get_option_index(self.key)
+            widget.scroll_to_highlight()
+            widget.focus()
         elif self.size.width >= 80 or (self.agent and not self.agent.independent and self.current):
             self.select(self.key, resume=False)
         else:
@@ -968,7 +987,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                     self.view = "right"
                 self.layout_panels()
                 self.render_specs(self.current)
-                self.w("right").focus()
+                self.call_after_refresh(self.focus_progress)
+
+    def focus_progress(self):
+        viewport = self.w("map-scroll")
+        (viewport if viewport.max_scroll_y else self.w("right")).focus()
 
     def action_expand(self):
         if self.project and len(self.screen_stack) == 1:
@@ -1210,12 +1233,14 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.resume_recent(self.recent[i])
         elif event.option_list.id == "projects":
             self.open_project(self.projects[i])
-        elif event.option_list.id == "specs" and event.option_id in self.last.get("spec-keys", ()):
-            self.select(event.option_id)
+        elif event.option_list.id == "specs":
+            if event.option_id.startswith("page:"):
+                self.select(event.option_id.removeprefix("page:"), resume=False, keep_list=True)
+            else:
+                self.select(event.option_id)
 
     def on_map_selected(self, event):
-        if event.index < len(self.listed):
-            self.select(self.listed[event.index].key)
+        self.select(event.key)
 
     async def on_button_pressed(self, event):
         id = event.button.id

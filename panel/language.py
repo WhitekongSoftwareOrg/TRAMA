@@ -18,6 +18,7 @@ EN = {
     "No hay puertos privados disponibles.":"No private ports are available.",
     "Hay una ruta pública de Funnel. Revisa Tailscale Serve.":"Public Funnel route detected. Check Tailscale Serve.",
     "Se perdió la conexión privada. Genera un código nuevo.":"Private connection lost. Generate a new code.",
+    "Anterior":"Previous", "Siguiente":"Next",
     "Copiar":"Copy", "Copiar vista":"Copy screen", "Texto copiado":"Text copied",
     "Editar":"Edit", "Editar Markdown":"Edit Markdown",
     "Editar especificación vigente":"Edit current specification",

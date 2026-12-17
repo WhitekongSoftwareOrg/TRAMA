@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from rich.cells import cell_len
+from textual import events
 
 from panel import specs
 from panel.repository import Branch
@@ -723,6 +724,289 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                             calls.clear()
                             self.assertTrue(await pilot.click("#" + id, offset=(line.index(token), 0)))
                             self.assertEqual(calls, [action])
+    def catalog_app(self, count, archived=0, current=0):
+        for i in range(1, count + 1):
+            write_change(self.project, f"cambio-{i:03}")
+        for i in range(1, archived + 1):
+            write_change(self.project, f"archive/2026-01-01-hecho-{i:03}")
+        for i in range(1, current + 1):
+            folder = self.project / f"openspec/specs/base-{i:03}"
+            folder.mkdir(parents=True)
+            (folder / "spec.md").write_text(f"# Base {i}")
+        app = self.app()
+        self.enterContext(patch.object(app.mux, "sessions", return_value=set()))
+        return app
+
+    async def test_catalog_order(self):
+        app = self.catalog_app(101, archived=2, current=101)
+        active = [f"changes/cambio-{i:03}" for i in range(1, 102)]
+        archived = ["archive/2026-01-01-hecho-002", "archive/2026-01-01-hecho-001"]
+        current = [f"specs/base-{i:03}" for i in range(1, 102)]
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            for category, expected in (("changes", active + archived), ("base", current),
+                                       ("all", active + current + archived)):
+                await pilot.click("#" + category)
+                self.assertEqual([s.key for s in app.listed], expected)
+                self.assertEqual(app.key, expected[0])
+
+    async def test_catalog_page_sizes(self):
+        app = self.catalog_app(0)
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            widget = app.w("specs")
+            expected = []
+            for count in (0, 1, 99, 100, 101, 200, 201):
+                with self.subTest(count=count):
+                    for i in range(len(expected) + 1, count + 1):
+                        name = f"cambio-{i:03}"
+                        write_change(self.project, name)
+                        expected.append("changes/" + name)
+                    app.poll()
+                    self.assertEqual(widget.display, bool(count))
+                    if not count:
+                        self.assertEqual(widget.option_count, 0)
+                    found = []
+                    for start in range(0, count, 100):
+                        app.select(expected[start])
+                        keys = [o.id for o in widget.options if o.id.startswith("changes/")]
+                        self.assertEqual(len(keys), min(100, count - start))
+                        controls = int(start > 0) + int(start + 100 < count)
+                        self.assertEqual(widget.option_count, len(keys) + controls)
+                        found.extend(keys)
+                    self.assertEqual(found, expected)
+
+    async def test_catalog_page_controls(self):
+        app = self.catalog_app(101)
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            widget = app.w("specs")
+
+            def visible():
+                return "\n".join(widget.render_line(y).text for y in range(widget.size.height))
+
+            for language, previous, following in (("es", "Anterior", "Siguiente"),
+                                                   ("en", "Previous", "Next")):
+                app.prefs.language = language
+                app.select("changes/cambio-099")
+                await pilot.pause()
+                self.assertIn("cambio-099", visible())
+                self.assertNotIn(following, visible())
+                await pilot.press("down")
+                self.assertEqual(widget.highlighted_option.id, "changes/cambio-100")
+                await pilot.press("down")
+                self.assertIn(following, visible())
+                self.assertEqual(app.key, "changes/cambio-099")
+                for mouse in (False, True):
+                    if mouse:
+                        await pilot.press("end")
+                        await pilot.click("#specs", offset=(2, widget.size.height - 1))
+                    else:
+                        await pilot.press("enter")
+                    self.assertEqual(app.key, "changes/cambio-101")
+                    self.assertEqual(widget.highlighted, 1)
+                    self.assertIn(previous, visible())
+                    self.assertNotIn(following, visible())
+                    if mouse:
+                        await pilot.click("#specs", offset=(2, 0))
+                    else:
+                        await pilot.press("up", "enter")
+                    self.assertEqual(app.key, "changes/cambio-100")
+                    self.assertIn("cambio-100", visible())
+                    self.assertEqual(widget.highlighted, 99)
+                    self.assertIs(app.focused, widget)
+
+    async def test_catalog_page_refresh(self):
+        app = self.catalog_app(100, current=101)
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            widget = app.w("specs")
+            await pilot.click("#changes")
+            await pilot.press("end", "enter")
+            await pilot.click("#next")
+            document = app.last["markdown"]
+            self.assertEqual(document[:2], ("changes/cambio-100", 1))
+            write_change(self.project, "cambio-000")
+            app.poll()
+            self.assertEqual(app.last["markdown"], document)
+            self.assertEqual(widget.option_count, 2)
+            self.assertEqual(widget.highlighted_option.id, "changes/cambio-100")
+            folder = app.current.path
+            folder.rename(self.other / folder.name)
+            app.poll()
+            self.assertEqual(widget.option_count, 100)
+            self.assertEqual(app.key, "changes/cambio-000")
+            self.assertEqual(widget.highlighted, 0)
+            await pilot.click("#all")
+            app.select("specs/base-050")
+            self.assertEqual(widget.highlighted, 50)
+            await pilot.click("#base")
+            self.assertEqual(app.key, "specs/base-001")
+            self.assertEqual(widget.highlighted, 0)
+            self.assertEqual(widget.options[99].id, "specs/base-100")
+
+    async def test_catalog_page_activity(self):
+        app = self.catalog_app(102)
+        app.store.remember("busy", self.project, "develop", "changes/cambio-101", [])
+        app.mux.sessions.return_value = {"busy"}
+        with patch.object(app, "update_activity"):
+            async with app.run_test(size=(120, 34)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                app.working.add("busy")
+                app.poll()
+                self.assertFalse(app.spinning_rows)
+                await pilot.press("end", "enter")
+                widget = app.w("specs")
+                self.assertIsNone(app.agent)
+                self.assertEqual(widget.highlighted, 1)
+                app.animate_work()
+                self.assertIn("Anterior", widget.options[0].prompt.plain)
+                self.assertIn(app.frames[app.spin_index], widget.options[1].prompt.plain)
+                await pilot.press("down")
+                app.working.clear()
+                app.poll()
+                self.assertEqual(widget.highlighted_option.id, "changes/cambio-102")
+                self.assertEqual(app.key, "changes/cambio-101")
+
+    async def test_map_height(self):
+        app = self.catalog_app(40)
+        app.prefs.right = 25
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            viewport = app.w("map-scroll")
+            viewport.styles.width = 21
+            for count, height, overflow in ((40, 4, 0), (50, 5, 0), (51, 5, 1)):
+                for i in range(len(app.listed) + 1, count + 1):
+                    write_change(self.project, f"cambio-{i:03}")
+                app.poll()
+                await pilot.pause()
+                self.assertEqual(app.w("map").columns, 10)
+                self.assertEqual(viewport.size.height, height)
+                self.assertEqual(viewport.max_scroll_y, overflow)
+                self.assertEqual(viewport.show_vertical_scrollbar, bool(overflow))
+
+    async def test_map_scrolling(self):
+        app = self.catalog_app(51)
+        app.prefs.right = 24
+        folder = self.project / "openspec/changes/cambio-001"
+        (folder / "tasks.md").write_text("- [ ] Leer\n" * 20)
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.press("f4")
+            viewport = app.w("map-scroll")
+            grid = app.w("map")
+            self.assertIs(app.focused, viewport)
+            self.assertEqual(grid.columns, 10)
+            self.assertGreater(app.w("right").max_scroll_y, 0)
+            positions = [app.w(id).region.y for id in ("legend", "summary", "tasks")]
+            await pilot.press("end")
+            await pilot.pause()
+            self.assertEqual(viewport.scroll_y, 1)
+            await pilot.press("home")
+            await pilot.pause()
+            self.assertEqual(viewport.scroll_y, 0)
+            for _ in range(2):
+                grid.post_message(events.MouseScrollDown(grid, 1, 1, 0, 1, 0, False, False, False))
+                await pilot.pause()
+                self.assertEqual(viewport.scroll_y, 1)
+            (folder / "tasks.md").write_text("- [x] Leer\n" * 20)
+            app.poll()
+            await pilot.pause()
+            self.assertEqual(viewport.scroll_y, 1)
+            self.assertEqual([app.w(id).region.y for id in ("legend", "summary", "tasks")], positions)
+            self.assertEqual(app.key, "changes/cambio-001")
+            await pilot.press("shift+tab")
+            self.assertIs(app.focused, app.w("right"))
+            app.resize_columns("right", 25)
+            await pilot.pause()
+            self.assertEqual(grid.columns, 11)
+            self.assertEqual(viewport.max_scroll_y, 0)
+            self.assertFalse(viewport.show_vertical_scrollbar)
+            self.assertEqual(viewport.scroll_y, 0)
+            self.assertEqual(app.key, "changes/cambio-001")
+
+    async def test_map_page_selection(self):
+        app = self.catalog_app(201)
+        tasks = self.project / "openspec/changes/cambio-137/tasks.md"
+        tasks.write_text("- [x] Leer\n- [ ] Escribir\n- [ ] Revisar")
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            widget = app.w("specs")
+            viewport = app.w("map-scroll")
+            grid = app.w("map")
+            row, col = divmod(136, grid.columns)
+            viewport.scroll_to(y=row - 2, animate=False)
+            await pilot.pause()
+            self.assertGreater(viewport.scroll_y, 0)
+            await pilot.click("#map-scroll", offset=(2 * col, 2))
+            self.assertEqual(app.key, "changes/cambio-137")
+            self.assertEqual(widget.highlighted, 37)  # «Anterior» ocupa la fila 0.
+            self.assertEqual(widget.highlighted_option.id, app.key)
+            self.assertIn("cambio-137", app.last["summary"].plain)
+            self.assertIn("33%", app.last["summary"].plain)
+            self.assertEqual(grid.content.plain.splitlines()[row][col * 2], "▣")
+            self.assertTrue(any("cambio-137" in widget.render_line(y).text
+                                for y in range(widget.size.height)))
+            await pilot.press("end", "up", "enter")
+            self.assertEqual(app.key, "changes/cambio-200")
+            row, col = divmod(199, grid.columns)
+            self.assertLessEqual(viewport.scroll_y, row)
+            self.assertLess(row, viewport.scroll_y + viewport.size.height)
+            self.assertEqual(grid.content.plain.splitlines()[row][col * 2], "▣")
+            self.assertEqual(len(grid.keys), 201)
+            await pilot.press("end", "enter")
+            self.assertEqual(app.key, "changes/cambio-201")
+            self.assertEqual(widget.option_count, 2)
+            await pilot.press("up", "enter")
+            self.assertEqual(app.key, "changes/cambio-200")
+            self.assertEqual(widget.highlighted, 100)
+
+    async def test_catalog_tabs_and_sizes(self):
+        app = self.catalog_app(201)
+        write_change(self.other, "otro")
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            widget = app.w("specs")
+            for width, height in ((120, 34), (70, 24)):
+                with self.subTest(width=width):
+                    await pilot.resize_terminal(width, height)
+                    await pilot.press("f2")
+                    self.assertTrue(app.w("left").display)
+                    await pilot.click("#changes")
+                    await pilot.press("end", "enter")
+                    self.assertEqual(app.key, "changes/cambio-101")
+                    self.assertIs(app.focused, widget)
+                    self.assertTrue(app.w("left").display)
+                    await pilot.press("end", "up", "enter")
+                    await pilot.click("#next")
+                    document = app.last["markdown"]
+                    self.assertEqual(document[:2], ("changes/cambio-200", 1))
+                    await pilot.press("f4")
+                    self.assertTrue(app.w("right").display)
+                    viewport = app.w("map-scroll")
+                    self.assertIs(app.focused, viewport)
+                    self.assertGreater(viewport.scroll_y, 0)
+                    await pilot.press("f2")
+                    self.assertIs(app.focused, widget)
+                    app.open_project(self.other)
+                    await pilot.pause()
+                    self.assertEqual(app.key, "changes/otro")
+                    await pilot.press("ctrl+pageup")
+                    self.assertEqual(app.category, "changes")
+                    self.assertEqual(app.key, "changes/cambio-200")
+                    self.assertEqual(app.last["markdown"], document)
+                    self.assertEqual(widget.highlighted, 100)
+                    self.assertEqual(widget.highlighted_option.id, app.key)
+                    self.assertTrue(any("cambio-200" in widget.render_line(y).text
+                                        for y in range(widget.size.height)))
 
     async def test_dashboard(self):
         app = self.app()
@@ -825,6 +1109,139 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.focused.text, "ndm\nñ")
                 await pilot.click("#cancel")
                 self.assertEqual(len(app.screen_stack), 1)
+
+    async def test_search_keyboard_and_language(self):
+        write_change(self.project)
+        app = self.app()
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.open_project(self.project)
+            await pilot.press("shift+tab")
+            field = app.w("spec-search")
+            self.assertIs(app.focused, field)
+            self.assertEqual(field.placeholder, "Buscar nombre o texto…")
+            with patch.object(app, "launch") as launch:
+                await pilot.press("n", "d", "m", "r", "b", "p", "u")
+                launch.assert_not_called()
+            self.assertIs(app.focused, field)
+            self.assertEqual(field.value, "ndmrbpu")
+            self.assertTrue(app.w("empty-list").display)
+            self.assertEqual(app.last["empty-list"], "Sin coincidencias.")
+            app.prefs.language = "en"
+            app.save_settings(app.prefs)
+            await pilot.pause()
+            self.assertEqual(field.placeholder, "Search name or text…")
+            self.assertEqual(app.last["empty-list"], "No matches.")
+            self.assertEqual(field.value, "ndmrbpu")
+
+    async def test_search_categories_and_tabs(self):
+        write_change(self.project, "entrega-rapida")
+        archived = write_change(self.project, "archive/2026-03-01-pedidos")
+        (archived / "design.md").write_text("Fecha de entrega")
+        base = self.project / "openspec/specs/envios"
+        base.mkdir(parents=True)
+        (base / "spec.md").write_text("Entrega a domicilio")
+        write_change(self.project)
+        write_change(self.other, "otro")
+        app = self.app()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#spec-search")
+            await pilot.press(*"entrega")
+            self.assertEqual([s.title for s in app.listed], ["entrega-rapida", "envios", "pedidos"])
+            self.assertEqual(len(app.items), 4)
+            await pilot.click("#changes")
+            self.assertEqual([s.title for s in app.listed], ["entrega-rapida", "pedidos"])
+            await pilot.click("#base")
+            self.assertEqual([s.title for s in app.listed], ["envios"])
+            app.open_project(self.other)
+            await pilot.pause()
+            self.assertEqual(app.w("spec-search").value, "")
+            self.assertEqual([s.title for s in app.listed], ["otro"])
+            app.w("spec-search").value = "otro"
+            await pilot.pause()
+            await pilot.press("ctrl+pageup")
+            self.assertEqual(app.w("spec-search").value, "entrega")
+            self.assertEqual(app.category, "base")
+            self.assertEqual([s.title for s in app.listed], ["envios"])
+            await pilot.press("ctrl+pagedown")
+            self.assertEqual(app.w("spec-search").value, "otro")
+            self.assertEqual(app.current.title, "otro")
+
+    async def test_search_selection_and_map(self):
+        write_change(self.project, "albaranes")
+        folder = write_change(self.project, "cobros")
+        (folder / "proposal.md").write_text("Pago en efectivo")
+        folder = write_change(self.project, "pago-movil")
+        (folder / "proposal.md").write_text("Desde el teléfono")
+        app = self.app()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#next")
+            await pilot.click("#spec-search")
+            field = app.w("spec-search")
+            field.value = "albar"
+            await pilot.pause()
+            self.assertEqual((app.key, app.doc), ("changes/albaranes", 1))
+            self.assertIn("Escribir", app.w("body").source)
+            with patch.object(app, "connect") as connect:
+                field.value = "pago"
+                await pilot.pause()
+                connect.assert_not_called()
+            self.assertIs(app.focused, field)
+            self.assertEqual([s.title for s in app.listed], ["pago-movil", "cobros"])
+            self.assertEqual((app.key, app.doc), ("changes/pago-movil", 0))
+            self.assertEqual(app.w("body").source, "Desde el teléfono")
+            await pilot.click("#map", offset=(2, 0))
+            self.assertEqual(app.key, "changes/cobros")
+            self.assertEqual(app.w("specs").highlighted, 1)
+            self.assertEqual(app.last["map"][1], 1)
+            self.assertEqual(app.w("body").source, "Pago en efectivo")
+            await pilot.click("#next")
+            field.value = "pago en"
+            await pilot.pause()
+            self.assertEqual((app.key, app.doc), ("changes/cobros", 1))
+            self.assertEqual(app.w("specs").highlighted, 0)
+            self.assertEqual(app.last["map"][1], 0)
+
+    async def test_search_empty_and_reset(self):
+        write_change(self.project, "envios")
+        write_change(self.project, "pagos")
+        base = self.project / "openspec/specs/ventas"
+        base.mkdir(parents=True)
+        (base / "spec.md").write_text("Ventas")
+        app = self.app()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#changes")
+            await pilot.click("#spec-search")
+            field = app.w("spec-search")
+            for reset in (("backspace",), ("space", "space", "space")):
+                await pilot.press("x", "y", "z")
+                self.assertEqual(app.last["welcome-title"], "Sin coincidencias.")
+                self.assertEqual(app.w("specs").option_count, 0)
+                self.assertFalse(app.w("map").display)
+                self.assertEqual(app.last["map"][:2], ([], None))
+                self.assertIsNone(app.current)
+                self.assertEqual(app.key, "")
+                self.assertFalse(app.w("body").source)
+                self.assertNotIn("markdown", app.last)
+                self.assertFalse(app.w("detail").display)
+                self.assertEqual(app.last["tasks"], "")
+                await pilot.press("n")
+                self.assertEqual(field.value, "xyzn")
+                await pilot.press("ctrl+a", *reset)
+                self.assertEqual([s.title for s in app.listed], ["envios", "pagos"])
+                self.assertTrue(app.w("map").display)
+                self.assertEqual(len(app.last["map"][0]), 2)
+                self.assertEqual(app.current.title, "envios")
+                self.assertIn("Archivo de salida", app.w("body").source)
+            app.open_project(self.other)
+            field.value = "xyz"
+            await pilot.pause()
+            self.assertEqual(app.last["empty-list"], "Aún no hay cambios.")
 
     async def test_homonymous_specs_have_distinct_rows(self):
         base = self.project / "openspec/specs/plano-de-sala"
