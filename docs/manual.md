@@ -41,7 +41,7 @@ Debajo de los proyectos se muestran primero los agentes abiertos en Trama y desp
 
 ## Clonar un proyecto
 
-En **F1 Proyectos** pulsa **⑂ Clonar URL** o **C**. Pega la dirección de clonación, por ejemplo `https://servidor/equipo/proyecto.git` o `git@servidor:equipo/proyecto.git`, y pulsa **Intro**. Git usa las claves SSH o las credenciales HTTPS que ya tengas configuradas. En repositorios privados, comprueba que puedes acceder sin que Git tenga que pedir una contraseña por terminal. Evita pegar contraseñas o tokens en la URL.
+En **F1 Proyectos** pulsa **⑂ Clonar URL** o **C**. Usa **Ctrl+V** en el campo de destino o pulsa **Pegar** junto a la URL para sustituirla. Si tu terminal gestiona el portapapeles, también puedes usar **Ctrl+Mayús+V**. Pega la dirección de clonación, por ejemplo `https://servidor/equipo/proyecto.git` o `git@servidor:equipo/proyecto.git`, y pulsa **Intro**. Git usa las claves SSH o las credenciales HTTPS que ya tengas configuradas. En repositorios privados, comprueba que puedes acceder sin que Git tenga que pedir una contraseña por terminal. Evita pegar contraseñas o tokens en la URL.
 
 **Guardar en** indica la carpeta que contendrá el nuevo proyecto. Puedes cambiarla antes de clonar. Trama muestra la ruta final, evita sobrescribir carpetas existentes y abre automáticamente la copia local al terminar. Las especificaciones existentes se leen al abrirla.
 

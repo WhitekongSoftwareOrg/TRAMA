@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 from subprocess import CompletedProcess
 
+from textual.events import Paste
 from panel import repository as git
 from panel.app import Trama
 from panel.clone import Clone, clone_repo, repo_name
@@ -66,7 +67,10 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
             async with app.run_test(size=(110,33)) as pilot:
                 await pilot.click("#clone")
                 self.assertIsInstance(app.screen, Clone)
-                app.screen.query_one("#repo-url").value = url
+                with patch("panel.clone.read_clipboard", return_value=(url+"\n", [])):
+                    await pilot.press("ctrl+v")
+                self.assertEqual(app.screen.query_one("#repo-url").value, url)
+                self.assertIsNone(app.project)
                 await pilot.press("enter")
                 await pilot.pause(.3)
                 self.assertEqual(app.project, app.start/self.project.name)
@@ -75,6 +79,41 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(git.GitError):
                     await clone_repo(url, app.start)
                 self.assertTrue((app.project/"openspec/changes/hello/tasks.md").exists())
+
+    async def test_clone_paste(self):
+        app = self.app
+        https = "https://example.org/team/project.git"
+        ssh = "git@example.org:team/other.git"
+        async with app.run_test(size=(80,24)) as pilot:
+            await pilot.press("c")
+            panel = app.screen
+            url = panel.query_one("#repo-url")
+            parent = panel.query_one("#repo-parent")
+            self.assertIs(app.focused, url)
+            url.post_message(Paste(https + "\n"))
+            await pilot.pause()
+            self.assertEqual(url.value, https)
+            parent.focus()
+            await pilot.pause()
+            with patch("panel.clone.read_clipboard", return_value=(str(self.root), [])):
+                await pilot.press("ctrl+v")
+            self.assertEqual(parent.value, str(self.root))
+            with patch("panel.clone.read_clipboard", return_value=(ssh + "\nignored", [])) as clip:
+                await pilot.click("#paste-url")
+                clip.assert_called_once_with(text_only=True)
+            self.assertIs(app.focused, url)
+            self.assertEqual(url.value, ssh)
+            self.assertIn(str(self.root / "other"), str(panel.query_one("#clone-note").content))
+            self.assertIsNone(panel.worker)
+            with patch("panel.clone.read_clipboard", side_effect=OSError), patch.object(panel, "notify") as warn:
+                await pilot.press("ctrl+v")
+                warn.assert_called_once()
+            self.assertEqual(url.value, ssh)
+            url.selection = type(url.selection)(ssh.index("other"), ssh.index(".git"))
+            app.copy_to_clipboard("copied")
+            with patch("panel.clone.read_clipboard", return_value=("", [])):
+                await pilot.press("ctrl+v")
+            self.assertEqual(url.value, ssh.replace("other", "copied"))
 
     async def test_clone_failure_and_retry(self):
         target = self.root / "failed"

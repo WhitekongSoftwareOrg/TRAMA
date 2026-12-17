@@ -38,6 +38,10 @@ La columna de cierre enlaza el plan de tareas y la propuesta de cada cambio. Las
 | [Paisajes y renderizado de terminal](specs/fondos/spec.md) | [✓ 8/8](changes/archive/2026-12-17-fondos/tasks.md) · [Propuesta](changes/archive/2026-12-17-fondos/proposal.md) | [`panel/scenery.py`](../panel/scenery.py), [`panel/dot_art.py`](../panel/dot_art.py), [`scripts/build_scenes.mjs`](../scripts/build_scenes.mjs) | [`tests/test_reviews.py`](../tests/test_reviews.py), [`tests/test_dot_art.py`](../tests/test_dot_art.py), [`tests/test_history.py`](../tests/test_history.py) |
 | [Arranque e integración de escritorio](specs/instalacion/spec.md) | [✓ 5/5](changes/archive/2026-12-17-instalacion/tasks.md) · [Propuesta](changes/archive/2026-12-17-instalacion/proposal.md) | [`panel/__main__.py`](../panel/__main__.py), [`panel/preferences.py`](../panel/preferences.py), [`trama`](../trama), [`scripts/install.sh`](../scripts/install.sh), [`desktop/trama.desktop`](../desktop/trama.desktop) | [`tests/test_reviews.py`](../tests/test_reviews.py), [`tests/test_inputs.py`](../tests/test_inputs.py) |
 
+## Cambios posteriores
+
+- [Pegar una URL de Git](changes/archive/2026-12-17-pegar-url-git/proposal.md) · [✓ 4/4](changes/archive/2026-12-17-pegar-url-git/tasks.md) · [Clonación](specs/clonacion/spec.md) · [Pruebas del formulario](../tests/test_sessions.py)
+
 ## Trabajar con el siguiente cambio
 
 - Consulta la capacidad vigente en `specs/<capacidad>/spec.md`. Usa **N** para un cambio nuevo o **M** para proponer una modificación.

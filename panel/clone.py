@@ -4,13 +4,16 @@ import os
 from pathlib import Path
 import re
 import signal
+import subprocess
 from urllib.parse import unquote, urlsplit
 
 from textual import work
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Static
 
+from .attachments import read_clipboard
 from .repository import GitError, git_env
 
 
@@ -78,7 +81,10 @@ async def clone_repo(url, parent):
 
 
 class Clone(ModalScreen[Path]):
-    BINDINGS = [("escape", "cancel", "Cancelar")]
+    BINDINGS = [
+        ("escape", "cancel", "Cancelar"),
+        Binding("ctrl+v,ctrl+shift+v,shift+insert", "clipboard", "Pegar", priority=True),
+    ]
     worker = None
 
     def __init__(self, parent):
@@ -89,8 +95,10 @@ class Clone(ModalScreen[Path]):
         tr = self.app.tr
         with Vertical(classes="dialog", id="clone-panel"):
             yield Static(tr("Clonar repositorio"), classes="heading")
-            yield Static(tr("Pega la URL de Git y pulsa Intro. Se usarán tus credenciales habituales."), classes="muted")
-            yield Input(id="repo-url", placeholder="https://… / git@…")
+            yield Static(tr("Pega la URL con Ctrl+V y pulsa Intro para clonar."), classes="muted")
+            with Horizontal(id="clone-address"):
+                yield Input(id="repo-url", placeholder="https://… / git@…")
+                yield Button(tr("Pegar"), id="paste-url", classes="secondary", tooltip="Ctrl+V")
             yield Static(tr("Guardar en"))
             yield Input(value=str(self.parent_dir), id="repo-parent")
             yield Static("", id="clone-note", markup=False)
@@ -123,9 +131,31 @@ class Clone(ModalScreen[Path]):
     def on_input_submitted(self):
         self.submit()
 
-    def on_button_pressed(self, event):
+    async def action_clipboard(self, *, url_only=False):
+        if self.worker:
+            return
+        field = self.query_one("#repo-url", Input)
+        if not url_only and self.focused is self.query_one("#repo-parent"):
+            field = self.focused
+        try:
+            text, _ = await asyncio.to_thread(read_clipboard, text_only=True)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            text = ""
+        if self.worker or not self.is_mounted:
+            return
+        lines = (text or self.app.clipboard).strip().splitlines()
+        if not lines:
+            self.notify(self.app.tr("No se pudo pegar. Para texto prueba Ctrl+Mayús+V."), severity="warning")
+            return
+        start, end = (0, len(field.value)) if url_only else field.selection
+        field.replace(lines[0].strip(), start, end)
+        field.focus()
+
+    async def on_button_pressed(self, event):
         event.stop()
-        if event.button.id == "clone-go":
+        if event.button.id == "paste-url":
+            await self.action_clipboard(url_only=True)
+        elif event.button.id == "clone-go":
             self.submit()
         else:
             self.action_cancel()
@@ -134,7 +164,7 @@ class Clone(ModalScreen[Path]):
         if self.worker:
             return
         self.query_one("#clone-note").update(self.app.tr("Clonando…"))
-        for widget in self.query("Input, #clone-go"):
+        for widget in self.query("Input, #paste-url, #clone-go"):
             widget.disabled = True
         self.worker = self.run_clone()
 
@@ -144,7 +174,7 @@ class Clone(ModalScreen[Path]):
             result = await clone_repo(*self.values())
         except (RuntimeError, ValueError, OSError) as exc:
             self.query_one("#clone-note").update(self.app.tr(str(exc)))
-            for widget in self.query("Input, #clone-go"):
+            for widget in self.query("Input, #paste-url, #clone-go"):
                 widget.disabled = False
             self.query_one("#repo-url").focus()
             self.worker = None

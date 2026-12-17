@@ -41,6 +41,19 @@ class Inputs(unittest.TestCase):
             fonts.return_value = []
             self.assertNotIn('-f',font_command('auto',force_window=True))
 
+    def test_url_clipboard_formats(self):
+        url = b"https://example.org/team/app.git"
+        for display, tool, types, payload, target in [
+            ("WAYLAND_DISPLAY", "wl-paste", b"image/png\ntext/plain;charset=UTF-8", url, "text/plain;charset=UTF-8"),
+            ("DISPLAY", "xclip", b"UTF8_STRING\nSTRING", url, "UTF8_STRING"),
+            ("WAYLAND_DISPLAY", "wl-paste", b"text/uri-list", b"# comment\r\n"+url, "text/uri-list"),
+        ]:
+            with patch.dict(os.environ, {display: "test"}, clear=True), patch("shutil.which", return_value=tool), \
+                    patch("subprocess.run", side_effect=[Mock(stdout=types), Mock(stdout=payload)]) as run:
+                self.assertEqual(read_clipboard(text_only=True), (url.decode(), []))
+                self.assertEqual(run.call_args.args[0][0], tool)
+                self.assertEqual(run.call_args.args[0][-1], target)
+
     def test_clipboard_and_command(self):
         img = BytesIO()
         Image.new('RGB',(16,16),'blue').save(img,'PNG')

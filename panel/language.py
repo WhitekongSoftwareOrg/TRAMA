@@ -69,7 +69,7 @@ EN = {
     "Carpeta":"Folder", "⑂ Clonar":"⑂ Clone", "＋ Carpeta":"＋ Folder",
     "Clonar repositorio":"Clone repository", "⑂ Clonar URL":"⑂ Clone URL", "Guardar en":"Save in",
     "Clonar y abrir":"Clone and open", "Clonando…":"Cloning…",
-    "Pega la URL de Git y pulsa Intro. Se usarán tus credenciales habituales.":"Paste the Git URL and press Enter. Git will use your existing credentials.",
+    "Pega la URL con Ctrl+V y pulsa Intro para clonar.":"Paste the Git URL with Ctrl+V and press Enter to clone.",
     "Introduce una URL Git válida por HTTPS, SSH o git.":"Enter a valid HTTPS, SSH or git URL.",
     "El destino ya existe. Elige otra carpeta o abre la copia local.":"Destination exists. Choose a different folder or open the local copy.",
     "No se pudo clonar. Comprueba la URL, la conexión y tus credenciales de Git.":"Clone failed. Check the URL, connection and Git credentials.",

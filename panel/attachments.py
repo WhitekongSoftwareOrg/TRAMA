@@ -18,7 +18,7 @@ class Attachment:
     source: Path | bytes
 
 
-def read_clipboard():
+def read_clipboard(*, text_only=False):
     """Read only the representation selected by the user paste action."""
     if os.getenv("WAYLAND_DISPLAY") and shutil.which("wl-paste"):
         types = ["wl-paste", "--list-types"]
@@ -33,25 +33,35 @@ def read_clipboard():
         return subprocess.run(args, capture_output=True, check=True, timeout=4).stdout
 
     available = get(types).decode(errors="replace").splitlines()
-    if "text/uri-list" in available:
-        paths = []
-        for uri in get([*read, "text/uri-list"]).decode(errors="replace").splitlines():
-            url = urlsplit(uri)
-            if url.scheme == "file" and url.netloc in ("", "localhost"):
-                path = Path(unquote(url.path))
-                if path.is_absolute() and path.is_file():
-                    paths.append(Attachment(path.name, path))
-        if paths:
-            return "", paths
-    for mime in ("image/png", "image/jpeg", "image/webp", "image/bmp"):
-        if mime in available:
-            with Image.open(BytesIO(get([*read, mime]))) as image:
-                buf = BytesIO()
-                image.convert("RGBA").save(buf, "PNG")
-            return "", [Attachment("clipboard.png", buf.getvalue())]
-    for mime in ("text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"):
-        if mime in available:
-            return get([*read, mime]).decode(errors="replace").replace("\x00", ""), []
+    # A browser may offer a link as both an image and text. Single-line
+    # fields must not open images or inspect local files.
+    if not text_only:
+        if "text/uri-list" in available:
+            paths = []
+            for uri in get([*read, "text/uri-list"]).decode(errors="replace").splitlines():
+                url = urlsplit(uri)
+                if url.scheme == "file" and url.netloc in ("", "localhost"):
+                    path = Path(unquote(url.path))
+                    if path.is_absolute() and path.is_file():
+                        paths.append(Attachment(path.name, path))
+            if paths:
+                return "", paths
+        for mime in ("image/png", "image/jpeg", "image/webp", "image/bmp"):
+            if mime in available:
+                with Image.open(BytesIO(get([*read, mime]))) as image:
+                    buf = BytesIO()
+                    image.convert("RGBA").save(buf, "PNG")
+                return "", [Attachment("clipboard.png", buf.getvalue())]
+    formats = ("text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING")
+    if text_only:
+        formats += ("text/uri-list",)
+    by_name = {mime.casefold(): mime for mime in available}
+    for mime in formats:
+        if offered := by_name.get(mime.casefold()):
+            text = get([*read, offered]).decode(errors="replace").replace("\x00", "")
+            if mime == "text/uri-list":
+                text = next((line for line in text.splitlines() if line and not line.startswith("#")), "")
+            return text, []
     return "", []
 
 
