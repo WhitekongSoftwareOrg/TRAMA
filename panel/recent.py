@@ -173,7 +173,12 @@ class RecentPanel:
         self.w("recent").focus()
 
     def resume_live(self, agent):
-        if agent.mode in ("shell", "baseline") and agent.project.is_dir():
+        if agent.mode == "shell":
+            if self.project != agent.project:
+                self.open_project(agent.project)
+            if self.project == agent.project:
+                self.present_shell(agent)
+        elif agent.mode == "baseline" and agent.project.is_dir():
             self.open_project(agent.project, agent)
         elif agent.mode != "free" and self.store.session_spec(agent.project, agent.key):
             self.open_project(agent.project, agent)

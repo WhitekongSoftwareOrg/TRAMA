@@ -442,6 +442,247 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(cmd[cmd.index("/usr/bin/env"):cmd.index(";")],
                                  ("/usr/bin/env", "TERM=tmux-256color", "/bin/sh", "-i"))
 
+    def make_document(self):
+        folder = self.project / "openspec/changes/hello"
+        folder.mkdir(parents=True)
+        (folder / "proposal.md").write_text("# Ejemplo\n\n" + "Contenido\n\n" * 50)
+
+    async def test_shell_center_with_worktree(self):
+        app = self.app
+        self.make_document()
+        git.git(self.project, "add", ".")
+        git.git(self.project, "commit", "-qm", "Initial")
+        branch = git.create_branch(self.project, app.store.home, specs.scan(self.project)[0])
+        app.store.save_branch(self.project, branch)
+        with patch.object(app.mux, "sessions", return_value={"shell"}), \
+                patch.object(app.mux, "start", return_value="shell") as start, \
+                patch.object(app.mux, "frame", return_value="0 0 1 0 0\n$"):
+            async with app.run_test(size=(128, 32)) as pilot:
+                app.open_project(self.project)
+                self.assertEqual(app.current.branch, branch.name)
+                await pilot.press("f5")
+                self.assertIs(app.focused, app.terminal)
+                self.assertEqual(app.agent.name, "shell")
+                self.assertFalse(app.w("shell-panel").display)
+                await pilot.press("f2")
+                self.assertTrue(await pilot.click("#shell"))
+                self.assertIs(app.focused, app.terminal)
+                self.assertEqual(app.agent.name, "shell")
+                self.assertTrue(await pilot.click("#leave"))
+                self.assertIsNone(app.agent)
+                start.assert_called_once_with(self.project, "shell", "", tool="shell", language="es", full_permissions=False)
+
+    async def test_bottom_layout(self):
+        app = self.app
+        self.make_document()
+        app.prefs.shell_layout = "bottom"
+        app.store.remember("shell", self.project, "shell", "", [], "shell")
+        app.store.remember("chat", self.project, "edit", "changes/hello", [], "codex")
+        with patch.object(app.mux, "sessions", return_value={"shell", "chat"}), \
+                patch.object(app.mux, "frame", return_value="0 0 1 0 0\n$"):
+            async with app.run_test(size=(128, 32)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                await pilot.click("#shell")
+                panel = app.w("shell-panel")
+                for upper in (app.w("reader"), app.terminal):
+                    if upper is app.terminal:
+                        app.connect(next(a for a in app.agents if a.name == "chat"))
+                        await pilot.press("f5")
+                    for width, height in ((128, 32), (80, 24), (128, 32)):
+                        await pilot.resize_terminal(width, height)
+                        await pilot.pause(.25)
+                        self.assertIs(app.focused, app.bottom)
+                        self.assertGreaterEqual(upper.content_size.height, 2)
+                        self.assertLessEqual(upper.region.bottom, panel.region.y)
+                        self.assertEqual(panel.region.bottom, app.w("center").region.bottom)
+                        self.assertTrue(panel.region.contains_region(app.w("hide-shell").region))
+                        self.assertGreaterEqual(app.bottom.content_size.height, 2)
+                        self.assertTrue(app.screen.region.contains_region(app.bottom.region))
+                    self.assertTrue(await pilot.click("#hide-shell"))
+                    self.assertIs(app.focused, upper)
+                    self.assertFalse(panel.display)
+
+    async def test_bottom_keeps_end_of_document(self):
+        app = self.app
+        self.make_document()
+        app.prefs.shell_layout = "bottom"
+        app.store.remember("shell", self.project, "shell", "", [], "shell")
+        with patch.object(app.mux, "sessions", return_value={"shell"}), \
+                patch.object(app.mux, "frame", return_value="0 0 1 0 0\n$"):
+            async with app.run_test(size=(80, 24)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                reader = app.w("reader")
+                reader.scroll_end(animate=False)
+                await pilot.pause()
+                position = reader.scroll_y
+                self.assertGreater(position, 0)
+                await pilot.press("f5")
+                await pilot.pause(.3)
+                self.assertEqual(reader.scroll_y, position)
+                await pilot.press("f5")
+                self.assertEqual(reader.scroll_y, position)
+
+    @unittest.skipUnless(os.getenv("TRAMA_TEST_TMUX"), "requiere sockets de tmux")
+    async def test_bottom_focus_and_exit(self):
+        app = self.app
+        self.make_document()
+        app.prefs.shell_layout = "bottom"
+        app.mux.env.update(HOME=str(self.root), HISTFILE="/dev/null")
+        self.addCleanup(app.mux.run, "kill-server", optional=True)
+        with patch.dict(os.environ, HOME=str(self.root), SHELL="/bin/bash"):
+            async with app.run_test(size=(128, 32)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                reader = app.w("reader")
+                reader.scroll_to(y=16, animate=False)
+                await pilot.pause()
+                self.assertEqual(reader.scroll_y, 16)
+                await pilot.press("f5")
+                shell = app.bottom.name_id
+                self.assertTrue(shell)
+                reader.focus()
+                await pilot.press("f5")
+                self.assertIs(app.focused, app.bottom)
+                await pilot.press("f5")
+                self.assertIs(app.focused, reader)
+                self.assertEqual(reader.scroll_y, 16)
+                self.assertFalse(app.w("shell-panel").display)
+                self.assertTrue(await pilot.click("#shell"))
+                self.assertEqual(app.bottom.name_id, shell)
+                await pilot.click("#hide-shell")
+                self.assertEqual(reader.scroll_y, 16)
+                self.assertIs(app.focused, reader)
+                await pilot.press("f5")
+                self.assertEqual(app.bottom.name_id, shell)
+                await pilot.press("e", "x", "i", "t", "enter")
+                await pilot.pause(1.1)
+                self.assertFalse(app.w("shell-panel").display)
+                self.assertIs(app.focused, reader)
+                self.assertNotIn(shell, app.mux.sessions())
+                await pilot.press("f5")
+                self.assertNotEqual(app.bottom.name_id, shell)
+                self.assertEqual(app.mux.sessions(), {app.bottom.name_id})
+                cwd = app.mux.run("display-message", "-p", "-t", app.bottom.name_id, "#{pane_current_path}")
+                self.assertEqual(cwd.strip(), str(self.project))
+
+    async def test_shell_history_across_tabs(self):
+        self.enterContext(patch("panel.preferences.installed", return_value={"codex": True}))
+        app = self.app
+        self.make_document()
+        other = self.root / "otro"
+        other.mkdir()
+        git.configure(other, "Test", "test@example.org")
+        app.prefs.shell_layout = "bottom"
+        app.store.remember("chat", self.project, "edit", "changes/hello", [], "codex")
+        app.store.remember("primer", self.project, "shell", "", [], "shell")
+        app.store.remember("segundo", other, "shell", "", [], "shell")
+        with patch.dict(os.environ, HOME=str(self.root)), \
+                patch.object(app.mux, "sessions", return_value={"chat", "primer", "segundo", "libre"}), \
+                patch.object(app.mux, "start", return_value="libre") as start, \
+                patch.object(app.mux, "frame", return_value="0 0 1 0 0\n$"):
+            async with app.run_test(size=(128, 32)) as pilot:
+                app.open_project(self.project)
+                app.connect(next(a for a in app.agents if a.name == "chat"))
+                await pilot.press("f5")
+                self.assertEqual(app.bottom.name_id, "primer")
+                app.open_project(other)
+                self.assertFalse(app.w("shell-panel").display)
+                await pilot.press("f5")
+                self.assertEqual(app.bottom.name_id, "segundo")
+                await pilot.press("f3")
+                app.screen.query_one("#session-search").value = "primer"
+                await pilot.pause()
+                await pilot.press("enter")
+                self.assertEqual(app.project, self.project)
+                self.assertEqual(app.active_page.session, "chat")
+                self.assertEqual(app.terminal.name_id, "chat")
+                self.assertEqual(app.bottom.name_id, "primer")
+                self.assertIs(app.focused, app.bottom)
+                await pilot.press("ctrl+n", "down", "enter")
+                self.assertTrue(app.active_page.free)
+                self.assertFalse(app.w("shell-panel").display)
+                self.assertEqual(app.agent.name, "libre")
+                self.assertIs(app.focused, app.terminal)
+                app.prefs.shell_layout = "center"
+                await pilot.press("f3")
+                app.screen.query_one("#session-search").value = "segundo"
+                await pilot.pause()
+                await pilot.press("enter")
+                self.assertEqual(app.project, other)
+                self.assertEqual(app.agent.name, "segundo")
+                self.assertIs(app.focused, app.terminal)
+                self.assertFalse(app.w("shell-panel").display)
+                self.assertEqual(len(app.pages), 3)
+                start.assert_called_once_with(app.free_root, "free", "", tool=app.prefs.tool, language="es", full_permissions=False)
+
+    @unittest.skipUnless(os.getenv("TRAMA_TEST_TMUX"), "requiere sockets de tmux")
+    async def test_live_shell_changes_layout(self):
+        app = self.app
+        self.make_document()
+        sub = self.project / "sub"
+        sub.mkdir()
+        app.prefs.shell_layout = "bottom"
+        app.mux.env.update(HOME=str(self.root), HISTFILE="/dev/null", PS1="$ ")
+        self.addCleanup(app.mux.run, "kill-server", optional=True)
+        with patch.dict(os.environ, HOME=str(self.root), SHELL="/bin/bash"):
+            chat = app.mux.spawn(self.project, ["/bin/sh", "-c", "echo Conversación && cat"])
+            app.store.remember(chat, self.project, "edit", "changes/hello", [], "codex")
+            async with app.run_test(size=(128, 32)) as pilot:
+                app.open_project(self.project)
+                app.connect(next(a for a in app.agents if a.name == chat))
+                await pilot.press("f5")
+                await pilot.pause(.3)
+                shell = app.bottom.name_id
+                self.assertIn("Conversación", str(app.terminal.content))
+                self.assertEqual(app.terminal.last_size, tuple(app.terminal.content_size))
+                self.assertEqual(app.bottom.last_size, tuple(app.bottom.content_size))
+
+                async def run(command):
+                    app.mux.paste(shell, command)
+                    app.mux.send(shell, "Enter")
+                    await pilot.pause(.2)
+
+                await run("pwd > inicio && echo $$ >> inicio && cd sub")
+                cwd, pid = (self.project / "inicio").read_text().splitlines()
+                self.assertEqual(cwd, str(self.project))
+                await pilot.press("f5")
+                self.assertIs(app.focused, app.terminal)
+                await run("echo SALIDA_$((6*7))")
+                self.assertFalse(app.w("shell-panel").display)
+                await pilot.press("f5")
+                await pilot.pause(.3)
+                self.assertEqual(app.bottom.name_id, shell)
+                self.assertIn("SALIDA_42", str(app.bottom.content))
+                await run("pwd > vuelta && echo $$ >> vuelta")
+                self.assertEqual((sub / "vuelta").read_text().splitlines(), [str(sub), pid])
+
+                await pilot.press("f9")
+                app.screen.query_one("#pick-shell-layout").value = "center"
+                app.screen.query_one("#pick-language").value = "en"
+                await pilot.click("#save-settings")
+                self.assertEqual(str(app.w("hide-shell").label), "Hide")
+                self.assertEqual(app.bottom.name_id, shell)
+                self.assertEqual(app.agent.name, chat)
+                await pilot.click("#hide-shell")
+                await pilot.press("f5")
+                self.assertFalse(app.bottom.name_id)
+                self.assertIs(app.focused, app.terminal)
+                self.assertEqual(app.terminal.name_id, shell)
+                await run("pwd > centro && echo $$ >> centro")
+                self.assertEqual((sub / "centro").read_text().splitlines(), [str(sub), pid])
+                await pilot.press("f9")
+                app.screen.query_one("#pick-shell-layout").value = "bottom"
+                await pilot.click("#save-settings")
+                self.assertEqual(app.agent.name, shell)
+                await pilot.press("f5")
+                self.assertIsNone(app.agent)
+                self.assertTrue(app.w("detail").display)
+                self.assertFalse(app.terminal.name_id)
+                self.assertEqual(app.bottom.name_id, shell)
+                self.assertEqual(app.mux.sessions(), {chat, shell})
+
     async def test_clone(self):
         folder = self.project / "openspec/changes/hello"
         folder.mkdir(parents=True)

@@ -56,7 +56,15 @@ Al añadir una carpeta o clonar un proyecto sin especificaciones, pulsa [**Revis
 
 ## Terminal y sesiones libres
 
-- **F5 Terminal** abre el intérprete de comandos del sistema en la raíz del proyecto. Si ya hay una terminal abierta en ese proyecto, la retoma. Escribe `exit` para terminarla.
+Pulsa **F5** o haz clic en **Terminal** para abrir la shell en la raíz del proyecto, incluso si has seleccionado una rama con su propia copia de trabajo. Si la shell ya está abierta, recuperarás el proceso y su directorio actual. Elige cómo verla en **F9 → Apertura de la terminal**.
+
+- En **Vista central**, la terminal ocupa el lugar del documento o de la conversación. Pulsa **F2** o haz clic en **‹ F2 Especificaciones** para volver al proyecto.
+- En **Panel inferior**, la terminal se despliega debajo del contenido. Haz clic arriba para seguir leyendo o escribir en el agente. Pulsa **F5** para devolver el foco a la shell. Con la shell enfocada, pulsa **F5** de nuevo o haz clic en **Ocultar**. La shell sigue ejecutándose y al reabrirla verás la salida pendiente.
+- Para terminar la shell, escribe `exit` y pulsa **Intro**. La próxima apertura iniciará una nueva en la raíz del proyecto.
+- Para recuperarla desde otra pestaña, pulsa **F3**, busca **Terminal** y el nombre del proyecto y pulsa **Intro** sobre la sesión. Trama activa su proyecto y la muestra en el modo guardado. Con **Panel inferior**, la conversación o el documento de esa pestaña vuelve a aparecer arriba.
+
+### Sesiones libres
+
 - Pulsa **＋ Sesión libre** o **Ctrl+N**. Para cambiar el agente, haz clic en **Agente** o pulsa **Tab**, abre la lista con **Intro** y elige con las flechas e **Intro**. Solo aparecen los agentes instalados. Pulsa **Tab** para volver a la confirmación. **Esc** cancela sin abrir una pestaña ni guardar la elección.
 - Desde un proyecto, confirma con un clic o con las flechas e **Intro** en **Proyecto actual** para usar su raíz, aunque la propuesta tenga su propia copia de trabajo, o en **Carpeta de Trama** para usar la instalación.
 - Desde Inicio u otra sesión libre, la ruta es fija (`~/.local/opt/trama` si usaste el instalador o la raíz de la copia si ejecutas el código fuente). Confirma con **Abrir** o **Intro**.
@@ -83,6 +91,7 @@ Abre [**F9 Ajustes**](ajustes.png) para configurar Git, el aspecto y el agente p
 - **Agente** detecta los ejecutables `codex`, `claude`, `pi` y `opencode`. Solo se pueden elegir los instalados. El cambio se aplica a nuevas conversaciones de especificaciones y conserva la elección de las sesiones libres. Cada CLI gestiona sus credenciales y permisos. La detección no verifica el inicio de sesión.
 - **Permisos totales por defecto** viene desactivado. Marca la casilla y pulsa **Guardar** para solicitar acceso completo en todos los proyectos y sesiones libres con agentes compatibles. El agente podría ejecutar comandos y modificar archivos fuera del proyecto sin confirmación, incluso al planificar. Usa esta opción solo en un entorno aislado y de confianza. Para recuperar los permisos habituales, desmarca la casilla y guarda de nuevo. **Cancelar** y **Esc** descartan el cambio.
 - **Idioma** cambia la interfaz y las instrucciones de las sesiones nuevas. Los documentos existentes y la salida de los programas se conservan.
+- **Apertura de la terminal** permite elegir entre **Vista central** (valor inicial) y **Panel inferior** para todos los proyectos. Pulsa **Guardar** para aplicar la elección a partir de la próxima apertura. La terminal visible se queda donde está. **Cancelar** o **Esc** conservan la opción anterior.
 - **Fuente monoespaciada** permite usar la selección automática de JetBrains Mono, conservar la fuente del terminal o elegir otra familia de ancho fijo detectada por `fc-list`. **Tamaño de letra** ofrece de 6 a 48 puntos. En Foot, el tamaño predeterminado para una familia elegida por Trama es de 12 puntos. Al cambiar la fuente o el tamaño, se abre una ventana con las mismas pestañas y se conserva la anterior. Trama admite Foot en Wayland, Kitty, Ghostty y Alacritty.
 - Las preferencias se guardan en `settings.json` junto a la base de datos de Trama.
 

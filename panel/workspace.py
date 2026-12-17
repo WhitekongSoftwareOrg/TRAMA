@@ -248,6 +248,7 @@ class Workspace:
             return
         if remember:
             self.remember_page()
+        self.hide_shell(refocus=False)
         self.page = index
         tab = self.active_page
         if tab.free:

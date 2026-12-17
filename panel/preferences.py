@@ -53,6 +53,7 @@ class Preferences:
     services: int = 32
     accent: str = DEFAULT_ACCENT
     font_size: int = 0
+    shell_layout: str = "center"
     full_permissions: bool = False
     free_tool: str = ""
 
@@ -74,6 +75,8 @@ class Preferences:
             config.accent = DEFAULT_ACCENT
         if config.language not in ("es", "en"):
             config.language = "es"
+        if config.shell_layout not in ("center", "bottom"):
+            config.shell_layout = "center"
         tools = installed()
         if not tools.get(config.tool):
             config.tool = next((t for t, path in tools.items() if path), "codex")
@@ -214,6 +217,9 @@ class Settings(ModalScreen[Preferences]):
                              allow_blank=False, id="pick-tool", disabled=not choices, compact=True)
                 self.available = available
                 yield Static("", id="installed-tools")
+                yield Static(tr("Apertura de la terminal"), classes="field")
+                yield Select([(tr("Vista central"), "center"), (tr("Panel inferior"), "bottom")],
+                             value=prefs.shell_layout, allow_blank=False, id="pick-shell-layout", compact=True)
                 yield Checkbox(tr("Permisos totales por defecto"), prefs.full_permissions,
                                id="full-permissions", compact=True)
                 yield Static(tr("En todos los proyectos, el agente podría ejecutar comandos y modificar "
@@ -283,6 +289,7 @@ class Settings(ModalScreen[Preferences]):
         values["accent"] = self.accent
         values["full_permissions"] = self.query_one("#full-permissions", Checkbox).value
         values["font_size"] = self.query_one("#pick-size", Select).value
+        values["shell_layout"] = self.query_one("#pick-shell-layout", Select).value
         for key in ("theme", "tool", "language", "font"):
             values[key] = self.query_one("#pick-" + key, Select).value
         self.dismiss(Preferences(**values))

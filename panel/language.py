@@ -153,6 +153,8 @@ EN = {
     "Cerrar":"Close", "ACTIVIDAD":"ACTIVITY", "PROGRESO":"PROGRESS", "F2 Especificaciones":"F2 Specifications",
     "F4 Progreso":"F4 Progress", "F7 Archivos":"F7 Files", "ARCHIVOS":"FILES", "F9 Ajustes":"F9 Settings",
     "Configuración":"Settings", "Tema":"Theme", "Agente para sesiones nuevas":"Agent for new sessions",
+    "Apertura de la terminal":"Terminal layout", "Vista central":"Center view", "Panel inferior":"Bottom panel",
+    "Ocultar":"Hide",
     "No se pudieron verificar los permisos totales. {agent} usará sus permisos habituales.":
         "Full permissions could not be verified. {agent} will use its usual permissions.",
     "Permisos totales por defecto":"Full permissions by default",

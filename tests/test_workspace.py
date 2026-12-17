@@ -82,6 +82,17 @@ class LocalProject:
         git.git(self.project, 'commit', '-qm', 'Initial')
 
 
+class ShellPreferences(unittest.TestCase):
+    def test_default_and_legacy_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            self.assertEqual(Preferences.load(home).shell_layout, "center")
+            for extra in ('', ', "shell_layout": "unknown"', ', "shell_layout": 1'):
+                (home / "settings.json").write_text('{"language":"en","left":35' + extra + '}')
+                prefs = Preferences.load(home)
+                self.assertEqual((prefs.shell_layout, prefs.language, prefs.left), ("center", "en", 35))
+
+
 class Comparisons(LocalProject, unittest.TestCase):
     def test_isolated_branch_and_pending(self):
         branch = git.create_branch(self.project, self.data, specs.scan(self.project)[0])
@@ -148,6 +159,39 @@ class Comparisons(LocalProject, unittest.TestCase):
 
 
 class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
+    async def test_shell_layout_save_cancel_and_restart(self):
+        for language, labels in (("es", ["Vista central", "Panel inferior"]), ("en", ["Center view", "Bottom panel"])):
+            self.data.mkdir(exist_ok=True)
+            Preferences(language=language).save(self.data)
+            app = Trama(self.data)
+            self.addCleanup(app.store.db.close)
+            async with app.run_test(size=(80, 24)) as pilot:
+                await pilot.press("f9")
+                select = app.screen.query_one("#pick-shell-layout")
+                self.assertEqual(select.value, "center")
+                select.scroll_visible(animate=False)
+                await pilot.pause()
+                await pilot.click(select)
+                overlay = select.query_one("SelectOverlay")
+                self.assertEqual([str(option.prompt) for option in overlay.options], labels)
+                await pilot.press("down", "enter")
+                await pilot.click("#save-settings")
+                self.assertEqual(app.prefs.shell_layout, "bottom")
+            for cancel in ("cancel", "escape"):
+                app = Trama(self.data)
+                self.addCleanup(app.store.db.close)
+                async with app.run_test() as pilot:
+                    await pilot.press("f9")
+                    select = app.screen.query_one("#pick-shell-layout")
+                    self.assertEqual(select.value, "bottom")
+                    select.value = "center"
+                    if cancel == "cancel":
+                        await pilot.click("#cancel")
+                    else:
+                        await pilot.press("escape")
+                    self.assertEqual(app.prefs.shell_layout, "bottom")
+                self.assertEqual(Preferences.load(self.data).shell_layout, "bottom")
+
     async def test_permission_settings(self):
         for language, label, scope, risk in (
                 ("es", "Permisos totales por defecto", "todos los proyectos", "fuera del proyecto sin confirmación"),

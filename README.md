@@ -198,7 +198,7 @@ Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independie
 
 Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina su proceso. **F3** permite recuperar la conversación si el agente guardó el historial. Salir con **F10** conserva las pestañas libres abiertas.
 
-**F5** abre una shell en el proyecto. Cerrar la pestaña de un proyecto mantiene sus agentes en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
+**F5** abre o retoma la shell del proyecto. En **F9 → Apertura de la terminal** elige **Vista central** (inicial) o **Panel inferior** para [consultar un documento o una conversación mientras ejecutas comandos](docs/manual.md#terminal-y-sesiones-libres). Cerrar la pestaña de un proyecto mantiene sus agentes en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
 
 ![Un agente trabaja en las reservas mientras otro solicita una decisión sobre la lista de espera](docs/avisos.png)
 
@@ -267,7 +267,7 @@ Si se desconecta un cliente, necesitará otro código. Si se pierde Tailscale o 
 | --- | --- | --- | --- |
 | F1 | Proyectos | F2 | Volver a leer la especificación o abrir la lista |
 | F3 | Buscar sesiones | F4 | Progreso y tareas |
-| F5 | Terminal del proyecto | F6 | Ampliar o restaurar el panel central |
+| F5 | Abrir la terminal del proyecto u ocultar el panel inferior enfocado | F6 | Ampliar o restaurar el panel central |
 | F7 | Archivos | F8 | Diferencias Git |
 | F9 | Ajustes y Git | F10 | Salir y conservar las sesiones |
 | F11 | Abrir el aviso pendiente | F12 | Puertos y Docker |
