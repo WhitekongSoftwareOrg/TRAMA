@@ -44,6 +44,8 @@ La columna de cierre enlaza el plan de tareas y la propuesta de cada cambio. Las
 
 - [Normalizar escenarios de revisión](changes/archive/2026-12-17-normalizar-escenarios/proposal.md) · [✓ 3/3](changes/archive/2026-12-17-normalizar-escenarios/tasks.md) · [Revisión inicial](specs/revision-inicial/spec.md) · [Pruebas de revisión](../tests/test_baseline.py)
 
+- [Portapapeles del sistema](changes/archive/2026-12-17-portapapeles-del-sistema/proposal.md) · [✓ 4/4](changes/archive/2026-12-17-portapapeles-del-sistema/tasks.md) · [Sesiones](specs/sesiones/spec.md) · [Pruebas de portapapeles](../tests/test_clipboard.py)
+
 ## Trabajar con el siguiente cambio
 
 - Consulta la capacidad vigente en `specs/<capacidad>/spec.md`. Usa **N** para un cambio nuevo o **M** para proponer una modificación.

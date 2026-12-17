@@ -183,6 +183,8 @@ Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/ma
 | A / C / S | Añadir carpeta, clonar o ver sesiones recientes | R | Revisar el proyecto con Codex |
 | N / M / D | Crear, modificar o desarrollar | B / U / P | Crear rama, subir o abrir PR |
 
+Para [copiar y pegar](docs/manual.md#copiar-y-pegar-texto) usa **Ctrl+C** con texto seleccionado y **Ctrl+V**. Sin selección, **Ctrl+C** interrumpe el proceso de la terminal.
+
 Las letras se aplican en su vista correspondiente. Cuando escribes dentro de un agente, el texto se envía a su terminal.
 
 ## Trama en OpenSpec

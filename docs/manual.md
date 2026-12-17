@@ -93,6 +93,13 @@ Abre [**F9 Ajustes**](ajustes.png) para configurar Git, el aspecto y el agente p
 
 Mientras escribes en el agente, las letras se envían a su terminal. **F4** enfoca el progreso, **F6** amplía el panel central y **Esc** vuelve desde una barra lateral ampliada. Usa la rueda o Mayús + Re Pág/Av Pág para el historial disponible de tmux. La interfaz adapta sus columnas al ancho de la terminal.
 
+## Copiar y pegar texto
+
+- Selecciona texto con el ratón en el documento o la terminal y pulsa **Ctrl+C**. Si no hay selección, **Ctrl+C** conserva su función de interrupción en la terminal.
+- **Copiar** en la barra del documento copia el Markdown completo. **Copiar vista** en la terminal copia el texto visible. Puedes usar **Ctrl+A** en los campos de edición para seleccionar todo.
+- Pulsa **Ctrl+V** para pegar en un campo, una conversación o la shell. En la terminal también puedes pulsar **Pegar**. Si el emulador intercepta los atajos, prueba **Ctrl+Mayús+V** para pegar desde él.
+- El intercambio con el escritorio utiliza **wl-copy** y **wl-paste** en Wayland o **xclip** en X11. Sin estas herramientas, Trama conserva una copia interna y solicita la copia externa mediante OSC 52 si el terminal lo permite.
+
 ## Pegar contenido y adjuntar archivos
 
 En [**Nueva especificación**](adjuntos.png), usa **Ctrl+V** o **Pegar** para insertar texto en el cursor, pegar una imagen o añadir archivos copiados desde el explorador. Requiere `wl-paste` del paquete `wl-clipboard` en Wayland o `xclip` en X11. Para texto también puedes usar el pegado de tu terminal, normalmente **Ctrl+Mayús+V**.

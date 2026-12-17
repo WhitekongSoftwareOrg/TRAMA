@@ -1,5 +1,6 @@
 """Trama interface copy. Project documents and terminal output are never translated."""
 EN = {
+    "Copiar":"Copy", "Copiar vista":"Copy screen", "Texto copiado":"Text copied",
     "F2 Volver a leer la especificación":"F2 Back to specification",
     "F2 Leer especificación":"F2 Read specification", "F2 Leer spec":"F2 Read spec",
     "Responder":"Reply", "Ver resultado":"View result", "Trabajando":"Working",

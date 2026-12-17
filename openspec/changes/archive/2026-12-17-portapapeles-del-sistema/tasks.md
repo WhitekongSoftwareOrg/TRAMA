@@ -1,0 +1,4 @@
+- [x] Conectar los campos de texto al portapapeles del escritorio.
+- [x] Añadir selección y copia de documentos y terminales.
+- [x] Separar la copia con selección de la interrupción sin selección.
+- [x] Verificar los atajos, los botones y el pegado real en una terminal Wayland.

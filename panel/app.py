@@ -6,7 +6,6 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from rich.markdown import Markdown
 from rich.text import Text
 from textual.app import App
 from textual.binding import Binding
@@ -17,7 +16,8 @@ from . import specs, repository as git
 from .git_ui import GitPanel
 from .agents import Store, Tmux
 from .attachments import prepare_inputs
-from .widgets import Folder, NewSpec, Map, Console, short
+from .widgets import Folder, NewSpec, Map, Console, Document, short
+from .clipboard import Clipboard
 from .workspace import Workspace, ProjectTab, TabStrip, Divider, FileTree
 from .preferences import Preferences, TOOLS
 from .language import Language
@@ -32,7 +32,7 @@ from .watch import archives
 ERRORS = (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError)
 
 
-class Trama(Workspace, RecentPanel, Activity, Language, GitPanel, App):
+class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App):
     free_root = Path(__file__).resolve().parents[1]
     normalize_project = staticmethod(specs.project_root)
 
@@ -45,6 +45,10 @@ class Trama(Workspace, RecentPanel, Activity, Language, GitPanel, App):
     CSS_PATH = "style.tcss"
     ENABLE_COMMAND_PALETTE = False
     BINDINGS = [
+        Binding("ctrl+c,ctrl+shift+c,ctrl+insert,super+c", "copy_selection", "Copiar", priority=True),
+        Binding("ctrl+v,ctrl+shift+v,shift+insert,super+v", "system_paste", "Pegar", priority=True),
+        Binding("ctrl+a,super+a", "select_field", "Seleccionar todo", priority=True),
+    ] + [
         Binding(key, action, label, priority=True)
         for key, action, label in [
             ("f1", "home", "Proyectos"), ("f2", "specs", "Especificaciones"),
@@ -159,8 +163,9 @@ class Trama(Workspace, RecentPanel, Activity, Language, GitPanel, App):
                         yield Button("‹", id="prev")
                         yield Static("", id="document", markup=False)
                         yield Button("›", id="next")
+                        yield Button("Copiar", id="copy-doc")
                     with VerticalScroll(id="reader"):
-                        yield Static("", id="body", markup=False)
+                        yield Document("", id="body", markup=False)
                 with Vertical(id="welcome"):
                     yield Static("◇", id="glyph")
                     yield Static("", classes="heading", id="welcome-title")
@@ -174,6 +179,8 @@ class Trama(Workspace, RecentPanel, Activity, Language, GitPanel, App):
                     with Horizontal(classes="tabs", id="tools"):
                         yield Button("‹ F2", id="leave")
                         yield Static("", id="agent-title", markup=False)
+                        yield Button("Copiar vista", id="copy-terminal")
+                        yield Button("Pegar", id="paste-terminal", tooltip="Ctrl+V")
                         yield Button("Cerrar", id="close-dead")
                         yield Button("⛶ F6", id="expand")
                     yield Console(id="terminal", markup=False)
@@ -327,6 +334,10 @@ class Trama(Workspace, RecentPanel, Activity, Language, GitPanel, App):
             self.w("leave").label = "‹ " + self.tr("F2 Especificaciones")
             self.w("show-specs").label = "F2 Specs" if width < 98 else self.tr("F2 Especificaciones")
         self.w("leave").tooltip = self.tr("F2 Volver a leer la especificación" if reading else "F2 Especificaciones")
+        self.w("copy-doc").label = self.tr("Copiar")
+        self.w("copy-terminal").label = self.tr("Copiar vista")
+        self.w("paste-terminal").label = self.tr("Pegar")
+        self.w("copy-terminal").display = free or not self.w("center").has_class("narrow")
         self.w("show-history").label = "F3" if width < 80 else self.tr("F3 Sesiones")
         self.w("show-services").label = "F12" if width < 60 else self.tr("F12 Servicios")
         self.w("settings").label = "⚙ F9" if width < 65 else self.tr("F9 Ajustes")
@@ -688,7 +699,7 @@ class Trama(Workspace, RecentPanel, Activity, Language, GitPanel, App):
         else:
             content = "_Waiting for OpenSpec documents…_" if self.prefs.language == "en" else "_Esperando los documentos de OpenSpec…_"
         if self.last.get("markdown") != (item.key, self.doc, content):
-            self.w("body").update(Markdown(content))
+            self.w("body").show_markdown(content)
             self.last["markdown"] = (item.key, self.doc, content)
 
     def show_dashboard(self):
@@ -948,6 +959,15 @@ class Trama(Workspace, RecentPanel, Activity, Language, GitPanel, App):
                 self.action_cycle(-1 if id == "prev-tab" else 1)
             case "history-filter":
                 self.cycle_history()
+            case "copy-doc":
+                if self.current and self.w("body").source:
+                    self.copy_to_clipboard(self.w("body").source)
+            case "copy-terminal":
+                self.copy_to_clipboard(str(self.terminal.content).rstrip())
+                self.terminal.focus()
+            case "paste-terminal":
+                await self.action_system_paste(terminal=True)
+                self.terminal.focus()
             case "agent-alert":
                 self.action_alert()
             case "new-tab":

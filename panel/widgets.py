@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 
 from rich.ansi import AnsiDecoder
+from rich.markdown import Markdown
 from rich.text import Text
 from rich.cells import cell_len
 from textual import events
@@ -244,6 +245,33 @@ KEYS = {"enter": "Enter", "escape": "Escape", "backspace": "BSpace", "delete": "
         "insert": "IC", "shift+enter": "C-j"}
 
 
+class Document(Static):
+    """Render Markdown into selectable text, including links, lists and code."""
+    source = None
+    rendered_width = 0
+
+    def show_markdown(self, source):
+        self.source = source
+        self.rendered_width = 0
+        self.render_document()
+
+    def on_resize(self):
+        self.render_document()
+
+    def render_document(self):
+        width = self.content_size.width
+        if self.source is None or width < 1 or width == self.rendered_width:
+            return
+        self.rendered_width = width
+        options = self.app.console_options.update_width(width).update(highlight=False)
+        text = Text(no_wrap=True, overflow="crop")
+        for segment in self.app.console.render(Markdown(self.source), options):
+            if not segment.control:
+                text.append(segment.text, segment.style)
+        text.rstrip()
+        self.update(text)
+
+
 class Console(Static, can_focus=True):
     """Render the real terminal's visible cells and forward input to its pane."""
     name_id = ""
@@ -254,6 +282,8 @@ class Console(Static, can_focus=True):
     dead = False
 
     def connect(self, mux, name):
+        if self.is_mounted:
+            self.screen.clear_selection()
         self.mux = mux
         self.name_id = name
         self.update("")
