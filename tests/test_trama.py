@@ -169,6 +169,47 @@ class ProjectTests(unittest.TestCase):
         missing = specs.Spec("changes", "exportar", folder, source=source)
         self.assertIn("no disponibles", missing.empty_plan)
         self.assertEqual(app.development_state(missing), "Pendiente")
+    def test_search_priority(self):
+        for name in ("cobros", "pago-movil", "pedidos", "validar-pago"):
+            folder = write_change(self.root, name)
+            if name != "validar-pago":
+                (folder / "proposal.md").write_text("Pago")
+            if name in ("cobros", "pago-movil"):
+                (folder / "design.md").write_text("pago pago")
+        items = specs.scan(self.root)
+        with patch.object(specs.Spec, "documents", side_effect=AssertionError):
+            self.assertEqual(specs.search(items, "   "), items)
+        self.assertEqual([s.title for s in specs.search(items, "  PAGO  ")],
+                         ["pago-movil", "validar-pago", "cobros", "pedidos"])
+
+    def test_search_documents(self):
+        for path in ("specs/ventas/pagos/spec.md", "changes/uno/proposal.md",
+                     "changes/dos/design.md", "changes/tres/tasks.md",
+                     "changes/archive/2026-03-01-cuatro/specs/a/b/spec.md"):
+            file = self.root / "openspec" / path
+            file.parent.mkdir(parents=True)
+            file.write_text("Reserva previa")
+        write_change(self.root, "envios")
+        items = specs.scan(self.root) + [specs.Spec("draft", "borrador", self.root)]
+        self.assertEqual([s.title for s in specs.search(items, "reserva previa")],
+                         ["dos", "tres", "uno", "cuatro", "ventas/pagos"])
+        self.assertEqual(specs.search(items, "borrador"), [items[-1]])
+        self.assertEqual([s.title for s in specs.search(items, "  PAGO  ")], ["ventas/pagos"])
+        self.assertEqual([s.title for s in specs.search(items, "[ ]")], ["envios"])
+        for query in ("reserva  previa", "resérva", "2026-03-01"):
+            self.assertEqual(specs.search(items, query), [])
+
+    def test_search_refresh(self):
+        folder = write_change(self.root)
+        cache = {}
+        with patch.object(specs, "read", wraps=specs.read) as read:
+            items = specs.scan(self.root, include_tasks=False)
+            self.assertEqual(specs.search(items, "salida", cache), items)
+            self.assertEqual(specs.search(specs.scan(self.root, include_tasks=False), "archivo", cache), items)
+            read.assert_called_once_with(folder / "proposal.md")
+            (folder / "proposal.md").write_text("Nuevo contrato")
+            self.assertFalse(specs.search(items, "salida", cache))
+            self.assertEqual(specs.search(items, "contrato", cache), items)
 
     def test_skills(self):
         specs.prepare(self.root)
@@ -972,6 +1013,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
         delta = change / "specs/exportacion"
         delta.mkdir(parents=True)
         (delta / "spec.md").write_text("# Requisitos del cambio")
+        (change / "design.md").write_text("x" * 500_001)
         base = self.project / "openspec/specs/user/login"
         base.mkdir(parents=True)
         (base / "spec.md").write_text("# Acceso")
@@ -990,6 +1032,16 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(app.current.done, 1)
             self.assertEqual(len(app.current.tasks), 2)
             self.assertIn("Archivo de salida", app.last["markdown"][2])
+            self.assertIn("no está disponible", app.current.content(app.current.path / "design.md"))
+            field = app.w("spec-search")
+            field.value = "no está disponible"
+            await pilot.pause()
+            self.assertEqual(app.listed, [])
+            field.value = "requisitos del cambio"
+            await pilot.pause()
+            self.assertEqual([s.key for s in app.listed], ["changes/exportar"])
+            await pilot.click("#prev")
+            self.assertIn("Requisitos del cambio", app.w("body").source)
             self.assertTrue(app.w("source").display)
             self.assertFalse(app.current.editable(target, app.current.documents()[0][1]))
             self.assertFalse(app.w("edit-doc").display)
@@ -1000,6 +1052,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 start.assert_not_called()
             self.assertEqual([p.name for p in target.iterdir()], [".git"])
             self.assertFalse((target / ".git/index").exists())
+            field.value = ""
             await pilot.click("#base")
             self.assertIn("Acceso", app.last["markdown"][2])
             write_change(target, "local")

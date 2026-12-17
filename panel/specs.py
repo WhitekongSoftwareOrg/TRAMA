@@ -35,6 +35,24 @@ class Spec:
         # Only read beyond the preview limit on an explicit copy.
         with path.open(encoding="utf-8", errors="replace", newline="") as stream:
             return stream.read()
+    def search_text(self, path, cache):
+        if self.source:
+            text = self.source.files.get(path)
+            if text is None:
+                return ""
+            version = (self.source.revision, text)
+        else:
+            try:
+                stat = path.stat()
+            except OSError:
+                return ""
+            version = (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+        cached = cache.get(path)
+        if cached and cached[0] == version:
+            return cached[1]
+        folded = self.content(path).casefold()
+        cache[path] = (version, folded)
+        return folded
 
     @property
     def key(self):
@@ -186,6 +204,26 @@ class MarkdownFile:
 
 class DocumentConflict(Exception):
     """The selected copy no longer matches the original snapshot."""
+
+
+def search(items, query, cache=None):
+    needle = query.strip().casefold()
+    if not needle:
+        if cache is not None:
+            cache.clear()
+        return items
+    if cache is None:
+        cache = {}
+    names, contents = [], []
+    for item in items:
+        if needle in item.title.casefold():
+            names.append(item)
+            continue
+        for _, path in item.documents():
+            if needle in item.search_text(path, cache):
+                contents.append(item)
+                break
+    return names + contents
 
 
 def read(path):

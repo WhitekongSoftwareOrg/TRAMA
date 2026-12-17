@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 from rich.text import Text
-from textual.widgets import OptionList, Static
+from textual.widgets import Input, OptionList, Static
 from textual.binding import Binding
 from textual import work
 
@@ -19,6 +19,7 @@ class ProjectTab:
     path: Path | None = None
     key: str = ""
     category: str = "all"
+    query: str = ""
     doc: int = 0
     session: str = ""
     view: str = "main"
@@ -251,6 +252,11 @@ class Workspace:
         self.hide_shell(refocus=False)
         self.page = index
         tab = self.active_page
+        self.search_cache.clear()
+        field = self.w("spec-search")
+        with field.prevent(Input.Changed):
+            field.value = tab.query
+            field.cursor_position = len(tab.query)
         if tab.free:
             self.project = self.agent = None
             self.key, self.items, self.listed = "", [], []
@@ -277,7 +283,7 @@ class Workspace:
             self.view = tab.view
             self.layout_panels()
         else:
-            self.w("specs" if self.current and self.w("left").display else "reader" if self.current else "begin").focus()
+            self.focus_specs()
         for id, y in zip(("reader", "right"), tab.scroll):
             self.w(id).scroll_to(y=y, animate=False, immediate=False)
 
@@ -339,6 +345,7 @@ class Workspace:
                 self.pages.append(ProjectTab())
                 self.page = len(self.pages) - 1
             self.active_page.path = path
+            self.active_page.query = ""
             index = self.page
         elif not self.active_page.path and not self.active_page.free:
             self.pages.pop(self.page)

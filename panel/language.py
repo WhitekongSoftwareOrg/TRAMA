@@ -202,6 +202,8 @@ EN = {
     "Abre una copia de trabajo con los archivos del proyecto para usar el agente.":"Open a working copy with project files to use the agent.",
     "Describe tu idea y el agente preparará la propuesta y sus tareas.":"Describe your idea and the agent will prepare a proposal and tasks.",
     "Sin especificaciones vigentes.":"No current specifications.", "Aún no hay cambios.":"No changes yet.",
+    "Buscar nombre o texto…":"Search name or text…", "Sin coincidencias.":"No matches.",
+    "Prueba con otro texto o borra la búsqueda.":"Try another term or clear the search.",
     "Pendiente":"Pending", "En curso":"In progress", "Curso":"Active", "Revisión":"Review", "En revisión":"In review",
     "Hecha":"Done", "Vigente":"Current", "TAREAS":"TASKS", "Sin selección":"Nothing selected",
     "Esperando especificación…":"Waiting for a specification…", "Sin tareas definidas.":"No tasks defined.",
@@ -256,6 +258,7 @@ class Language:
         services = self.w("service-list")
         if services.snapshot is not None:
             services.render_data(*services.snapshot)
+        self.w("spec-search").placeholder = self.tr("Buscar nombre o texto…")
         for id, text in self.labels.items():
             widget = self.w(id)
             if hasattr(widget, "label"):

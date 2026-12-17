@@ -8,11 +8,12 @@ import subprocess
 
 from rich.cells import cell_len
 from rich.text import Text
+from textual import on
 from textual.app import App
 from textual.binding import Binding
 from textual.css.scalar import Scalar
 from textual.containers import Vertical, Horizontal, VerticalScroll, Center
-from textual.widgets import Button, Link, Static
+from textual.widgets import Button, Input, Link, Static
 
 from . import specs, repository as git
 from .git_ui import GitPanel
@@ -95,6 +96,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.agent = None
         self.items = []
         self.listed = []
+        self.search_cache = {}
+        self.no_matches = False
         self.agents = []
         self.catalogs = {}
         self.projects = []
@@ -159,6 +162,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                     yield Button("Todas", id="all")
                     yield Button("Cambios", id="changes")
                     yield Button("Vigentes", id="base")
+                yield Input(id="spec-search")
                 yield Static("", id="spec-header")
                 yield SpecList(id="specs")
                 yield Static("", classes="muted", id="empty-list")
@@ -640,18 +644,42 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                                         "No se crearon especificaciones."))
                 else:
                     self.notify(self.tr("La sesión ha terminado."))
+        self.filter_specs()
+
+    @on(Input.Changed, "#spec-search")
+    def search_changed(self, event):
+        if self.project and event.value == event.input.value:
+            self.active_page.query = event.value
+            self.agent = None
+            self.filter_specs()
+
+    def in_category(self, item):
+        return self.category == "all" or (item.kind == "specs") == (self.category == "base")
+
+    def filter_specs(self):
         item = self.current
         if item:
             self.key = item.key
-            if self.category != "all" and (item.kind == "specs") != (self.category == "base"):
+            if not self.in_category(item):
                 self.category = "all"
         if self.category == "all":
-            self.listed = sorted(self.items, key=lambda s: s.kind == "archive")
+            category = sorted(self.items, key=lambda s: s.kind == "archive")
         else:
-            self.listed = [s for s in self.items if (s.kind == "specs") == (self.category == "base")]
-        if not item and self.listed and not self.agent:
-            item = self.listed[0]
-            self.key = item.key
+            category = [s for s in self.items if self.in_category(s)]
+        self.listed = specs.search(category, self.active_page.query, self.search_cache)
+        self.no_matches = bool(category) and not self.listed
+        self.selected_index = next((i for i, s in enumerate(self.listed) if s.key == self.key), None)
+        if self.selected_index is None:
+            if self.listed and not self.agent:
+                self.selected_index = 0
+                item = self.listed[0]
+            else:
+                item = None
+            if self.key or item:
+                self.w("reader").scroll_home(animate=False)
+                self.w("right").scroll_home(animate=False)
+            self.key = item.key if item else ""
+            self.doc = 0
         self.layout_panels()
         self.render_specs(item)
 
@@ -694,7 +722,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
     def render_specs(self, item):
         locked = specs.read_only(self.project, self.items)
         offer = not locked and not any(s.kind == "specs" for s in self.items)
-        self.show(create=not locked, source=locked, welcome_action=not locked, baseline_action=offer)
+        self.show(create=not locked, source=locked, welcome_action=not locked and not self.no_matches,
+                  baseline_action=offer and not self.no_matches, map=not self.no_matches)
         title = "Sin especificaciones"
         description = "Describe tu idea y el agente preparará la propuesta y sus tareas."
         if locked:
@@ -711,10 +740,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.w("baseline").disabled = not installed or self.busy
             if not installed:
                 description = "Instala Codex para generar las especificaciones del código existente."
+        if self.no_matches:
+            title = "Sin coincidencias."
+            description = "Prueba con otro texto o borra la búsqueda."
         self.change("welcome-title", title)
         self.change("welcome-text", description)
         states, index = self.render_spec_table(item)
-        self.change("empty-list", "Sin especificaciones vigentes." if self.category == "base" else "Aún no hay cambios.")
+        self.change("empty-list", "Sin coincidencias." if self.no_matches else "Sin especificaciones vigentes." if self.category == "base" else "Aún no hay cambios.")
         for category in ("all", "base", "changes"):
             self.w(category).set_class(self.category == category, "selected")
         columns = max(8, min(15, (int(self.w("right").styles.width.value) - 5) // 2))
@@ -742,6 +774,12 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if not item:
             self.w("edit-doc").display = False
             self.change("summary", Text(self.tr("Esperando especificación…" if self.agent else "Sin selección"), self.tones["muted"]))
+            self.change("tasks", "")
+            self.change("spec-title", "")
+            self.change("document", "")
+            self.last.pop("markdown", None)
+            if self.w("body").source:
+                self.w("body").show_markdown("")
             return
         total = len(item.tasks)
         state = self.state(item)
@@ -869,17 +907,22 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.w("reader").scroll_home(animate=False)
         self.w("right").scroll_home(animate=False)
         self.poll()
-        if resume and key and self.current and self.current.kind != "archive":
+        if resume and key == self.key and self.current and self.current.kind != "archive":
             agent = self.preferred_agent(self.current)
             if (agent and not self.checkable_review(self.current)
                     and (agent.name in self.waiting or agent.mode == "develop" and agent.name not in self.failed)):
                 self.connect(agent)
                 return
-        if self.current and self.w("left").display:
-            self.w("specs").highlighted = self.listed.index(self.current)
+        self.focus_specs()
+
+    def focus_specs(self):
+        if self.selected_index is not None and self.w("left").display:
+            self.w("specs").highlighted = self.selected_index
             self.w("specs").focus()
         elif self.current:
             self.w("reader").focus()
+        elif self.w("left").display and self.active_page.query:
+            self.w("spec-search").focus()
         else:
             self.w("begin").focus()
 
@@ -913,7 +956,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         else:
             self.view = "left"
             self.layout_panels()
-            self.w("specs" if self.listed else "create").focus()
+            self.w("specs" if self.listed else "spec-search").focus()
 
     def action_progress(self):
         if self.project and len(self.screen_stack) == 1:
@@ -1239,9 +1282,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 self.arrange_sidebars()
             case "all" | "base" | "changes":
                 self.category = id
-                self.select("")
-                if self.size.width < 80:
-                    self.action_specs()
+                self.agent = None
+                if self.current and not self.in_category(self.current):
+                    self.key = ""
+                self.poll()
+                self.focus_specs()
             case "baseline":
                 self.action_baseline()
             case "check-conflicts":

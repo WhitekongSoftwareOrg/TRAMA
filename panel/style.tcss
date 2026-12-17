@@ -210,6 +210,8 @@ MarkdownEditor.confirming #markdown-confirm { display: block; }
 #filters #changes { width: 9; }
 #filters #base { width: 10; }
 #filters { width: 100%; }
+#spec-search { height: 1; border: none; padding: 0 1; margin-bottom: 1; background: $ink; }
+#spec-search:focus { background: $glow; color: $foreground; }
 #work.compact #filters #all { width: 6; }
 #work.compact #filters #changes { width: 7; }
 #work.compact #filters #base { width: 6; }
