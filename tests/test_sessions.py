@@ -116,6 +116,7 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
 
     async def test_free_session_without_active_project(self):
         app = self.app
+        app.prefs.tool, app.prefs.planning_tool = "pi", "claude"
         mux = self.mock_sessions("from-home", "from-free")
         async with app.run_test(size=(110, 32)) as pilot:
             app.open_project(self.project)
@@ -132,10 +133,12 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([call.args[0] for call in mux.start.call_args_list],
                              [app.free_root, app.free_root])
             self.assertEqual([agent.project for agent in app.agents], [app.free_root, app.free_root])
+            self.assertEqual([call.kwargs["tool"] for call in mux.start.call_args_list], ["pi", "pi"])
+            self.assertEqual([agent.tool for agent in app.agents], ["pi", "pi"])
 
     async def test_free_session_destinations(self):
         app = self.app
-        app.prefs.tool = "pi"
+        app.prefs.tool, app.prefs.planning_tool = "pi", "claude"
         other = self.root / "other"
         other.mkdir()
         git.configure(other, "Test", "test@example.org")
@@ -156,7 +159,11 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                 project, key = app.project, app.key
                 for destination in (project, app.free_root):
                     count = len(app.pages)
-                    await pilot.press("ctrl+n")
+                    if destination == project:
+                        await pilot.pause()
+                        await pilot.click("#free")
+                    else:
+                        await pilot.press("ctrl+n")
                     self.assertIsInstance(app.screen, FreeSessionFolder)
                     options = app.screen.query_one(OptionList)
                     self.assertEqual(options.render_line(1).text.strip(), str(project))
@@ -248,6 +255,7 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
 
     async def test_shell_permissions(self):
         app = self.app
+        app.prefs.tool = "pi"
         app.prefs.full_permissions = True
         with patch.dict(os.environ, SHELL="/bin/sh"), patch.object(app.mux, "sessions", return_value=set()), \
                 patch.object(app.mux, "run", return_value="") as run, \

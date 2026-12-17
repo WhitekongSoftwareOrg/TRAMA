@@ -163,7 +163,7 @@ class NewSpec(ModalScreen[tuple]):
                 yield Button(tr("Pegar"), id="paste-input")
                 yield Button("+ " + tr("Adjuntar"), id="attach")
                 yield Button(tr("Cancelar"), id="cancel")
-                yield Button(tr("Enviar a") + " " + self.app.tool_name, id="submit", classes="cta")
+                yield Button(tr("Enviar a") + " " + self.app.tool_name("create"), id="submit", classes="cta")
 
     def on_mount(self):
         editor = self.query_one(TextArea)

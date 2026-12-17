@@ -285,7 +285,7 @@ class Tmux:
             return self.spawn(project, [sys.executable, "-I", str(worker), codex, language], openspec=True)
         executable = shutil.which(tool) if tool in TOOLS else None
         if not executable:
-            raise FileNotFoundError(f"{tool} · " + ("not installed" if language == "en" else "no instalado"))
+            raise FileNotFoundError(f"{TOOLS.get(tool, tool)} · " + ("not installed" if language == "en" else "no instalado"))
         args = self.agent_args(executable, tool, project, full_permissions)
         if mode == "free":
             return self.spawn(project, [executable, *args])

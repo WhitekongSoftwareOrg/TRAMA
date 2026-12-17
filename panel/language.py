@@ -129,7 +129,11 @@ EN = {
     "Modificar":"Edit", "Desarrollar":"Develop", "Retomar":"Resume", "Crear una especificación":"Create a specification",
     "Cerrar":"Close", "ACTIVIDAD":"ACTIVITY", "PROGRESO":"PROGRESS", "F2 Especificaciones":"F2 Specifications",
     "F4 Progreso":"F4 Progress", "F7 Archivos":"F7 Files", "ARCHIVOS":"FILES", "F9 Ajustes":"F9 Settings",
-    "Configuración":"Settings", "Tema":"Theme", "Agente para sesiones nuevas":"Agent for new sessions",
+    "Configuración":"Settings", "Tema":"Theme",
+    "Agente para sesiones libres":"Agent for free sessions",
+    "Agente para planificación (N y M)":"Planning agent (N and M)",
+    "Agente para desarrollo (D)":"Development agent (D)",
+    "Agente para conflictos de Git":"Agent for Git conflicts",
     "No se pudieron verificar los permisos totales. {agent} usará sus permisos habituales.":
         "Full permissions could not be verified. {agent} will use its usual permissions.",
     "Permisos totales por defecto":"Full permissions by default",

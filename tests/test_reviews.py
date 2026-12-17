@@ -1,6 +1,7 @@
 import os
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -9,6 +10,7 @@ import subprocess
 from panel import repository as git, specs
 from panel.app import Trama
 from panel.conflicts import check, merge_preview
+from panel.preferences import installed
 from panel.pulls import Forge, PullRequest, Review, push_for_review, remote_base
 from panel.scenery import SCENES, load_scene, palette
 from textual.widgets import Link
@@ -171,6 +173,10 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         git.git(branch.tree, "add", file)
         (branch.tree/file).write_text("unstaged")
         before = git.git(p, "show-ref"), git.git(branch.tree, "write-tree")
+        # Restrict the comparison to Git, without any agent executables.
+        (self.root / "git").symlink_to(shutil.which("git"))
+        self.enterContext(patch.dict(os.environ, PATH=str(self.root)))
+        self.assertFalse(any(installed().values()))
         head, base, paths = merge_preview(branch.tree, str(upstream), branch.name, "main")
         self.assertEqual(paths, (str(file),))
         self.assertEqual(head, git.git(branch.tree, "rev-parse", "HEAD"))
@@ -182,6 +188,9 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(merge_preview(branch.tree, str(upstream), branch.name, "main")[2], ())
         with self.assertRaises(git.GitError):
             merge_preview(branch.tree, str(upstream), branch.name, "missing")
+        self.assertEqual(before, (git.git(p, "show-ref"), git.git(branch.tree, "write-tree")))
+        self.assertEqual((branch.tree/file).read_text(), "unstaged")
+        self.assertEqual((p/file).read_text(), "base")
 
     def test_unavailable_provider_marks_fallback_target_unconfirmed(self):
         p = self.project
@@ -199,6 +208,8 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_manual_check_for_archived_pr_and_explicit_agent(self):
         app, p = self.app, self.project
+        app.prefs.tool, app.prefs.planning_tool = "pi", "claude"
+        app.prefs.development_tool, app.prefs.conflict_tool = "codex", "opencode"
         git.git(p, "remote", "add", "origin", "git@github.com:org/demo.git")
         branch = git.create_branch(p, app.store.home, specs.scan(p)[0])
         app.store.save_branch(p, branch)
@@ -245,21 +256,30 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(app.screen.query_one("#comparison-agent").display)
                 await pilot.press("escape")
                 spawn.assert_not_called()
-                app.prefs.tool = "claude"
+                preview.side_effect = git.GitError("Fallo de Git")
+                await pilot.click("#check-conflicts")
+                await pilot.pause(.2)
+                self.assertIn("No se pudo comprobar", str(app.screen.query_one("#comparison-status").content))
+                self.assertFalse(app.screen.query_one("#comparison-agent").display)
+                await pilot.press("escape")
+                spawn.assert_not_called()
+                preview.side_effect = None
                 preview.return_value = (oid, branch.base, ("app.py",))
                 await pilot.click("#check-conflicts")
                 await pilot.pause(.2)
-                self.assertIn("Claude", str(app.screen.query_one("#comparison-agent").label))
+                self.assertEqual(str(app.screen.query_one("#comparison-agent").label), "Abrir con OpenCode")
+                spawn.assert_not_called()
                 await pilot.click("#comparison-agent", offset=(6,1))
                 await pilot.pause(.3)
                 spawn.assert_called_once()
                 path, args = spawn.call_args.args
                 self.assertEqual(path, branch.folder)
-                self.assertEqual(args[0], "/usr/bin/claude")
+                self.assertEqual(args[:-1], ["/usr/bin/opencode", "--prompt"])
                 message = args[-1]
-                for word in (review.url, branch.name, "develop", "app.py", "Espera mis instrucciones"):
+                for word in (review.url, branch.name, "develop", oid, branch.base, "app.py", "Espera mis instrucciones"):
                     self.assertIn(word, message)
-                self.assertEqual(app.store.active({"cx-test"})[0].mode, "resolve")
+                agent, = app.store.active({"cx-test"})
+                self.assertEqual((agent.mode, agent.tool, agent.key), ("resolve", "opencode", branch.key))
                 self.assertEqual(git.git(p, "branch", "--show-current"), "main")
                 self.assertEqual(git.git(branch.tree, "rev-parse", "HEAD"), oid)
 

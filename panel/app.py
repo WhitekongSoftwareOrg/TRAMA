@@ -36,9 +36,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
     free_root = Path(__file__).resolve().parents[1]
     normalize_project = staticmethod(specs.project_root)
 
-    @property
-    def tool_name(self):
-        return TOOLS[self.prefs.tool]
+    def tool_name(self, mode):
+        return TOOLS[self.prefs.tool_for(mode)]
 
     graphics = None
     TITLE = "Trama"
@@ -865,7 +864,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 if current:
                     self.connect(current)
                     return
-            tool = {"shell": "shell", "baseline": "codex"}.get(mode, self.prefs.tool)
+            tool = self.prefs.tool_for(mode)
             name = self.mux.start(folder, mode, "", tool=tool, language=self.prefs.language,
                                   full_permissions=mode == "free" and self.prefs.full_permissions)
             self.store.remember(name, folder, mode, "", [], tool)
@@ -916,19 +915,20 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if mode == "develop" and (running := self.development(self.current)):
             self.connect(running)
             return
+        tool = self.prefs.tool_for(mode)
         key = "" if mode == "create" else self.key
         project = self.project
         for agent in self.local_agents:
             if (key.startswith("branch/") and agent.key == key and agent.mode == mode
-                    and agent.tool == self.prefs.tool and agent.name not in self.failed):
+                    and agent.tool == tool and agent.name not in self.failed):
                 self.connect(agent)
                 return
         self.busy = True
-        self.change("crumb", " /  " + self.tool_name + "…")
+        self.change("crumb", " /  " + TOOLS[tool] + "…")
         try:
-            for executable in (self.prefs.tool, "tmux"):
+            for executable in (tool, "tmux"):
                 if not shutil.which(executable):
-                    raise RuntimeError(executable + " · " + self.tr("No instalado"))
+                    raise RuntimeError(TOOLS.get(executable, executable) + " · " + self.tr("No instalado"))
             identity = git.identity(project)
             if not all(identity):
                 self.setup_git(identity, required=True)
@@ -938,7 +938,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             if mode == "resolve":
                 generated = ()
             else:
-                generated = await asyncio.to_thread(specs.prepare, branch.folder, self.prefs.tool, self.prefs.language)
+                generated = await asyncio.to_thread(specs.prepare, branch.folder, tool, self.prefs.language)
             exclude = tuple(str(path.relative_to(branch.tree)) for path in generated
                             if ".agents" in path.relative_to(branch.folder).parts or path.name == ".gitkeep")
             if exclude:
@@ -949,9 +949,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                                                       attachments, self.prefs.language)
             if mode == "develop":
                 prior = archives(branch.folder)
-            name = self.mux.start(branch.folder, mode, native_key, message, self.prefs.tool, self.prefs.language,
+            name = self.mux.start(branch.folder, mode, native_key, message, tool, self.prefs.language,
                                   images=images, full_permissions=self.prefs.full_permissions)
-            self.store.remember(name, project, mode, branch.key, [], self.prefs.tool)
+            self.store.remember(name, project, mode, branch.key, [], tool)
             if mode == "develop":
                 self.store.track_development(name, branch.folder, native_key, prior)
                 self.ensure_watcher()

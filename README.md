@@ -42,7 +42,7 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 
 - **Linux**, Bash, Git con `worktree`, [tmux](https://github.com/tmux/tmux/wiki) y [uv](https://docs.astral.sh/uv/getting-started/installation/) para gestionar Python **3.11 o posterior**.
 - **Node.js 22.20 o posterior** con npm. Trama instala su propia versión de OpenSpec con el archivo de bloqueo.
-- Para trabajar con IA, instala y autentica al menos una CLI disponible en el `PATH`. En **F9 → Agente** verás cuáles ha encontrado Trama. Puedes explorar documentos sin iniciar un agente.
+- Para trabajar con IA, instala y autentica al menos una CLI disponible en el `PATH`. En **F9** verás cuáles ha encontrado Trama. Puedes explorar documentos sin iniciar un agente.
 
 | Agente | Ejecutable | Para qué se utiliza |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 | [Pi](https://pi.dev/) | `pi` | Propuestas, desarrollo, sesiones libres e historial. |
 | [OpenCode](https://opencode.ai/) | `opencode` | Propuestas, desarrollo, sesiones libres e historial. |
 
-Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
+Los cuatro agentes pueden ayudarte también con los conflictos de Git. Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
 
 ### Permisos de los agentes
 
@@ -141,9 +141,11 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 
 ### 1. Reparte las propuestas entre agentes
 
-Elige `develop` en **⑂ Base**. Para cada fila de la tabla, selecciona el agente en **F9 → Agente**, guarda los ajustes y pulsa **N** para escribir la propuesta. Envíala con **Ctrl+S**. Pulsa **F2** para volver al proyecto antes de crear la siguiente. Cada sesión conserva su agente y sigue trabajando en segundo plano.
+Elige `develop` en **⑂ Base**. Para reservar butacas, abre **F9**, elige Claude Code en **Agente para planificación (N y M)** y Codex en **Agente para desarrollo (D)**. Pulsa **Guardar** una vez. Con **N** escribe la propuesta y envíala con **Ctrl+S**. Vuelve con **F2** para leerla. Puedes ajustarla con **M** en Claude Code y, cuando esté lista, pulsar **D** para desarrollarla con Codex en la misma rama sin volver a F9.
 
-| Propuesta en Lumbre | Agente del ejemplo | Escenario que debe cubrir OpenSpec |
+Para probar las otras filas, cambia solo el agente de planificación antes de pulsar **N**. Cada sesión conserva su agente y sigue trabajando en segundo plano.
+
+| Propuesta en Lumbre | Agente de planificación | Escenario que debe cubrir OpenSpec |
 | --- | --- | --- |
 | Reservar butacas | Claude Code | Dos personas eligen B12 al mismo tiempo. Solo una obtiene el bloqueo de cinco minutos. |
 | Avisar de vacantes | Codex | Al liberarse B12, la primera persona de la lista tiene diez minutos para confirmar. |
@@ -182,7 +184,9 @@ Con **F4** revisas el avance. Si el agente pide una decisión, **F11** te lleva 
 3. **P · Pull request.** Revisa los archivos, el título y la rama de destino. El destino sugerido puede ser la rama predeterminada del remoto. En el ejemplo, selecciona `develop`. Confirma **Subir y crear PR** o usa el formulario web disponible. Si Trama ya conoce una solicitud de esa rama en GitHub.com o GitLab.com, verás su enlace **PR #…** y se desactivará **P**. Con **U** puedes publicar solo la rama.
 4. **Merge en GitHub.** Abre la solicitud, revisa las comprobaciones y consigue las aprobaciones requeridas. Selecciona **Merge pull request** y confirma con **Confirm merge** si el repositorio admite ese método. Consulta las [opciones de fusión de GitHub](https://docs.github.com/es/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request). Si otra propuesta cambió las mismas reglas, actualiza la rama y repite las pruebas antes de fusionar.
 
-La lista de especificaciones distingue el estado de subida, la integración en `main` y la PR. **Sincronizada** indica que la rama coincide con su copia remota. **En main** indica que sus cambios ya están integrados. En una PR abierta, pulsa **Comprobar conflictos** para simular la fusión y ver los archivos afectados. Si hay conflictos, puedes abrir el agente elegido en **F9** y dirigir la resolución desde la conversación.
+La lista de especificaciones distingue el estado de subida, la integración en `main` y la PR. **Sincronizada** indica que la rama coincide con su copia remota. **En main** indica que sus cambios ya están integrados.
+
+En una PR abierta, pulsa **Comprobar conflictos**. Git simula la fusión y muestra los archivos afectados sin iniciar un agente ni modificar tu copia de trabajo. Si elegiste OpenCode en **F9 → Agente para conflictos de Git** y hay conflictos, verás **Abrir con OpenCode**. Solo al pulsarlo se abre la conversación en la copia de la propuesta. OpenCode recibe la comparación y la instrucción de esperar tus indicaciones antes de modificar o publicar.
 
 ## Agentes en paralelo
 
@@ -235,7 +239,18 @@ Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/ma
 
 **F7** abre el árbol de archivos de la rama o del proyecto. Un clic despliega una carpeta o abre el archivo con su aplicación predeterminada. **F12** muestra los puertos TCP y UDP y los contenedores Docker. Empieza en **Desarrollo**, que filtra por números de puerto habituales. **Todos** muestra el resto. Arrastra los separadores para ajustar las columnas.
 
-**F9** permite elegir entre 112 temas, cambiar el acento y seleccionar agente, idioma, fuente y tamaño. El valor inicial es **GitHub Dark** con acento azul. El inicio rota entre 15 escenas locales. Usa `TRAMA_ART=text ./trama` para forzar el modo de texto.
+En **F9** puedes repetir un agente o elegir uno distinto para cada uso. **Guardar** aplica las cuatro elecciones a las conversaciones nuevas de todos tus proyectos. **Cancelar** y **Esc** descartan los cambios. Las conversaciones que retomes conservan su agente original.
+
+| Ajuste | Cuándo se usa |
+| --- | --- |
+| Agente para sesiones libres | **＋ Sesión libre** o **Ctrl+N** |
+| Agente para planificación (N y M) | Crear o modificar una propuesta |
+| Agente para desarrollo (D) | Iniciar la implementación |
+| Agente para conflictos de Git | **Abrir con…** tras detectar conflictos |
+
+Si ya tenías un agente seleccionado y sigue instalado, los cuatro ajustes empiezan con esa elección. Después, cambiar uno deja los demás intactos. Al arrancar, cada elección sin una CLI disponible toma la primera instalada en este orden, Codex, Claude Code, Pi y OpenCode. Si no hay ninguna, los selectores quedan desactivados. Los permisos siguen siendo comunes.
+
+**F9** también permite elegir entre 112 temas, cambiar el acento y seleccionar idioma, fuente y tamaño. El valor inicial es **GitHub Dark** con acento azul. El inicio rota entre 15 escenas locales. Usa `TRAMA_ART=text ./trama` para forzar el modo de texto.
 
 <details>
 <summary>Ver ajustes de apariencia y agente</summary>
