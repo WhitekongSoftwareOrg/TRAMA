@@ -82,7 +82,7 @@ Si utilizas SSH, la URL de clonación es `git@github.com:WhitekongSoftwareOrg/TR
 
 ### Instalar como aplicación de escritorio
 
-El instalador para **Wayland** necesita Foot, `rsvg-convert`, `gtk-update-icon-cache` y `desktop-file-utils`. Instala **JetBrains Mono** y Fontconfig para usar la tipografía prevista. También se reconoce JetBrainsMono Nerd Font. Si faltan ambas, se conserva la fuente del terminal.
+El instalador para **Wayland** necesita Foot, `flock` (util-linux), `rsvg-convert`, `gtk-update-icon-cache` y `desktop-file-utils`. Instala **JetBrains Mono** y Fontconfig para usar la tipografía prevista. También se reconoce JetBrainsMono Nerd Font. Si faltan ambas, se conserva la fuente del terminal.
 
 ```bash
 # Desde el directorio TRAMA, sin sudo
@@ -92,14 +92,36 @@ El instalador para **Wayland** necesita Foot, `rsvg-convert`, `gtk-update-icon-c
 
 Busca **Trama** en tu lanzador de aplicaciones. El instalador crea una copia independiente en `~/.local/opt/trama`, el comando `~/.local/bin/trama`, el archivo de escritorio y el icono. Para usar `trama` desde cualquier carpeta, incluye `~/.local/bin` en tu `PATH`.
 
-Para actualizar la copia instalada, vuelve al clon original y ejecuta lo siguiente.
+### Instalar desde un paquete
+
+En [Releases de Trama](https://github.com/WhitekongSoftwareOrg/TRAMA/releases) elige una entrega estable con un archivo `trama-X.Y.Z.tar.gz` y la línea SHA-256 correspondiente. Descarga el archivo en una carpeta vacía y guarda esa línea en `trama-X.Y.Z.tar.gz.sha256`. Sustituye `X.Y.Z` por la versión elegida en los nombres y comandos. Comprueba que la suma coincide antes de extraer.
+
+```bash
+sha256sum -c trama-X.Y.Z.tar.gz.sha256 &&
+tar -xzf trama-X.Y.Z.tar.gz &&
+./trama-X.Y.Z/scripts/install.sh
+```
+
+La instalación necesita los mismos requisitos de escritorio y acceso a las dependencias de Python y npm. Puedes borrar la carpeta de extracción después de instalar.
+
+### Actualizar y recuperar Trama
+
+Si tu copia es anterior al actualizador, instala manualmente **una vez** un paquete que lo incluya o ejecuta estos comandos desde el clon actualizado. Cierra y vuelve a abrir Trama desde el menú o con `~/.local/bin/trama`.
 
 ```bash
 git pull --ff-only
 ./scripts/install.sh
 ```
 
-Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama para usar la versión nueva.
+Cinco segundos después de mostrar la primera vista, la aplicación instalada consulta una vez las entregas públicas de GitHub. Ofrece la versión estable más alta que aumente el número mayor o menor. Por ejemplo, desde `0.2.0` ofrece `0.3.2` y omite `0.2.1`. Si la consulta falla, puedes seguir trabajando y se repetirá al abrir de nuevo. Las ejecuciones desde un clon o un worktree se actualizan manualmente y omiten la consulta.
+
+Pulsa **Actualizar y reiniciar** en la esquina superior derecha (**⇧** en ventanas estrechas o **Alt+U**) para descargar y verificar el paquete. Puedes ignorar el botón sin descargar nada. **↻** junto a Base sigue dedicado a Git. El reinicio recupera las pestañas y las sesiones vivas de tmux. Las conexiones remotas se cierran y necesitarás generar otra invitación.
+
+Si falla la preparación, puedes reintentar desde la misma ventana. Si la nueva versión no arranca, Trama recupera la anterior y avisa. Para recuperar manualmente la aplicación, vuelve a ejecutar `scripts/install.sh` desde una entrega válida con el instalador por versiones. Las versiones quedan en `~/.local/opt/trama/versions/` y el enlace `current` señala la activa. Conserva las carpetas que usen sesiones abiertas. Los datos y las copias de trabajo se guardan por separado.
+
+### Preparar una entrega
+
+Desde una revisión limpia con la versión estable en `pyproject.toml`, ejecuta `./scripts/package.sh` con Python 3.11 o posterior, Git, gzip y sha256sum. El script lee **HEAD**, excluye los archivos locales y deja el paquete y su suma en `dist/`. Revisa el inventario con `tar -tzf dist/trama-X.Y.Z.tar.gz` y prueba la instalación en una cuenta limpia. La etiqueta de la entrega debe ser `vX.Y.Z`. Adjunta el paquete e incluye en la descripción la línea completa de `sha256sum` en un bloque de código, con el hash y el nombre del archivo en la misma línea.
 
 <details>
 <summary>Dependencias opcionales por función</summary>

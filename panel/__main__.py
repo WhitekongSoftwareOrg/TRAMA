@@ -5,6 +5,7 @@ from pathlib import Path
 from .preferences import Preferences, open_font
 from .app import Trama
 from .dot_art import detect
+from .updates import restart
 
 home = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "trama"
 prefs = Preferences.load(home)
@@ -17,15 +18,24 @@ if desktop or not os.getenv("TRAMA_FONT_ACTIVE"):
 
 # Use the selected palette even in a shell that disables colors for command output.
 # Keep the original environment for the agents launched inside the UI.
+ready_fd = os.environ.pop("TRAMA_READY_FD", "")
+if ready_fd:
+    os.set_inheritable(int(ready_fd), False)
 no_color = os.environ.pop("NO_COLOR", None)
 try:
     app = Trama()
 finally:
     if no_color is not None:
         os.environ["NO_COLOR"] = no_color
+if ready_fd:
+    app.ready_fd = int(ready_fd)
 app.graphics = detect()
 try:
-    app.run()
+    replacement = app.run()
 finally:
     if app.graphics:
         app.graphics.close()
+
+if replacement:
+    prepared, state = replacement
+    raise SystemExit(restart(prepared, state, app.start))

@@ -14,7 +14,7 @@ from textual.css.scalar import Scalar
 from textual.containers import Vertical, Horizontal, VerticalScroll, Center
 from textual.widgets import Button, Link, Static
 
-from . import specs, repository as git
+from . import specs, repository as git, releases, updates
 from .git_ui import GitPanel
 from .spec_table import SpecList
 from .agents import Store, Tmux
@@ -70,6 +70,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             ("f7", "files", "Archivos"), ("f8", "diff", "Diff"), ("f9", "settings", "Ajustes"),
             ("f11", "alert", "Abrir aviso"), ("f12", "services", "Servicios"), ("ctrl+n", "free", "Sesión libre"),
             ("alt+c", "connections", "Conexiones"),
+            ("alt+u", "update_trama", "Actualizar y reiniciar"),
             ("ctrl+t", "new_tab", "Nueva pestaña"), ("ctrl+w", "close_tab", "Cerrar pestaña"),
             ("ctrl+pageup", "cycle(-1)", "Anterior"), ("ctrl+pagedown", "cycle(1)", "Siguiente"),
         ]
@@ -83,6 +84,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.reset_git()
         self.store = Store(home or data)
         self.connections = Connections()
+        self.ready_fd = None
+        self.updating = False
+        self.offer = None
+        self.release_check = None
         self.prefs = Preferences.load(self.store.home)
         self.apply_palette(self.prefs.theme)
         self.pages = [ProjectTab()]
@@ -121,6 +126,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             yield ConnectionButton("Conexiones", id="connections")
             yield Button("F9 Ajustes", id="settings")
             yield Button("F10 Salir", id="quit")
+            yield Button("", id="update-trama")
         with Horizontal(id="tab-line"):
             yield Button("‹", id="prev-tab")
             yield TabStrip("", id="tabstrip")
@@ -280,6 +286,58 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.set_interval(1, self.poll)
         self.set_interval(0.10, self.paint)
         self.set_interval(.16, self.animate_work)
+        self.call_after_refresh(self.first_view)
+
+    def first_view(self):
+        if self.ready_fd is not None:
+            try:
+                os.write(self.ready_fd, b"1")
+            finally:
+                os.close(self.ready_fd)
+                self.ready_fd = None
+        if os.environ.pop("TRAMA_ROLLBACK", ""):
+            self.notify(self.tr("No se pudo iniciar la actualización. Se recuperó la versión anterior."),
+                        severity="error")
+        if updates.managed(self.free_root):
+            self.set_timer(5, self.start_release_check)
+
+    def start_release_check(self):
+        self.release_check = asyncio.create_task(self.check_releases())
+
+    async def check_releases(self):
+        offer = await releases.check()
+        if offer and self.is_running and self.terminal.is_attached:
+            self.offer = offer
+            self.layout_panels()
+
+    def check_action(self, action, parameters):
+        if action == "update_trama":
+            return bool(self.offer) and len(self.screen_stack) == 1
+        return super().check_action(action, parameters)
+
+    def action_update_trama(self):
+        if not self.offer or self.updating or len(self.screen_stack) != 1:
+            return
+        self.updating = True
+        self.layout_panels()
+        self.run_worker(self.install_update())
+
+    async def install_update(self):
+        try:
+            prepared = await asyncio.to_thread(updates.prepare, self.free_root, self.offer)
+        except Exception:
+            self.updating = False
+            self.layout_panels()
+            self.notify(self.tr("No se pudo actualizar Trama. Vuelve a intentarlo."), severity="error")
+            return
+        self.exit((prepared, self.page_state()))
+
+    @property
+    def bar_width(self):
+        width = self.size.width
+        if self.offer:
+            width -= 25 if width >= 145 else 4
+        return width
 
     def _end_update(self):
         # Keep the graphics inside Textual's synchronized terminal update.
@@ -292,6 +350,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             super()._end_update()
 
     async def on_unmount(self):
+        if self.release_check:
+            self.release_check.cancel()
+            await asyncio.gather(self.release_check, return_exceptions=True)
         await self.connections.close()
         self.sync_terminal(None)
         self.alert_pool.shutdown(wait=False, cancel_futures=True)
@@ -357,6 +418,14 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.w("bar").set_class(with_base, "with-base")
         self.w("git-base").display = with_base
         self.w("update-base").display = with_base
+        update = self.w("update-trama")
+        update.display = bool(self.offer)
+        if self.offer:
+            label = self.tr("Actualizando…" if self.updating else "Actualizar y reiniciar")
+            update.label = label if width >= 145 else "…" if self.updating else "⇧"
+            update.tooltip = f"{label} · Trama {self.offer.version}  Alt+U"
+            update.disabled = self.updating
+        width = self.bar_width
         if with_base:
             self.render_base(width)
         self.w("bar").set_class(width < (118 if with_base else 85), "compact")
@@ -392,6 +461,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         connections = self.w("connections")
         connections.tooltip = self.tr("Conexiones") + "  Alt+C"
         connections.label = self.tr("Conexiones") if width >= (148 if with_base else 104) else "⇄"
+        width = self.size.width
         if home:
             self.size_library()
         hint = "A Carpeta  C Clonar  S Recientes" if home else (
@@ -1165,6 +1235,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 self.action_settings()
             case "git-base":
                 self.action_choose_base()
+            case "update-trama":
+                self.action_update_trama()
             case "update-base":
                 self.action_update_base()
             case "make-branch":

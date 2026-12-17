@@ -325,7 +325,7 @@ class GitPanel:
         if not self.project or self.busy or tab.checking_base or specs.read_only(self.project, self.items):
             return
         tab.checking_base = tab.updating_base = True
-        self.render_base(self.size.width)
+        self.render_base(self.bar_width)
         self.sync_base(tab, self.base_ref, apply=True, checkout=self.checkout)
 
     @work
@@ -356,7 +356,7 @@ class GitPanel:
             if advanced:
                 self.poll()
             else:
-                self.render_base(self.size.width)
+                self.render_base(self.bar_width)
 
     def action_choose_base(self):
         if not self.project or self.busy or self.active_page.updating_base or specs.read_only(self.project, self.items):

@@ -1,5 +1,9 @@
 """Trama interface copy. Project documents and terminal output are never translated."""
 EN = {
+    "Actualizar y reiniciar":"Update and restart", "Actualizando…":"Updating…",
+    "No se pudo actualizar Trama. Vuelve a intentarlo.":"Could not update Trama. Try again.",
+    "No se pudo iniciar la actualización. Se recuperó la versión anterior.":
+        "The update failed to start. The previous version was restored.",
     "Sigue la trama":"Follow the trama", "Especificación creada":"Specification created",
     "desde":"from", "Origen desconocido":"Unknown origin", "Desarrollar especificación":"Develop specification",
     "Remoto sin comprobar":"Remote unchecked", "Remoto con cambios locales":"Remote with local changes",
