@@ -10,7 +10,7 @@ from unittest.mock import patch
 from panel import history, repository as git
 from panel.agents import Agent, Tmux
 from panel.app import Trama
-from panel.recent import merge_sessions
+from panel.recent import Entry, merge_sessions
 from panel.scenery import SCENES, load_scene, microcell, samples, composite
 from rich.segment import Segment
 from rich.style import Style
@@ -94,6 +94,53 @@ class HistoryTests(SampleHistory, unittest.TestCase):
                 self.assertIn({'codex':'resume','claude':'--resume','pi':'--session','opencode':'--session'}[item.tool],argv)
                 self.assertFalse(any('title' in arg for arg in argv))
 
+    def test_resume_uses_current_permissions_and_original_client(self):
+        self.populate()
+        app = Trama(self.root / "app")
+        self.addCleanup(app.store.db.close)
+        base = ["--no-daemon", "resume", "-C", str(self.project)]
+        flags = {"codex": "--dangerously-bypass-approvals-and-sandbox",
+                 "claude": "--dangerously-skip-permissions", "opencode": "--auto", "pi": ""}
+        with patch.dict(os.environ, PATH=str(self.root)), patch.object(app, "open_project") as opened, \
+                patch.object(app.mux, "sessions", return_value=set()), patch.object(app, "notify") as notify, \
+                patch.object(app.mux, "spawn", side_effect=[f"new-{i}" for i in range(9)]) as spawn:
+            for tool, flag in flags.items():
+                cli = self.root / tool
+                probe = {"codex": "resume --help", "pi": "--version"}.get(tool, "--help")
+                help_text = "1.10.0" if tool == "pi" else f"{flag}\n  -r, --resume <id>\n  -s, --session <id>"
+                cli.write_text(f'#!/bin/sh\n[ "$*" = "{probe}" ] || exit 1\necho "{help_text}"\n')
+                cli.chmod(0o700)
+            items = history.discover()
+            self.assertEqual({item.tool for item in items}, set(flags))
+            for item in items:
+                tool = item.tool
+                app.prefs.tool = "pi" if tool == "codex" else "codex"
+                reference = {"codex": [item.identifier], "claude": ["--resume", item.identifier],
+                             "opencode": ["--session", item.identifier], "pi": ["--session", str(item.file)]}[tool]
+                for enabled in (True, False):
+                    app.prefs.full_permissions = enabled
+                    app.resume_recent(Entry(None, item))
+                    expected = [str(self.root / tool)]
+                    if tool == "codex":
+                        expected.extend(base)
+                        if not enabled:
+                            expected.extend(["--sandbox", "workspace-write"])
+                    if enabled and flags[tool]:
+                        expected.append(flags[tool])
+                    spawn.assert_called_with(self.project, expected + reference, openspec=False)
+                    agent = opened.call_args.args[1]
+                    self.assertEqual((agent.tool, agent.native), (tool, item.key))
+            notify.assert_not_called()
+            self.assertEqual(spawn.call_count, 8)
+            # A client can advertise the option only on its initial command.
+            (self.root / "codex").write_text('#!/bin/sh\n[ "$1" = --help ] && echo --dangerously-bypass-approvals-and-sandbox\n')
+            codex = next(item for item in items if item.tool == "codex")
+            app.prefs.full_permissions = True
+            app.resume_recent(Entry(None, codex))
+            self.assertEqual(spawn.call_args.args[1][-3:], ["--sandbox", "workspace-write", codex.identifier])
+            notify.assert_called_once()
+            self.assertIn("Codex", notify.call_args.args[0])
+
     def test_live_and_saved_deduplicated(self):
         s = history.Conversation("pi","aaa",self.project,"PI",300,200)
         a = Agent("tx",self.project,"free","","[]","pi",started=199)
@@ -175,6 +222,7 @@ class HistoryUI(SampleHistory,unittest.IsolatedAsyncioTestCase):
                 await pilot.pause(.3)
                 self.assertEqual(len(app.recent),4)
                 self.assertEqual(app.recent[0].live.name,'tx')
+                self.assertFalse(any(t.free for t in app.pages))  # No tab record from older versions.
                 self.assertGreater(app.w('recent').region.y,app.w('projects').region.bottom)
                 self.assertLessEqual(abs(app.w('library').region.center[0] - app.size.width/2), 1)
                 await pilot.click('#history-filter')
@@ -185,9 +233,14 @@ class HistoryUI(SampleHistory,unittest.IsolatedAsyncioTestCase):
                 app.history_filter=""
                 app.poll()
                 await pilot.pause()
+                app.prefs.full_permissions = True
                 await pilot.click('#recent',offset=(2,1))
                 await pilot.pause()
                 self.assertEqual(app.agent.name,'tx')
+                self.assertEqual(app.store.free_tabs(), {"tx"})
+                app.prefs.full_permissions = False
+                app.resume_recent(Entry(None, next(item for item in app.saved if item.tool == "pi")))
+                self.assertEqual(app.agent.name, "tx")
                 resume.assert_not_called()
 
     @unittest.skipUnless(os.getenv('TRAMA_TEST_TMUX'),'requiere sockets de tmux')
@@ -215,6 +268,15 @@ class HistoryUI(SampleHistory,unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(app.recent),1)
                 await pilot.press("s","enter")
                 self.assertEqual(len(app.mux.sessions()),1)
+                name = app.agent.name
+                await pilot.press("ctrl+w", "f3")
+                await pilot.pause(.3)
+                found = next(e for e in app.screen.entries if e.saved and e.saved.key == "codex:codex123")
+                self.assertIsNone(found.live)
+                await pilot.press("escape")
+                app.resume_recent(found)
+                self.assertNotEqual(app.agent.name, name)
+                self.assertEqual(app.agent.native, "codex:codex123")
 
 
 class SearchHistoryTests(SampleHistory, unittest.IsolatedAsyncioTestCase):
@@ -260,7 +322,7 @@ class SearchHistoryTests(SampleHistory, unittest.IsolatedAsyncioTestCase):
         active=set()
         records=[Conversation('codex','aaa',branch.folder,'Export',1700000000),
                  Conversation('pi','bbb',self.root/'gone','Lost',1700000001,file=path/'tasks.md')]
-        def resume(saved, openspec):
+        def resume(saved, openspec, *, full_permissions):
             name = 'new-'+str(launch.call_count)+'-'+saved.identifier
             active.add(name)
             return name

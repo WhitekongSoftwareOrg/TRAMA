@@ -141,6 +141,45 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.press("enter")
                 self.assertEqual(app.project, self.project)
 
+    async def test_permission_launch_and_reconnect(self):
+        write_change(self.project)
+        app = self.app()
+        app.prefs.full_permissions = True
+        app.prefs.tool = "opencode"
+        active = set()
+
+        def spawn(folder, args, openspec):
+            name = "session-" + str(len(active))
+            active.add(name)
+            return name
+
+        fake = self.home / "opencode"
+        fake.write_text('#!/bin/sh\necho "  --auto"\n')
+        fake.chmod(0o700)
+        with patch.dict(os.environ, PATH=str(self.home) + ":" + os.environ["PATH"]), \
+                patch.object(app.mux, "sessions", return_value=active), \
+                patch.object(app.mux, "frame", return_value="0 0 0 0 0\n"), \
+                patch.object(app.mux, "spawn", side_effect=spawn) as launch, \
+                patch.object(app, "ensure_watcher"), patch.object(specs, "prepare", return_value=[]):
+            async with app.run_test(size=(128, 36)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                for mode, skill in (("edit", "update-change"), ("develop", "apply-change")):
+                    await app.launch(mode)
+                    folder, args = launch.call_args.args
+                    self.assertEqual(folder, app.branches[app.current.branch].folder)
+                    self.assertEqual(args[:-1], [str(fake), "--auto", "--prompt"])
+                    self.assertIn(f"openspec-{skill}/SKILL.md", args[-1])
+                    self.assertIn("exportar", args[-1])
+                    self.assertIn("No implementes código" if mode == "edit" else "Empieza ahora", args[-1])
+                    name = app.agent.name
+                    await pilot.press("f2")
+                app.prefs.full_permissions = False
+                app.prefs.tool = "codex"
+                await pilot.press("d")
+                self.assertEqual(app.agent.name, name)
+                self.assertEqual(launch.call_count, 2)
+
     async def test_spec_editor(self):
         app = self.app()
         with patch.object(app.mux, "start") as start, \
@@ -232,6 +271,10 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
     async def test_tmux(self):
         fake = self.home / "codex"
         fake.write_text("""#!/bin/bash
+if [[ "$1" == "--help" ]]; then
+    echo "--dangerously-bypass-approvals-and-sandbox"
+    exit 0
+fi
 echo "$PWD" > directorio
 echo "$@" > prompt
 command -v openspec > cli
@@ -255,6 +298,7 @@ done
         env.start()
         self.addCleanup(env.stop)
         app = self.app()
+        app.prefs.full_permissions = True
         self.addCleanup(app.mux.run, "kill-server", optional=True)
         async with app.run_test(size=(128, 36)) as pilot:
             app.open_project(self.project)
@@ -268,6 +312,8 @@ done
             work = app.branches[app.current.branch].folder
             self.assertNotEqual(work, self.project)
             self.assertIn("exportar", (work / "prompt").read_text())
+            self.assertIn("--dangerously-bypass-approvals-and-sandbox", (work / "prompt").read_text())
+            self.assertIn("$openspec-apply-change", (work / "prompt").read_text())
             self.assertIn("openspec", (work / "cli").read_text())
             self.assertEqual(str(work), (work / "directorio").read_text().strip())
             with patch.object(app.mux, "send") as forward:
@@ -302,6 +348,7 @@ done
             other_work = app.branches[app.current.branch].folder
             self.assertNotEqual(other_work, work)
             request = (other_work / "prompt").read_text()
+            self.assertIn("--dangerously-bypass-approvals-and-sandbox --image=", request)
             self.assertIn("$openspec-propose", request)
             self.assertIn(idea, request)
             self.assertIn("--image=", request)

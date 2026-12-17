@@ -53,6 +53,19 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 
 Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
 
+### Permisos de los agentes
+
+**F9 → Permisos totales por defecto** es opcional y viene desactivado. Al activarlo, el agente podría ejecutar comandos y modificar archivos fuera del proyecto sin confirmación. Úsalo solo en entornos aislados. Trama comprueba la interfaz del ejecutable antes de solicitar el modo en cada proceso nuevo, también al recuperar conversaciones.
+
+| Cliente e interfaz de referencia | Inicio interactivo | Reanudación con proceso nuevo |
+| --- | --- | --- |
+| Codex 0.177.4 (`codex --help` y `codex resume --help`) | Sustituye `--sandbox workspace-write` por `--dangerously-bypass-approvals-and-sandbox`. Mantiene `--no-daemon` y `-C`. | Comprueba la opción en `resume` y conserva el ID. |
+| [Claude Code 2.1, referencia de CLI](https://code.claude.com/docs/en/cli-reference) | `--dangerously-skip-permissions` solicita omitir las aprobaciones ordinarias. | La misma opción junto con `--resume ID`. |
+| [OpenCode v1, interfaz interactiva](https://opencode.ai/v1/docs/cli/) | `--auto` autoriza lo que no esté denegado explícitamente. Se mantiene `--prompt` si hay mensaje. | `--auto --session ID`. El soporte exclusivo de `run` no basta. |
+| [Pi 1.10.0](https://pi.dev/) (`pi --help` y `docs/security.md` de la distribución) | Ya ejecuta herramientas con los permisos del proceso. No se añaden opciones ni se acepta la confianza del proyecto. | Conserva `--session archivo` con los mismos permisos nativos. |
+
+Trama comprueba las opciones en la ayuda de la operación o, para Pi, la versión indicada. Si no puede verificarlas, avisa y usa el arranque habitual. Las políticas del cliente siguen vigentes. Si rechaza la solicitud, la terminal conserva el diagnóstico sin reintentar. **R** mantiene la revisión de solo lectura y **F5** abre la shell habitual.
+
 ### Ejecutar desde el código fuente
 
 ```bash
@@ -103,7 +116,7 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 ![Inicio de Trama con las carpetas de Lumbre y el historial de los cuatro agentes](docs/inicio.png)
 
 1. **Abre el proyecto.** Pulsa **A** para añadir una carpeta o **C** para clonar desde una URL HTTPS o SSH. Si falta la identidad Git, configura el nombre y el correo en **F9 → Git**. Comprueba el acceso al remoto antes de publicar.
-2. **Elige la base.** Pulsa **⑂ Base** en la barra superior. En el ejemplo usamos `develop`. Las ramas que ya existen conservan su origen.
+2. **Elige la base.** Pulsa **⑂ Base** en la barra superior. En el ejemplo usamos `develop`. Trama comprueba cada minuto si hay commits nuevos. Pulsa **↻** junto al selector para actualizar la base por avance directo antes de crear propuestas. Las ramas que ya existen conservan su origen.
 3. **Escribe la propuesta.** Pulsa **N**, describe el objetivo y envíalo con **Ctrl+S** o **Ctrl+Intro**. Puedes pegar texto o imágenes con **Ctrl+V** y adjuntar documentos con **Ctrl+O**. Trama prepara los archivos de OpenSpec que falten y pide al agente que se limite a planificar.
 4. **Lee y ajusta.** Con **F2** vuelves a la especificación. Recorre la propuesta, el diseño, los requisitos y las tareas. Usa **M** si quieres modificar el plan.
 5. **Desarrolla.** Pulsa **D** para iniciar directamente la implementación. La confianza en la carpeta y los permisos de las herramientas dependen de la CLI. El agente recibe instrucciones para probar, actualizar las tareas, validar y archivar el cambio.
@@ -166,14 +179,18 @@ Con **F4** revisas el avance. Si el agente pide una decisión, **F11** te lleva 
 
 1. **F8 · Rama completa.** Comprueba los archivos y el parche desde el inicio de la rama. Revisa también los requisitos y las pruebas. **Sin commit** acota la vista a los archivos pendientes.
 2. **Prueba la copia correcta.** **F5** abre la raíz del proyecto. Ejecuta `git worktree list` y entra con `cd` en la ruta de la rama que revisas. En Lumbre, simula dos reservas simultáneas, deja expirar el bloqueo y comprueba que la lista tiene prioridad.
-3. **P · Pull request.** Revisa los archivos, el título y la rama de destino. El destino sugerido puede ser la rama predeterminada del remoto. En el ejemplo, selecciona `develop`. Confirma **Subir y crear PR** o usa el formulario web disponible. Con **U** puedes publicar solo la rama.
+3. **P · Pull request.** Revisa los archivos, el título y la rama de destino. El destino sugerido puede ser la rama predeterminada del remoto. En el ejemplo, selecciona `develop`. Confirma **Subir y crear PR** o usa el formulario web disponible. Si Trama ya conoce una solicitud de esa rama en GitHub.com o GitLab.com, verás su enlace **PR #…** y se desactivará **P**. Con **U** puedes publicar solo la rama.
 4. **Merge en GitHub.** Abre la solicitud, revisa las comprobaciones y consigue las aprobaciones requeridas. Selecciona **Merge pull request** y confirma con **Confirm merge** si el repositorio admite ese método. Consulta las [opciones de fusión de GitHub](https://docs.github.com/es/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request). Si otra propuesta cambió las mismas reglas, actualiza la rama y repite las pruebas antes de fusionar.
+
+La lista de especificaciones distingue el estado de subida, la integración en `main` y la PR. **Sincronizada** indica que la rama coincide con su copia remota. **En main** indica que sus cambios ya están integrados. En una PR abierta, pulsa **Comprobar conflictos** para simular la fusión y ver los archivos afectados. Si hay conflictos, puedes abrir el agente elegido en **F9** y dirigir la resolución desde la conversación.
 
 ## Agentes en paralelo
 
 Cada pestaña conserva su contexto. Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independiente. Desde un proyecto, elige cada vez entre **Proyecto actual** (la raíz del proyecto, incluso si la propuesta tiene su propia copia de trabajo) y **Carpeta de Trama** (la raíz de la instalación). Revisa las rutas y elige con un clic o con las flechas e **Intro**. **Esc** cancela la apertura. Desde Inicio u otra sesión libre, el agente arranca directamente en la carpeta de Trama.
 
-**F5** abre una shell en el proyecto. Cerrar una pestaña o salir con **F10** deja las sesiones en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
+Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina su proceso. **F3** permite recuperar la conversación si el agente guardó el historial. Salir con **F10** conserva las pestañas libres abiertas.
+
+**F5** abre una shell en el proyecto. Cerrar la pestaña de un proyecto mantiene sus agentes en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
 
 ![Un agente trabaja en las reservas mientras otro solicita una decisión sobre la lista de espera](docs/avisos.png)
 

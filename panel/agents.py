@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -16,7 +17,7 @@ from .specs import BIN, prompt
 from .repository import Branch
 from .preferences import TOOLS
 
-MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre", "create": "Crear", "edit": "Modificar", "develop": "Desarrollar"}
+MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre", "create": "Crear", "edit": "Modificar", "develop": "Desarrollar", "resolve": "Revisar conflictos"}
 
 
 @dataclass(frozen=True)
@@ -49,6 +50,10 @@ class Store:
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS projects(path TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS project_bases(project TEXT PRIMARY KEY, ref TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS pull_requests(
+                host TEXT, repo TEXT, branch TEXT, url TEXT NOT NULL, PRIMARY KEY(host, repo, branch)
+            );
+            CREATE TABLE IF NOT EXISTS free_tabs(name TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS agents(
                 name TEXT PRIMARY KEY, project TEXT, mode TEXT, spec TEXT, initial TEXT
             );
@@ -83,6 +88,15 @@ class Store:
 
     def set_base_ref(self, project, ref):
         self.db.execute("INSERT OR REPLACE INTO project_bases VALUES (?,?)", (str(project), ref))
+
+    def review(self, forge, branch):
+        row = self.db.execute("SELECT url FROM pull_requests WHERE host=? AND repo=? AND branch=?",
+                              (forge.host, forge.repo, branch)).fetchone()
+        return row[0] if row else ""
+
+    def remember_review(self, forge, branch, url):
+        self.db.execute("INSERT OR REPLACE INTO pull_requests VALUES (?,?,?,?)",
+                        (forge.host, forge.repo, branch, url))
 
     def save_branch(self, project, branch):
         self.db.execute("INSERT OR REPLACE INTO branches VALUES (?,?,?,?,?,?,?,?,?)", (
@@ -125,6 +139,15 @@ class Store:
                                   branch.folder / "openspec")
             managed.append(replace(item, branch=branch.name))
         return managed + [item for item in base if item.key not in hidden]
+
+    def free_tabs(self):
+        return {name for name, in self.db.execute("SELECT name FROM free_tabs")}
+
+    def set_free_tab(self, name, opened):
+        if opened:
+            self.db.execute("INSERT OR IGNORE INTO free_tabs VALUES (?)", (name,))
+        else:
+            self.db.execute("DELETE FROM free_tabs WHERE name=?", (name,))
 
     def remember(self, name, project, mode, key, specs, tool="codex", native=""):
         initial = json.dumps([s.key for s in specs if s.kind == "changes"])
@@ -187,8 +210,36 @@ class Store:
             self.db.execute("UPDATE agents SET spec=? WHERE name=?", (new[0], agent.name))
 
 
+FULL_PERMISSION_FLAGS = {
+    "codex": "--dangerously-bypass-approvals-and-sandbox",
+    "claude": "--dangerously-skip-permissions",
+    "opencode": "--auto",
+}
+
+
+def supports_full_permissions(executable, tool, resume):
+    # Probe the interactive command, never a separate batch interface such as "run".
+    probe = ["resume", "--help"] if resume and tool == "codex" else ["--help"]
+    if tool == "pi":
+        probe = ["--version"]
+    try:
+        output = subprocess.check_output([executable, *probe], stdin=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if tool == "pi":
+        # This version runs tools as the current user. --approve concerns project trust.
+        return output.strip() == "1.10.0"
+    options = set(re.findall(r"(?m)^[ \t]*(?:-\w,? +)?(--[a-z-]+)(?=[ ,=\t]|$)", output))
+    if resume and tool in ("claude", "opencode"):
+        if ("--resume" if tool == "claude" else "--session") not in options:
+            return False
+    return FULL_PERMISSION_FLAGS[tool] in options
+
+
 class Tmux:
-    def __init__(self, server):
+    def __init__(self, server, on_unsupported=None):
+        self.on_unsupported = on_unsupported
         self.cmd = ["tmux", "-L", server, "-f", "/dev/null"]
         self.env = {k: v for k, v in os.environ.items()
                     if k not in ("TMUX", "TMUX_PANE", "CODEX_THREAD_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE")}
@@ -203,7 +254,26 @@ class Tmux:
     def sessions(self):
         return set(self.run("list-sessions", "-F", "#{session_name}", optional=True).splitlines())
 
-    def start(self, project, mode, key, description="", tool="codex", language="es", *, images=()):
+    def agent_args(self, executable, tool, project, full_permissions, *, resume=False):
+        args = []
+        if tool == "codex":
+            args.append("--no-daemon")
+            if resume:
+                args.append("resume")
+            args.extend(["-C", str(project)])
+        if full_permissions is True:
+            if supports_full_permissions(executable, tool, resume):
+                if tool != "pi":
+                    args.append(FULL_PERMISSION_FLAGS[tool])
+                return args
+            if self.on_unsupported:
+                self.on_unsupported(TOOLS[tool])
+        if tool == "codex":
+            args.extend(["--sandbox", "workspace-write"])
+        return args
+
+    def start(self, project, mode, key, description="", tool="codex", language="es", *,
+              images=(), full_permissions=False):
         if mode == "shell":
             shell = shutil.which(os.environ.get("SHELL", "")) or "/bin/sh"
             return self.spawn(project, [shell, "-i"])
@@ -216,13 +286,12 @@ class Tmux:
         executable = shutil.which(tool) if tool in TOOLS else None
         if not executable:
             raise FileNotFoundError(f"{tool} · " + ("not installed" if language == "en" else "no instalado"))
-        args = ["--no-daemon", "-C", str(project), "--sandbox", "workspace-write"] if tool == "codex" else []
+        args = self.agent_args(executable, tool, project, full_permissions)
         if mode == "free":
             return self.spawn(project, [executable, *args])
         message = prompt(mode, key, description, language)
         if tool != "codex":
             # Use explicit paths, including for agents with a different skill invocation syntax.
-            import re
             message = re.sub(r"\$(openspec-[a-z-]+)", r".agents/skills/\1/SKILL.md", message)
         if tool == "codex" and images:
             args.extend(f"--image={path}" for path in images)
@@ -231,19 +300,24 @@ class Tmux:
             args.append("--prompt")
         return self.spawn(project, [executable, *args, message], openspec=True)
 
-    def resume(self, conversation, openspec=False):
+    def resume(self, conversation, openspec=False, *, full_permissions=False):
         executable = shutil.which(conversation.tool) if conversation.tool in TOOLS else None
         if not executable:
             raise FileNotFoundError(conversation.tool)
-        return self.spawn(conversation.cwd, [executable, *conversation.arguments], openspec=openspec)
+        args = self.agent_args(executable, conversation.tool, conversation.cwd, full_permissions, resume=True)
+        return self.spawn(conversation.cwd, [executable, *args, *conversation.arguments], openspec=openspec)
 
     def spawn(self, project, argv, openspec=False):
         env = [f"PATH={BIN}:{os.environ['PATH']}", "OPENSPEC_TELEMETRY=0"] if openspec else []
         name = "cx-" + uuid.uuid4().hex[:16]
+        # tmux's exit banner can push a one-line rejection into scrollback.
+        options = []
+        if any(flag in argv for flag in FULL_PERMISSION_FLAGS.values()):
+            options = [";", "set-option", "-wq", "-t", name, "remain-on-exit-format", ""]
         # Multiple arguments use exec directly, without interpreting a path or prompt as shell.
         self.run("new-session", "-d", "-s", name, "-c", str(project), "-x", "90", "-y", "26",
                  "/usr/bin/env", *env, "TERM=tmux-256color", *argv,
-                 ";", "set-option", "-w", "-t", name, "remain-on-exit", "failed")
+                 ";", "set-option", "-w", "-t", name, "remain-on-exit", "failed", *options)
         return name
 
     def frame(self, name, size, offset=0):
@@ -271,4 +345,4 @@ class Tmux:
                  "-b", name, "-t", name, data=text.encode())
 
     def close(self, name):
-        self.run("kill-session", "-t", name, optional=True)
+        self.run("kill-session", "-t", "=" + name, optional=True)
