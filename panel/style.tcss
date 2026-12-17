@@ -412,3 +412,9 @@ ServiceRow:hover, ServiceRow:focus { background: $soft; border-left: solid $acce
 #job-search { width: 1fr; }
 #schedule { width: 19; margin-left: 1; }
 #job-scroll { height: 1fr; }
+#change-filters { height: 4; margin: 0 0 1 0; }
+#change-filters Button { width: 100%; }
+#change-filters.wide { layout: horizontal; height: 1; }
+#change-filters.wide Button { width: 1fr; }
+#change-filters.wide #filter-all { width: 9; }
+#change-filters.wide #filter-push { width: 22; }

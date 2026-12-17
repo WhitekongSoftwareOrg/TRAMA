@@ -1459,6 +1459,103 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(line.index("⑂"), git)
                 self.assertIn("En revisión", rows[1])
 
+    async def test_last_turn_leaves_design_open(self):
+        (write_change(self.project) / "design.md").write_text("# Diseño")
+        app = self.app()
+        app.store.remember("first", self.project, "edit", "changes/exportar", [], "claude")
+        with patch.object(app.mux, "sessions", return_value={"first"}), \
+                patch("panel.activity.inspect_panes", return_value={}), \
+                patch.object(app, "action_upload") as upload, patch.object(app, "action_pull_request") as pr:
+            async with app.run_test(size=(140, 42)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                await pilot.click("#changes")
+                await pilot.click("#next")
+                agent = app.agents[0]
+                app.observe(agent, "working")
+                await pilot.click("#filter-working")
+                table = app.w("specs")
+                self.assertEqual(table.option_count, 1)
+                app.observe(agent, "idle")
+                app.observe(agent, "idle")
+                app.poll()
+                await pilot.pause()
+                self.assertEqual(app.change_filter, "working")
+                self.assertEqual(table.option_count, 0)
+                self.assertIsNone(table.highlighted)
+                self.assertEqual((app.w("map").states, app.w("map").selected), ([], None))
+                self.assertEqual(app.last["empty-list"], "Sin coincidencias.")
+                self.assertEqual(app.last["markdown"][2], "# Diseño")
+                await pilot.click("#filter-all")
+                self.assertTrue(table.render_line(0).text.startswith("▌"))
+                self.assertEqual(app.last["markdown"][2], "# Diseño")
+                upload.assert_not_called()
+                pr.assert_not_called()
+
+    async def test_filtered_cursor_and_map(self):
+        for name in ("a", "b", "c"):
+            write_change(self.project, name)
+        app = self.app()
+        visible = {"a", "b", "c"}
+        with patch.object(app, "matches_change", side_effect=lambda item, status: item.name in visible):
+            async with app.run_test(size=(140, 42)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                await pilot.click("#changes")
+                await pilot.click("#filter-working")
+                await pilot.click("#map", offset=(2, 0))
+                table = app.w("specs")
+                self.assertEqual(app.current.name, "b")
+                visible.remove("b")
+                app.poll()
+                await pilot.pause()
+                self.assertEqual(app.current.name, "b")
+                self.assertEqual([o.id for o in table.options], ["changes/a", "changes/c"])
+                self.assertEqual(table.highlighted_option.id, "changes/a")
+                self.assertIsNone(app.w("map").selected)
+                await pilot.click("#map", offset=(2, 0))
+                self.assertEqual(app.current.name, "c")
+                visible.add("b")
+                app.poll()
+                self.assertEqual(table.highlighted_option.id, "changes/c")
+                self.assertEqual(app.w("map").selected, 2)
+
+    async def test_change_filter_controls(self):
+        write_change(self.project)
+        app = self.app()
+        async with app.run_test(size=(170, 45)) as pilot:
+            app.open_project(self.project)
+            strip = app.w("change-filters")
+            self.assertFalse(strip.display)
+            for width in (22, 76):
+                app.resize_columns("left", width)
+                await pilot.pause()
+                await pilot.click("#changes")
+                self.assertEqual(app.change_filter, "all")
+                for lang, labels in (("es", ("Todos", "Trabajando", "Pendientes de subir", "Por crear PR")),
+                                     ("en", ("All", "Working", "Pending push", "Needs PR"))):
+                    selected = app.change_filter
+                    app.prefs.language = lang
+                    app.localize()
+                    app.poll()
+                    await pilot.pause()
+                    self.assertEqual(app.change_filter, selected)
+                    for keyboard in (False, True):
+                        for status, label in zip(app.change_filters, labels):
+                            button = app.w("filter-" + status)
+                            if keyboard:
+                                button.focus()
+                                await pilot.press("enter")
+                            else:
+                                await pilot.click(button)
+                            self.assertEqual(app.change_filter, status)
+                            self.assertIn("✓" + label, button.render_line(0).text)
+                            self.assertEqual(len(strip.query(".selected")), 1)
+                            self.assertEqual(strip.max_scroll_x, 0)
+                for category in ("base", "all"):
+                    await pilot.click("#" + category)
+                    self.assertFalse(strip.display)
+
     async def test_spec_labels_and_empty_filter(self):
         folder = write_change(self.project, "diseñar-会場-entrada")
         (folder / "tasks.md").write_text("- [x] Lista\n" * 100)

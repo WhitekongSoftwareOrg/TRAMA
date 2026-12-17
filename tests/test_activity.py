@@ -68,6 +68,34 @@ class ActivityTests(unittest.TestCase):
 
 
 class AlertNavigationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_working_and_local_edits_overlap(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            project = root / "sample"
+            project.mkdir()
+            git.configure(project, "Test", "test@example.org")
+            app = Trama(root / "data")
+            self.addCleanup(app.store.db.close)
+            branch = git.create_branch(project, app.store.home)
+            app.store.save_branch(project, branch)
+            for path in (branch.folder, project):
+                folder = path / "openspec/changes" / path.name
+                folder.mkdir(parents=True)
+                (folder / "tasks.md").write_text("- [ ] Pendiente")
+            app.store.remember("first", project, "edit", branch.key, [], "claude")
+            with patch.object(app.mux, "sessions", return_value={"first"}), \
+                    patch("panel.activity.inspect_panes", return_value={}):
+                async with app.run_test() as pilot:
+                    app.open_project(project)
+                    await pilot.pause()
+                    app.observe(app.agents[0], "working")
+                    app.poll()
+                    app.status_context = app.branch_context()
+                    await app.branch_states(app.status_context, app.branches).wait()
+                    for status in ("working", "push"):
+                        self.assertEqual([s.key for s in app.items if app.matches_change(s, status)],
+                                         [branch.key])
+
     async def test_only_status_animates_across_resizes(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -200,6 +200,38 @@ class BranchTests(Repo, unittest.TestCase):
         self.assertEqual(inspect().publication, 'unknown')
         self.assertTrue(inspect().head)
 
+    def test_publication_work(self):
+        self.configured()
+        branch = git.create_branch(self.project, self.state)
+        base = git.base_name(branch.base_ref)
+        heads = {base: branch.base}
+        access = git.Access('origin', heads=heads)
+
+        def work(remote=access):
+            return git.publication_work(branch, branch.inspect(remote), remote, ReviewStatus(), False)
+
+        self.assertEqual(work(), (False, False))
+        (branch.tree / 'archivo').write_text('cambio')
+        self.assertEqual(work(), (True, False))
+        git.git(branch.tree, 'commit', '-qam', 'trabajo')
+        head = git.git(branch.tree, 'rev-parse', 'HEAD')
+        self.assertEqual(work(), (True, False))
+        self.assertEqual(work(git.Access()), (True, False))
+        self.assertEqual(work(git.Access('origin')), (False, False))
+        heads[branch.name] = branch.base
+        self.assertEqual(branch.inspect(access).ahead, 1)
+        self.assertEqual(work(), (True, False))
+        heads[branch.name] = head
+        self.assertEqual(work(), (False, True))
+        git.git(branch.tree, 'commit', '--allow-empty', '-qm', 'otro')
+        heads[branch.name] = git.git(branch.tree, 'rev-parse', 'HEAD')
+        git.git(branch.tree, 'reset', '--soft', head)
+        self.assertEqual(branch.inspect(access).behind, 1)
+        self.assertEqual(work(), (False, False))
+        heads[base] = head
+        del heads[branch.name]
+        self.assertEqual(work(), (False, False))
+
     def test_integration_requires_current_work(self):
         self.configured()
         git.git(self.project, 'branch', 'develop')

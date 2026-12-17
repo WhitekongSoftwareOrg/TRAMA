@@ -175,6 +175,49 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(Forge, "lookup", return_value=None))
         self.enterContext(patch.object(self.app, "poll_bases"))
 
+    async def test_needs_pr_requires_current_complete_batch(self):
+        app, p = self.app, self.project
+        url = "https://github.com/org/demo.git"
+        git.git(p, "remote", "add", "origin", url)
+        branch = git.create_branch(p, app.store.home, specs.scan(p)[0])
+        app.store.save_branch(p, branch)
+        name = branch.name
+        git.git(branch.tree, "commit", "--allow-empty", "-qm", "work")
+        head = git.git(branch.tree, "rev-parse", "HEAD")
+        heads = {"main": branch.base, name: head}
+        with patch.object(app, "probe_access"), patch.object(Forge, "reviews") as batch:
+            async with app.run_test() as pilot:
+                app.open_project(p)
+                await pilot.pause()
+                app.access = git.Access("origin", heads=heads)
+                app.status_context = app.branch_context()
+                await app.branch_states(app.status_context, app.branches).wait()
+                self.assertFalse(app.needs_pr(name))
+                async def refresh(refs):
+                    await app.refresh_reviews(app.git_epoch, app.forge, {name}, refs).wait()
+                batch.side_effect = git.GitError("offline")
+                await refresh(heads)
+                self.assertFalse(app.needs_pr(name))
+                batch.side_effect = None
+                batch.return_value = {}
+                await refresh({**heads, name: branch.base})
+                self.assertFalse(app.needs_pr(name))
+                await refresh(heads)
+                self.assertTrue(app.needs_pr(name))
+                app.access = git.Access("origin", heads={**heads, "main": head})
+                app.status_context = app.branch_context()
+                await app.branch_states(app.status_context, app.branches).wait()
+                await refresh(app.access.heads)
+                self.assertFalse(app.needs_pr(name))
+                app.access = git.Access("origin", heads=heads)
+                app.status_context = app.branch_context()
+                await app.branch_states(app.status_context, app.branches).wait()
+                for state in ("open", "closed", "merged"):
+                    app.review_cache.clear()
+                    batch.return_value = {name: Review(app.forge.link(1), name, "main", head, state)}
+                    await refresh(heads)
+                    self.assertFalse(app.needs_pr(name))
+
     async def test_review_destination_after_reopen(self):
         app, p = self.app, self.project
         url = "https://github.com/org/demo.git"

@@ -49,6 +49,8 @@ FOOTER_ACTIONS = {
 
 
 class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Progress, App):
+    change_filters = {"all": "Todos", "working": "Trabajando", "push": "Pendientes de subir", "pr": "Por crear PR"}
+    change_filter = "all"
     free_root = Path(__file__).resolve().parents[1]
     normalize_project = staticmethod(specs.project_root)
 
@@ -174,6 +176,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                     yield Button("Vigentes", id="base")
                     yield Button("Pendientes", id="pending")
                 yield Input(id="spec-search")
+                with Vertical(classes="tabs", id="change-filters"):
+                    for status in self.change_filters:
+                        yield Button("", id="filter-" + status)
                 yield Static("", id="spec-header")
                 yield SpecList(id="specs")
                 yield Static("", classes="muted", id="empty-list")
@@ -533,6 +538,18 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                     return agent
         return self.development(item) or next(iter(linked), None)
 
+    def is_working(self, agent):
+        return agent is not None and agent.name in self.working
+
+    def matches_change(self, item, status):
+        if status == "working":
+            return self.is_working(self.preferred_agent(item))
+        if status == "push":
+            return self.pending_push(item.branch)
+        if status == "pr":
+            return self.needs_pr(item.branch)
+        return True
+
     spin_index = 0
     frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
@@ -710,9 +727,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         else:
             category = [s for s in self.items if self.in_category(s)]
         self.listed = specs.search(category, self.active_page.query, self.search_cache)
-        self.no_matches = bool(category) and not self.listed
+        filtered = self.category == "changes" and self.change_filter != "all"
+        if filtered:
+            self.listed = [s for s in self.listed if self.matches_change(s, self.change_filter)]
+        self.no_matches = (filtered or bool(category)) and not self.listed
         self.selected_index = next((i for i, s in enumerate(self.listed) if s.key == self.key), None)
-        if self.selected_index is None and not self.agent:
+        keep_document = filtered and item and not self.active_page.query.strip()
+        if self.selected_index is None and not self.agent and not keep_document:
             if self.listed:
                 self.selected_index = 0
                 item = self.listed[0]
@@ -744,7 +765,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             status = state
             mark = {"Hecha": "✓", "Espera respuesta": "?"}.get(state, "●" if agent else "▪")
             color = self.state_colors[state]
-            working = agent and agent.name in self.working
+            working = self.is_working(agent)
             if working:
                 mark, color, status = self.frames[0], self.tones["accent"], "Trabajando"
             elif agent and agent.name in self.completed and s.kind != "archive":
@@ -773,6 +794,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.show(specs=bool(rows), empty_list=not rows)
         return states, index
 
+    def refresh_catalog(self):
+        self.filter_specs()
+
     def render_specs(self, item):
         locked = specs.read_only(self.project, self.items)
         offer = not locked and not any(s.kind == "specs" for s in self.items)
@@ -799,6 +823,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             description = "Prueba con otro texto o borra la búsqueda."
         self.change("welcome-title", title)
         self.change("welcome-text", description)
+        self.w("change-filters").display = self.category == "changes"
+        if self.category == "changes":
+            for status, label in self.change_filters.items():
+                button = self.w("filter-" + status)
+                selected = status == self.change_filter
+                button.set_class(selected, "selected")
+                button.label = ("✓" if selected else "") + self.tr(label)
         states, index = self.render_spec_table(item)
         empty = {"base": "Sin especificaciones vigentes.", "pending": "Sin cambios pendientes."}
         self.change("empty-list", "Sin coincidencias." if self.no_matches else empty.get(self.category, "Aún no hay cambios."))
@@ -1415,7 +1446,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             case "tree-branch" | "tree-project":
                 self.active_page.original = id == "tree-project"
                 self.arrange_sidebars()
+            case "filter-all" | "filter-working" | "filter-push" | "filter-pr":
+                self.change_filter = id.removeprefix("filter-")
+                self.refresh_catalog()
             case "all" | "base" | "changes" | "pending":
+                self.change_filter = "all"
                 self.category = id
                 self.agent = None
                 self.key = ""

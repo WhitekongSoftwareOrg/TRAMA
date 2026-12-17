@@ -200,6 +200,7 @@ EN = {
     "Las sesiones siguen abiertas al salir de Trama.":"Agent sessions keep running when you leave Trama.",
     "ESPECIFICACIONES":"SPECIFICATIONS", "＋ Nueva especificación":"＋ New specification",
     "Pendientes":"Pending", "Sin cambios pendientes.":"No pending changes.",
+    "Pendientes de subir":"Pending push", "Por crear PR":"Needs PR", "Sin coincidencias.":"No matches.",
     "Todas":"All", "Cambios":"Changes", "Vigentes":"Current", "↑ Subir":"↑ Push",
     "Modificar":"Modify", "Desarrollar":"Develop", "Retomar":"Resume", "Crear una especificación":"Create a specification",
     "Cerrar":"Close", "ACTIVIDAD":"ACTIVITY", "PROGRESO":"PROGRESS", "F2 Especificaciones":"F2 Specifications",

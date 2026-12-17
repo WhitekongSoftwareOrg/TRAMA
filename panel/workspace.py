@@ -312,6 +312,7 @@ class Workspace:
         self.project = tab.path
         self.items = specs.scan(self.project, include_tasks=False)
         self.agent = None
+        self.change_filter = "all"
         self.key, self.doc, self.category = tab.key, tab.doc, tab.category
         self.view = tab.view
         self.inspect_git()
@@ -445,6 +446,7 @@ class Workspace:
                 setattr(self.prefs, key, size)
             self.w(key).styles.width = size
         self.w("filters").set_class(sizes.get("left", 28) < 40, "stacked")
+        self.w("change-filters").set_class(sizes.get("left", 28) >= 62, "wide")
         self.layout_tab_labels(sizes.get("left", 28), sizes.get("files", 27), sizes.get("services", 32))
         self.w("right").set_class(sizes.get("right", 30) < 28, "narrow")
         center_width = width - sum(sizes.values()) - len(visible)

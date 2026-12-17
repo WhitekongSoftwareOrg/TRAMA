@@ -213,6 +213,16 @@ En la pestaña del proyecto, pulsa **Resolver incidencia** junto a **＋ Sesión
 
 Puedes informar de un fallo sin seleccionar una especificación ni tener una PR. Usa **N** para crear una propuesta, **Ctrl+N** para elegir agente y carpeta en una sesión libre, y **Comprobar conflictos** para revisar la fusión de una PR en la copia de su propuesta.
 
+### Filtrar Cambios por estado
+
+Cada vez que entras en **Cambios**, **Todos** muestra los borradores y las propuestas activas y archivadas. Elige un filtro con un clic o con **Tab** e **Intro**. La lista y el mapa se actualizan juntos y el documento sigue abierto aunque su fila desaparezca.
+
+- **Trabajando** muestra los cambios con un agente activo. Si Claude Code está editando *Reservar butacas*, también verás esa rama en **Pendientes de subir**.
+- **Pendientes de subir** incluye las ediciones locales y los commits que quedan por publicar. Una rama que solo está atrasada queda fuera.
+- **Por crear PR** muestra ramas sincronizadas con trabajo pendiente de integrar cuando el proveedor confirma que no tienen solicitud asociada. Si *Avisar de vacantes* cumple esas condiciones y *Validar entradas* ya tiene una PR abierta, solo aparece la primera. Una solicitud cerrada sin fusionar tampoco cuenta como ausencia.
+
+Si falla la consulta al proveedor, puedes seguir leyendo todos los cambios en **Todos**.
+
 ## Agentes en paralelo
 
 Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independiente. En **Agente** puedes elegir entre los clientes instalados. Por ejemplo, deja **Codex** en **F9** para las especificaciones y elige **Pi** para las sesiones libres. La primera vez se propone el agente de F9. Tras abrir la sesión, Trama recuerda tu elección para las siguientes, incluso al cambiar de proyecto o reiniciar.

@@ -341,6 +341,8 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                         await pilot.press("f9")
                         control = app.screen.query_one("#full-permissions")
                         self.assertTrue(control.value)
+                        control.scroll_visible(animate=False)
+                        await pilot.pause()
                         await pilot.click(control)
                         self.assertFalse(control.value)
                         if action == "escape":
