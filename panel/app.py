@@ -100,6 +100,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             yield Button("F1 Proyectos", id="home")
             yield Static("", id="crumb", markup=False)
             yield Button("", id="git-base")
+            yield Button("↻", id="update-base")
             yield Static("", id="bar-space")
             yield Button("＋ Sesión libre", id="free", tooltip="Ctrl+N")
             yield Button("F5 Terminal", id="shell")
@@ -316,7 +317,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.w("changes").label = self.tr("Plan" if compact else "Cambios")
             self.last["compact"] = compact
         with_base = bool(self.project) and not specs.read_only(self.project, self.items)
+        self.w("bar").set_class(with_base, "with-base")
         self.w("git-base").display = with_base
+        self.w("update-base").display = with_base
         if with_base:
             self.render_base(width)
         self.w("bar").set_class(width < (118 if with_base else 85), "compact")
@@ -516,6 +519,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             sessions = {a.name for a in self.agents}
         self.agents = self.store.active(sessions)
         self.update_activity()
+        self.poll_bases()
         if self.active_page.free:
             self.poll_free_tab()
             return
@@ -981,6 +985,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 self.action_settings()
             case "git-base":
                 self.action_choose_base()
+            case "update-base":
+                self.action_update_base()
             case "make-branch":
                 await self.action_branch()
             case "pull-request":

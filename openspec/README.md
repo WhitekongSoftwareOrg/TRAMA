@@ -48,6 +48,8 @@ La columna de cierre enlaza el plan de tareas y la propuesta de cada cambio. Las
 
 - [Subir a GitHub por SSH](changes/archive/2026-12-17-subir-a-github-por-ssh/proposal.md) · [✓ 4/4](changes/archive/2026-12-17-subir-a-github-por-ssh/tasks.md) · [Ramas Git](specs/ramas-git/spec.md) · [Pruebas de Git](../tests/test_git.py)
 
+- [Actualizar la rama base](changes/archive/2026-12-17-actualizar-rama-base/proposal.md) · [✓ 7/7](changes/archive/2026-12-17-actualizar-rama-base/tasks.md) · [Ramas Git](specs/ramas-git/spec.md) · [Pruebas de actualización](../tests/test_base.py)
+
 ## Trabajar con el siguiente cambio
 
 - Consulta la capacidad vigente en `specs/<capacidad>/spec.md`. Usa **N** para un cambio nuevo o **M** para proponer una modificación.

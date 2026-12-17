@@ -10,7 +10,7 @@ from textual.widgets import OptionList, Static
 from textual.binding import Binding
 from textual import work
 
-from . import specs
+from . import base, specs
 from .preferences import TOOLS, Settings, ansi_palette, make_theme, open_font
 
 
@@ -29,6 +29,10 @@ class ProjectTab:
     expanded: set = field(default_factory=set)
     scroll: tuple = (0, 0)
     file_index: int = 0
+    base_due: float = 0
+    base_status: base.Status | None = None
+    checking_base: bool = False
+    updating_base: bool = False
 
     @property
     def free(self):

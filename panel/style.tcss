@@ -38,9 +38,12 @@ Button:disabled { border: round $line; color: $muted; background: transparent; }
 
 #crumb, #agent-title, #document, #keys { width: 1fr; height: 100%; content-align: left middle; text-wrap: nowrap; text-overflow: ellipsis; }
 #crumb { text-style: bold; width: auto; max-width: 20%; }
+#bar.with-base #crumb { max-width: 14%; }
 #bar-space { width: 1fr; }
 #bar #git-base { color: $accent; background: $glow; margin: 1 0 1 1; }
-#bar #git-base:hover, #bar #git-base:focus { background: $line; color: $foreground; }
+#bar #update-base { color: $accent; margin: 1 0 1 1; min-width: 3; background: $glow; }
+#bar #update-base.pending { color: $warning; }
+#bar #git-base:hover, #bar #git-base:focus, #bar #update-base:hover, #bar #update-base:focus { background: $line; color: $foreground; }
 #base-picker { height: 24; width: 68; }
 #base-options { height: 1fr; }
 #base-picker .muted { margin: 1 0; }

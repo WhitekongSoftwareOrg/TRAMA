@@ -10,7 +10,7 @@ from textual.containers import Vertical, Horizontal, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, OptionList, Static
 
-from . import repository as git, specs
+from . import base, repository as git, specs
 from .pulls import PullRequest
 
 
@@ -249,21 +249,97 @@ class GitPanel:
 
     def render_base(self, width):
         button = self.w("git-base")
+        tab = self.active_page
+        status = tab.base_status
+        update = self.w("update-base")
+        action = self.tr("Actualizar base")
+        text = "↻"
+        detail = ""
+        if tab.checking_base:
+            text = "…"
+            detail = self.tr("Actualizando la base…" if tab.updating_base else "Comprobando la base…")
+        elif status:
+            detail = self.tr(status.message)
+            if status.error:
+                text += " !"
+            elif status.behind:
+                text += (" ⇅" if status.ahead else " ↓") + str(status.behind)
+            elif status.ahead:
+                text += " ↑" + str(status.ahead)
+        if text == "↻" and width >= 160:
+            text += " " + self.tr("Actualizar")
+        update.label = Text(text)
+        update.styles.width = cell_len(text) + 2
+        update.set_class(bool(status and (status.behind or status.error)), "pending")
+        update.disabled = tab.checking_base or self.busy
+        button.disabled = tab.updating_base
         name = git.base_name(self.base_ref) if self.base_ref else self.checkout
+        update.tooltip = Text(action + " · " + name + "\n" + detail)
         label = "⑂ Base " if width >= 62 else "⑂ "
         limit = 13 if width >= 80 else 8
         if width >= 135:
             limit = min(34, width - 125)
         elif width >= 118:
             limit = min(20, width - 108)
+        limit = max(4, limit - (cell_len(text) - 1))
+        if width < 54:
+            limit = max(2, min(limit, width - 38 - cell_len(text)))
         short = set_cell_size(name, limit - 1) + "…" if cell_len(name) > limit else name
         button.label = Text(label + short + " ▾")
         button.styles.width = cell_len(label + short + " ▾") + 2
         button.tooltip = Text(self.tr("Rama base") + " · " + name + "\n" +
                               self.tr("Solo se aplicará a las ramas nuevas de este proyecto."))
 
+    def poll_bases(self):
+        now = monotonic()
+        for tab in self.pages:
+            if not tab.path or tab.checking_base or now < tab.base_due:
+                continue
+            if tab is self.active_page and specs.read_only(tab.path, self.items):
+                continue
+            tab.checking_base = True
+            self.sync_base(tab, self.store.base_ref(tab.path))
+
+    def action_update_base(self):
+        tab = self.active_page
+        if not self.project or self.busy or tab.checking_base or specs.read_only(self.project, self.items):
+            return
+        tab.checking_base = tab.updating_base = True
+        self.render_base(self.size.width)
+        self.sync_base(tab, self.base_ref, apply=True, checkout=self.checkout)
+
+    @work
+    async def sync_base(self, tab, selected, apply=False, checkout=None):
+        project = tab.path
+        try:
+            if not apply and tab is not self.active_page:
+                items = await asyncio.to_thread(specs.scan, project, include_tasks=False)
+                if specs.read_only(project, items):
+                    tab.base_due = monotonic() + 60
+                    return
+            result = await asyncio.to_thread(base.sync, project, selected, apply=apply, checkout=checkout)
+        except (git.GitError, OSError, ValueError) as exc:
+            result = base.Status(error=str(exc))
+        finally:
+            tab.checking_base = tab.updating_base = False
+        if tab.path != project or self.store.base_ref(project) != selected:
+            tab.base_due = 0
+            return
+        tab.base_due = monotonic() + 60
+        advanced = apply and result.behind and not result.ahead
+        tab.base_status = base.Status() if advanced else result
+        if apply:
+            message = self.tr("Base actualizada.") if advanced else self.tr(result.message)
+            self.notify(message, title=project.name, markup=False,
+                        severity="warning" if result.error or (result.ahead and result.behind) else "information")
+        if self.active_page is tab:
+            if advanced:
+                self.poll()
+            else:
+                self.render_base(self.size.width)
+
     def action_choose_base(self):
-        if not self.project or self.busy or specs.read_only(self.project, self.items):
+        if not self.project or self.busy or self.active_page.updating_base or specs.read_only(self.project, self.items):
             return
         project = self.project
 
@@ -271,6 +347,8 @@ class GitPanel:
             if ref is not None and self.project == project:
                 self.store.set_base_ref(project, ref)
                 self.base_ref = ref
+                self.active_page.base_due = 0
+                self.active_page.base_status = None
                 self.poll()
 
         try:
@@ -284,7 +362,11 @@ class GitPanel:
         if not self.base_ref and now >= self.next_checkout:
             self.next_checkout = now + 3
             try:
-                self.checkout = git.current_branch(self.project)
+                checkout = git.current_branch(self.project)
+                if self.checkout != checkout and self.checkout != "HEAD":
+                    self.active_page.base_due = 0
+                    self.active_page.base_status = None
+                self.checkout = checkout
             except git.GitError:
                 self.checkout = "HEAD"
         if not self.checking and now >= self.next_probe:
@@ -340,6 +422,8 @@ class GitPanel:
             await asyncio.to_thread(branch.check)
         else:
             project = self.project
+            if self.active_page.updating_base:
+                raise git.GitError("Actualizando la base…")
             branch = await asyncio.to_thread(git.create_branch, project, self.store.home, item, self.base_ref)
             self.store.save_branch(project, branch)
             self.next_probe = self.next_status = 0

@@ -116,7 +116,7 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 ![Inicio de Trama con las carpetas de Lumbre y el historial de los cuatro agentes](docs/inicio.png)
 
 1. **Abre el proyecto.** Pulsa **A** para añadir una carpeta o **C** para clonar desde una URL HTTPS o SSH. Si falta la identidad Git, configura el nombre y el correo en **F9 → Git**. Comprueba el acceso al remoto antes de publicar.
-2. **Elige la base.** Pulsa **⑂ Base** en la barra superior. En el ejemplo usamos `develop`. Las ramas que ya existen conservan su origen.
+2. **Elige la base.** Pulsa **⑂ Base** en la barra superior. En el ejemplo usamos `develop`. Trama comprueba cada minuto si hay commits nuevos. Pulsa **↻** junto al selector para actualizar la base por avance directo antes de crear propuestas. Las ramas que ya existen conservan su origen.
 3. **Escribe la propuesta.** Pulsa **N**, describe el objetivo y envíalo con **Ctrl+S** o **Ctrl+Intro**. Puedes pegar texto o imágenes con **Ctrl+V** y adjuntar documentos con **Ctrl+O**. Trama prepara los archivos de OpenSpec que falten y pide al agente que se limite a planificar.
 4. **Lee y ajusta.** Con **F2** vuelves a la especificación. Recorre la propuesta, el diseño, los requisitos y las tareas. Usa **M** si quieres modificar el plan.
 5. **Desarrolla.** Pulsa **D** para iniciar directamente la implementación. La confianza en la carpeta y los permisos de las herramientas dependen de la CLI. El agente recibe instrucciones para probar, actualizar las tareas, validar y archivar el cambio.
