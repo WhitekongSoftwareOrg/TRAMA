@@ -10,7 +10,7 @@ from unittest.mock import patch
 from rich.cells import cell_len
 
 from panel import specs
-from panel.agents import Store
+from panel.agents import Agent, Store
 from panel.app import Trama
 from panel.widgets import Folder, NewSpec
 from panel.recent import SessionHistory
@@ -48,6 +48,37 @@ class ProjectTests(unittest.TestCase):
         nested.mkdir(parents=True)
         (nested / "spec.md").write_text("# Acceso")
         self.assertEqual(specs.scan(self.root)[1].key, "specs/user/login")
+
+    def test_development_milestone(self):
+        app = Trama(self.root / "state")
+        self.addCleanup(app.store.db.close)
+        app.project = self.root
+        folder = write_change(self.root)
+        def plan(text):
+            (folder / "tasks.md").write_text(text)
+            app.items = specs.scan(self.root)
+            return app.items[0]
+
+        item = plan("- [ ] Una")
+        app.agents = [Agent("plan", self.root, "edit", item.key, "")]
+        app.working.add("plan")
+        self.assertEqual(app.development_state(item), "Pendiente")
+        app.agents.append(Agent("run", self.root, "develop", item.key, ""))
+        app.working.add("run")
+        self.assertEqual(app.development_state(item), "En curso")
+        app.working.clear()
+        app.completed.add("run")
+        self.assertEqual(app.development_state(item), "Pendiente")
+        item = plan("- [x] Una\n~~~\n- [x] Ejemplo\n~~~\n- [ ] Dos\n- [ ] Tres")
+        self.assertEqual(item.tasks, ((True,"Una"), (False,"Dos"), (False,"Tres")))
+        self.assertEqual(app.development_state(item), "En curso")
+        self.assertEqual(app.development_state(plan("- [x] Una")), "En revisión")
+        self.assertEqual(app.development_state(specs.Spec("archive", "fin", folder)), "Hecha")
+        self.assertEqual(plan("").empty_plan, "Sin tareas definidas.")
+        source = specs.Snapshot("abc", {folder / "tasks.md": None})
+        missing = specs.Spec("changes", "exportar", folder, source=source)
+        self.assertIn("no disponibles", missing.empty_plan)
+        self.assertEqual(app.development_state(missing), "Pendiente")
 
     def test_skills(self):
         specs.prepare(self.root)
@@ -107,6 +138,115 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(app.store.db.close)
         app.start = self.project
         return app
+
+    async def test_trail_selection_language_and_narrow_view(self):
+        write_change(self.project, "a")
+        folder = write_change(self.project, "reservar-butacas")
+        (folder / "tasks.md").write_text("- [x] 1.1 Elegir [red]butaca\n- [ ] 1.2 Confirmar reserva")
+        current = self.project / "openspec/specs/ventas"
+        current.mkdir(parents=True)
+        (current / "spec.md").write_text("# Ventas")
+        app = self.app()
+        with patch.object(app.mux, "sessions", return_value=set()), \
+                patch("panel.repository.identity", return_value=("A","a@test")):
+            async with app.run_test(size=(120,34)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                await pilot.click("#map", offset=(2,0))
+                self.assertEqual(app.current.title, "reservar-butacas")
+                self.assertEqual(str(app.w("trail-heading").content), "Sigue la trama")
+                self.assertIn("✓ Especificación creada\n│ reservar-butacas", app.last["trail-start"].plain)
+                ids = ["legend", "trail-heading", "trail-start", "trail-tasks", "trail-push",
+                       "trail-pr", "trail-base", "progress-head", "summary", "tasks"]
+                positions = [app.w(i).region.y for i in ids]
+                self.assertEqual(positions, sorted(set(positions)))
+                self.assertIn("50%", app.last["summary"].plain)
+                app.w("specs").focus()
+                await pilot.press("up", "enter")
+                self.assertIn("│ a", app.last["trail-start"].plain)
+                app.select("specs/ventas")
+                self.assertFalse(app.w("trail").display)
+                app.select("changes/reservar-butacas")
+                app.prefs.language = "en"
+                app.localize()
+                await pilot.resize_terminal(70,24)
+                await pilot.press("f4")
+                self.assertTrue(app.w("right").display)
+                self.assertEqual(str(app.w("trail-heading").content), "Follow the trama")
+                self.assertIn("Development · In progress", app.last["trail-start"].plain)
+                self.assertIn("No branch yet", app.last["trail-push"].plain)
+                self.assertIn("1.1 Elegir [red]butaca", str(app.query_one(".task-point").content))
+                self.assertEqual(app.w("right").max_scroll_x, 0)
+                self.assertGreater(app.w("right").max_scroll_y, 0)
+                app.w("right").scroll_end(animate=False)
+                await pilot.pause()
+                self.assertTrue(app.w("right").region.overlaps(app.w("tasks").region))
+                archive = folder.parent / "archive"
+                archive.mkdir()
+                folder.rename(archive / "2026-01-01-reservar-butacas")
+                app.poll()
+                self.assertIn("Development · Done", app.last["trail-start"].plain)
+                for item in (None, specs.Spec("draft","d",folder)):
+                    app.render_trail(item)
+                    self.assertFalse(app.w("trail").display)
+
+    async def test_task_jump_follows_row_after_resize_and_insert(self):
+        folder = write_change(self.project)
+        plan = folder / "tasks.md"
+        long = "1.1 Literal [red] " + "butaca " * 22 + "fin"
+        body = f"- [x] {long}\n- [ ] Igual\n- [ ] Igual\n" + "- [ ] Otra\n" * 10
+        plan.write_text(body)
+        app = self.app()
+        app.store.remember("dev", self.project, "develop", "changes/exportar", [])
+        with patch.object(app.mux, "sessions", return_value={"dev"}), \
+                patch.object(app.mux, "frame", return_value="0 0 0 0 0\n"), \
+                patch("panel.repository.identity", return_value=("A","a@test")):
+            async with app.run_test(size=(125,38)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                await pilot.click("#next")
+                context = app.key, app.doc, app.w("body").source
+                await pilot.resize_terminal(95,32)
+                await pilot.pause()
+                points, rows = list(app.query(".task-point")), list(app.query(".task-detail"))
+                self.assertEqual(len(points), 13)
+                self.assertEqual(points[0].region.height, 1)
+                self.assertGreater(rows[0].region.height, 1)
+                self.assertEqual(str(rows[0].content), "✓ " + long)
+                await pilot.click(points[2])
+                self.assertIs(app.focused, rows[2])
+                self.assertTrue(app.w("right").region.contains_region(rows[2].region))
+                self.assertEqual((app.key, app.doc, app.w("body").source), context)
+                self.assertEqual(plan.read_text(), body)
+                app.connect(app.agents[0])
+                plan.write_text("- [ ] Nueva\n" + body)
+                app.poll()
+                await pilot.pause()
+                updated = list(app.query(".task-point"))
+                self.assertEqual(len(updated), 14)
+                updated[3].focus()
+                await pilot.press("enter")
+                target = list(app.query(".task-detail"))[3]
+                self.assertIs(app.focused, target)
+                self.assertTrue(app.w("right").region.contains_region(target.region))
+                y = app.w("right").scroll_y
+                app.poll()
+                await pilot.pause()
+                self.assertEqual(app.w("right").scroll_y, y)
+                self.assertIs(app.focused, target)
+                self.assertEqual(app.agent.name, "dev")
+                self.assertEqual(app.terminal.name_id, "dev")
+                self.assertEqual(plan.read_text(), "- [ ] Nueva\n" + body)
+
+    async def test_late_activity_tick_after_progress_unmount(self):
+        write_change(self.project)
+        app = self.app()
+        with patch("panel.repository.identity", return_value=("A","a@test")):
+            async with app.run_test() as pilot:
+                app.open_project(self.project)
+                await pilot.press("f4")
+                app.working.add("running")
+            app.animate_work()
 
     def footer_app(self):
         write_change(self.project)

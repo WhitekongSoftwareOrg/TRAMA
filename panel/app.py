@@ -30,6 +30,7 @@ from .connection_ui import ConnectionButton, ConnectionPanel
 from .scenery import Scenery, GlassColumn, GlassRow, GlassCenter, GlassLabel, GlassList
 from .recent import RecentPanel, SessionHistory
 from .activity import Activity
+from .progress import Progress
 from .watch import archives
 
 ERRORS = (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError)
@@ -42,7 +43,7 @@ FOOTER_ACTIONS = {
 }
 
 
-class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App):
+class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Progress, App):
     free_root = Path(__file__).resolve().parents[1]
     normalize_project = staticmethod(specs.project_root)
 
@@ -205,9 +206,19 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 yield Static("ACTIVIDAD", id="activity-label", classes="section")
                 yield Map(id="map")
                 yield Static("", id="legend")
+                with Vertical(id="trail"):
+                    yield Static("", id="trail-heading", classes="heading")
+                    yield Static("", id="trail-start")
+                    yield Vertical(id="trail-tasks")
+                    yield Static("", id="trail-push")
+                    yield Static("", id="trail-pr")
+                    yield Link("", id="trail-link")
+                    yield Button("", id="trail-create")
+                    yield Static("", id="trail-base")
                 yield Static("PROGRESO", classes="section", id="progress-head")
                 yield Static("", id="summary")
-                yield Static("", id="tasks")
+                yield Vertical(id="tasks")
+                yield Static("", id="empty-plan", classes="muted")
             yield Divider("┃", name="files", id="split-files")
             with Vertical(id="files"):
                 with Horizontal(id="file-head"):
@@ -451,6 +462,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
     def development(self, item):
         return next((a for a in self.linked(item) if a.mode == "develop" and a.name not in self.failed), None)
 
+    def development_state(self, item):
+        running = any(a.mode == "develop" and (a.name in self.working or a.name in self.waiting)
+                      for a in self.linked(item))
+        return item.state(running)
+
     def state(self, item):
         if any(a.name in self.waiting for a in self.linked(item)):
             return "Espera respuesta"
@@ -468,7 +484,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
     frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
     def animate_work(self):
-        if not self.working or not self.project or len(self.screen_stack) > 1:
+        if not self.is_running or not self.working or not self.project or len(self.screen_stack) > 1:
             return
         self.spin_index = (self.spin_index + 1) % len(self.frames)
         frame = self.frames[self.spin_index]
@@ -701,9 +717,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             legend.append("■ ", self.state_colors[state])
             legend.append(self.tr(label), self.tones["muted"])
         self.change("legend", legend)
+        self.track_change(item)
+        self.render_trail(item)
+        self.render_tasks(item)
         if not item:
             self.change("summary", Text(self.tr("Esperando especificación…" if self.agent else "Sin selección"), self.tones["muted"]))
-            self.change("tasks", "")
             return
         total = len(item.tasks)
         state = self.state(item)
@@ -716,13 +734,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             summary.append("━" * (20 - blocks), self.tones["line"])
             summary.append(f"\n\n{self.tr('TAREAS')}    {item.done} / {total}", self.tones["muted"])
         self.change("summary", summary)
-        lines = Text()
-        for checked, task in item.tasks:
-            lines.append("✓ " if checked else "○ ", self.tones["accent"] if checked else self.tones["muted"])
-            lines.append(task + "\n\n", self.tones["muted"] if checked else "")
-        unavailable = item.source and item.source.files.get(item.path / "tasks.md", "") is None
-        empty = "Tareas no disponibles en el clon local." if unavailable else "Sin tareas definidas."
-        self.change("tasks", lines if total else Text(self.tr(empty), self.tones["muted"]))
         ready = not locked and item.kind != "draft"
         self.render_review(item.branch if ready else "")
         if self.agent:
@@ -857,6 +868,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 if not self.w("right").display:
                     self.view = "right"
                 self.layout_panels()
+                self.render_specs(self.current)
                 self.w("right").focus()
 
     def action_expand(self):
@@ -1089,8 +1101,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 self.action_update_base()
             case "make-branch":
                 await self.action_branch()
-            case "pull-request":
-                await self.action_pull_request()
+            case "pull-request" | "trail-create":
+                if id == "pull-request" or (event.button.display and self.w("trail").display):
+                    await self.action_pull_request()
             case "diff":
                 self.action_diff()
             case "show-files" | "hide-files":

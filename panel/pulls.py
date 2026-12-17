@@ -33,6 +33,15 @@ class Review:
 
 
 @dataclass(frozen=True)
+class ReviewStatus:
+    """Last verified association for the selected change, or a proposed base only."""
+    base: str = ""
+    number: int = 0
+    state: str = ""
+    head: str = ""
+
+
+@dataclass(frozen=True)
 class Forge:
     host: str
     repo: str
@@ -99,11 +108,21 @@ class Forge:
             return f"repos/{self.repo}/pulls"
         return f"projects/{quote(self.repo, safe='')}/merge_requests"
 
+    def link(self, number):
+        path = "pull" if self.github else "-/merge_requests"
+        return f"https://{self.host}/{self.repo}/{path}/{number}"
+
+    def number(self, url):
+        if isinstance(url, str):
+            tail = url.rsplit("/", 1)[-1]
+            if re.fullmatch("[1-9][0-9]{0,15}", tail) and url == self.link(tail):
+                return int(tail)
+        raise git.GitError("Respuesta inesperada del proveedor.")
+
     def review_url(self, result):
         key = "html_url" if self.github else "web_url"
         url = result.get(key) if isinstance(result, dict) else None
-        if not isinstance(url, str) or not url.startswith(f"https://{self.host}/"):
-            raise git.GitError("Respuesta inesperada del proveedor.")
+        self.number(url)
         return url
 
     def read(self, query):
@@ -142,6 +161,49 @@ class Forge:
             raise git.GitError("Respuesta inesperada del proveedor.")
         return Review(self.review_url(row), source, target or "", oid or "", state or "",
                       row.get("merge_commit_sha") or row.get("squash_commit_sha") or "")
+
+    def verified_status(self, row, source):
+        review = self.parse_review(row)
+        if (not review or review.source != source or not isinstance(review.target, str)
+                or not review.target or review.target == source or not isinstance(review.head, str)
+                or not review.head or review.state not in ("open", "merged", "closed")):
+            return None
+        number = self.number(review.url)
+        if number != row.get("number" if self.github else "iid"):
+            return None
+        if self.github and row["base"]["repo"]["full_name"].casefold() != self.repo.casefold():
+            return None
+        return ReviewStatus(review.target, number, review.state, review.head)
+
+    def lookup(self, source, known=ReviewStatus()):
+        """Only report a verified destination for an unambiguous association."""
+        if not self.cli or not shutil.which(self.cli):
+            return None
+        try:
+            if known.number:
+                review = self.verified_status(self.api(f"{self.endpoint}/{known.number}"), source)
+                if review and review.number == known.number and review.base == known.base:
+                    return review
+                return None
+            filters = dict(state="all", per_page=100)
+            if self.github:
+                filters["head"] = self.repo.split("/")[0] + ":" + source
+            else:
+                filters.update(source_branch=source, scope="all")
+            rows = self.api(self.endpoint + "?" + urlencode(filters))
+            if not isinstance(rows, list) or len(rows) >= 100:
+                return None
+            candidates = [self.verified_status(row, source) for row in rows]
+            if any(r is None for r in candidates):
+                return None
+            if known.base:
+                candidates = [r for r in candidates if r.base == known.base]
+            choices = [r for r in candidates if r.state == "open"] or candidates
+            if not choices:
+                return ReviewStatus()
+            return choices[0] if len(choices) == 1 else None
+        except (git.GitError, KeyError, TypeError, AttributeError, ValueError):
+            return None
 
     def detail(self, number, source):
         if not self.cli or not re.fullmatch(r"[0-9]+", number):
@@ -192,7 +254,14 @@ class Forge:
             payload = dict(head=source, base=base, title=title, body=body)
         else:
             payload = dict(source_branch=source, target_branch=base, title=title, description=body)
-        return "Solicitud creada.", self.review_url(self.api(self.endpoint, payload))
+        row = self.api(self.endpoint, payload)
+        try:
+            review = self.verified_status(row, source)
+        except (KeyError, TypeError, AttributeError):
+            review = None
+        if not review or review.base != base or review.state != "open":
+            raise git.GitError("Respuesta inesperada del proveedor.")
+        return "Solicitud creada.", self.link(review.number)
 
 
 def default_base(plan):
@@ -257,6 +326,7 @@ class PullRequest(ModalScreen):
                 yield Button(tr("Subir y crear PR" if self.direct else "Subir y ver enlace"), id="pr-submit", classes="cta")
 
     def on_mount(self):
+        self.project = self.app.project
         self.query_one("#pr-link").display = False
         if not self.query_one("#pr-base", Input).value:
             self.find_base()
@@ -282,7 +352,7 @@ class PullRequest(ModalScreen):
         if event.button.id == "pr-cancel":
             self.action_cancel()
             return
-        if self.submitting:
+        if self.submitting or self.query_one("#pr-panel").has_class("submitted"):
             return
         base = self.query_one("#pr-base", Input).value.strip()
         title = self.query_one("#pr-title", Input).value.strip()
@@ -313,24 +383,29 @@ class PullRequest(ModalScreen):
                 self.show_result(base, tr("Ya existe una solicitud para esta rama."), existing, confirmed=True)
                 return
             note.update(tr("Subiendo") + "…")
-            await asyncio.to_thread(push_for_review, self.plan, base)
+            head = await asyncio.to_thread(push_for_review, self.plan, base)
         except (git.GitError, OSError, ValueError) as exc:
             note.update(tr(str(exc)))
             for widget in self.query("Input, TextArea, Button"):
                 widget.disabled = False
         else:
+            review = ReviewStatus(base)
             url = self.forge.form(source, base, title, body)
             message = tr("Rama subida. Completa la solicitud en el navegador.")
             confirmed = False
             if self.direct:
                 note.update(tr("Rama subida") + " · " + self.forge.cli + "…")
                 try:
-                    status, url = await asyncio.to_thread(self.forge.request, source, base, title, body)
+                    status, link_url = await asyncio.to_thread(self.forge.request, source, base, title, body)
+                    if status != "Ya existe una solicitud para esta rama.":
+                        review = ReviewStatus(base, self.forge.number(link_url), "open")
+                    url = link_url
                     message = tr(status)
                     self.app.store.remember_review(self.forge, source, url)
                     confirmed = True
                 except git.GitError as exc:
                     message = tr("Rama subida") + ". " + tr(str(exc)) + " " + self.forge.cli + " auth login"
+            self.app.published(self.project, self.plan, head, self.forge, review)
             self.show_result(base, message, url, confirmed=confirmed)
         finally:
             self.submitting = False

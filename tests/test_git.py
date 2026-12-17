@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from panel import repository as git, specs
 from panel.agents import Store
+from panel.pulls import ReviewStatus
 from panel.app import Trama
 from panel.git_ui import GitSetup, ReviewPush
 
@@ -129,6 +130,82 @@ class BranchTests(Repo, unittest.TestCase):
         git.git(a.tree, 'switch', '-qc', 'otra')
         with self.assertRaises(git.GitError):
             a.check()
+
+    def test_branch_origin_survives_base_change(self):
+        self.configured()
+        p = self.project
+        git.git(p, 'branch', '-m', 'develop')
+        remote = 'refs/remotes/origin/release/a'
+        git.git(p, 'update-ref', remote, 'HEAD')
+        store = Store(self.state)
+        origins = {}
+        for ref in ('refs/heads/develop', remote, ''):
+            branch = git.create_branch(p, self.state, base_ref=ref)
+            store.save_branch(p, branch)
+            origins[branch.name] = ref or 'refs/heads/develop'
+        git.git(p, 'checkout', '--detach', '-q')
+        detached = git.create_branch(p, self.state)
+        self.assertEqual(detached.base_ref, '')
+        self.assertTrue(detached.base)
+        store.db.execute("INSERT INTO branches VALUES (?,?,?,?,?,?,?,?,?)",
+                         (str(p), 'legacy', '.', '.', '', '[]', '[]', '[]', branch.base))
+        store.set_base_ref(p, 'refs/heads/main')
+        store.db.close()
+        store = Store(self.state)
+        self.addCleanup(store.db.close)
+        self.assertEqual({k:b.base_ref for k,b in store.branches(p).items()}, dict(origins, legacy=''))
+
+    def test_publication_state(self):
+        self.configured()
+        branch = git.create_branch(self.project, self.state)
+        def inspect():
+            return branch.inspect(git.probe(self.project, 'origin'))
+
+        self.assertEqual(branch.inspect(git.Access()).publication, 'local')
+        self.assertEqual(inspect().publication, 'unpublished')
+        head = git.publish(git.preview(branch, 'origin'))
+        self.assertEqual(inspect(), git.BranchState(head, False, 'matching'))
+        (branch.tree / 'archivo').write_text('cambios')
+        self.assertEqual(inspect(), git.BranchState(head, True, 'matching'))
+        git.git(branch.tree, 'commit', '-qam', 'cambios')
+        self.assertEqual(inspect().publication, 'different')
+        self.assertEqual(inspect().label, '↑1 ↓0')
+        self.remote.rename(self.home / 'ausente')
+        self.assertEqual(inspect().publication, 'unknown')
+        self.assertTrue(inspect().head)
+
+    def test_integration_requires_current_work(self):
+        self.configured()
+        git.git(self.project, 'branch', 'develop')
+        branch = git.create_branch(self.project, self.state, base_ref='refs/heads/develop')
+        local = git.Access()
+        def result(review=ReviewStatus(), access=local, verified=True):
+            return git.integration(branch, branch.inspect(access), access, review, verified)
+
+        self.assertEqual(result(), ('develop', False))
+        self.assertEqual(result(ReviewStatus('main')), ('develop', False))
+        archive = branch.tree / 'openspec/changes/archive/2026-01-01-a'
+        archive.mkdir(parents=True)
+        (archive / 'tasks.md').write_text('- [x] Hecha')
+        head = git.publish(git.preview(branch, 'origin'))
+        self.assertEqual(result(), ('develop', False))
+        remote = git.Access('origin', heads={'main': branch.base})
+        closed = ReviewStatus('main', 42, 'closed', head)
+        merged = ReviewStatus('main', 42, 'merged', head)
+        self.assertEqual(result(closed, remote), ('main', False))
+        self.assertEqual(result(merged, remote), ('main', True))
+        self.assertEqual(result(merged, remote, False), ('main', False))
+        self.assertEqual(result(closed, git.Access('origin')), ('main', None))
+        self.assertEqual(result(closed, git.Access('origin', heads={'main':'a'*40})), ('main', None))
+        git.git(self.project, 'update-ref', 'refs/heads/develop', head)
+        self.assertEqual(result(), ('develop', True))
+        self.assertEqual(result(access=remote), ('develop', None))
+        included = git.Access('origin', heads={'main': head})
+        self.assertEqual(result(closed, included), ('main', True))
+        (branch.tree / 'archivo').write_text('después')
+        self.assertEqual(result(merged, included), ('main', False))
+        git.git(branch.tree, 'commit', '-qam', 'posterior')
+        self.assertEqual(result(merged, included), ('main', False))
 
     def test_import_existing_spec(self):
         self.configured()

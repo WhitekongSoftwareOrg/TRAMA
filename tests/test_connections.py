@@ -385,6 +385,7 @@ class Lifecycle(Clients, unittest.IsolatedAsyncioTestCase):
         project.mkdir()
         repository.git(project, "init", "-q")
         repository.configure(project, "Test", "test@example.org")
+        self.enterContext(patch("panel.preferences.installed", return_value={"codex": True}))
         self.enterContext(patch.object(app.mux, "start", return_value="free-test"))
         self.enterContext(patch.object(app.mux, "sessions", return_value={"free-test"}))
         self.enterContext(patch.object(app.mux, "run", return_value=""))
@@ -397,7 +398,7 @@ class Lifecycle(Clients, unittest.IsolatedAsyncioTestCase):
                     app.w("crumb").update(" / very-long-project-name-for-the-top-bar")
                     app.active_page.base_status = base.Status(behind=132)
                 if context == "free":
-                    await pilot.press("ctrl+n")
+                    await pilot.press("ctrl+n", "enter")
                     self.assertTrue(app.active_page.free)
                 for width in (160, 135, 118, 110, 96, 80, 64, 48):
                     await pilot.resize_terminal(width, 32)
@@ -495,7 +496,7 @@ class Lifecycle(Clients, unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(os.environ, PATH=str(self.root) + ":" + os.environ["PATH"]))
         self.addCleanup(app.mux.run, "kill-server", optional=True)
         async with app.run_test() as pilot:
-            await pilot.press("ctrl+n")
+            await pilot.press("ctrl+n", "enter")
             name = app.agent.name
             await self.start(app.connections)
             ws, _ = await self.join()

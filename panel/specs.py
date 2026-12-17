@@ -41,6 +41,14 @@ class Spec:
     def done(self):
         return sum(checked for checked, _ in self.tasks)
 
+    @property
+    def empty_plan(self):
+        if self.tasks:
+            return ""
+        if self.source and self.source.files.get(self.path / "tasks.md", "") is None:
+            return "Tareas no disponibles en el clon local."
+        return "Sin tareas definidas."
+
     def state(self, developing=False):
         if self.kind == "archive":
             return "Hecha"

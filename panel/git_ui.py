@@ -11,9 +11,10 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, OptionList, Static
 
 from . import base, repository as git, specs
-from .pulls import Forge, PullRequest
+from .pulls import Forge, PullRequest, ReviewStatus
 from .conflicts import ConflictDialog
 
+REVIEW_TTL = 45
 
 
 class BasePicker(ModalScreen[str]):
@@ -211,6 +212,14 @@ class GitPanel:
         self.next_checkout = 0
         self.branches = {}
         self.git_states = {}
+        self.branch_details = {}
+        self.remote_url = ""
+        self.status_cache = {}
+        self.status_pending = set()
+        self.review = ReviewStatus()
+        self.review_verified = False
+        self.integration_key = self.integrated = None
+        self.next_integration = 0
         self.main_states = {}
         self.comparisons = {}
         self.reviews = {}
@@ -380,26 +389,26 @@ class GitPanel:
                 self.checkout = checkout
             except git.GitError:
                 self.checkout = "HEAD"
-        if not self.checking and now >= self.next_probe:
+        if now >= self.next_probe or (self.branches and now >= self.next_status and not self.reading_status):
             try:
                 target = git.remote(self.project)
-                if target != self.access.remote:
+                url = self.push_url(self.project, target)
+                if (target, url) != (self.access.remote, self.remote_url):
+                    self.invalidate_git()
                     self.access = git.Access(target)
-                try:
-                    forge = Forge.parse(git.destination(self.project, target)) if target else None
-                except (git.GitError, ValueError):
-                    forge = None
-                if forge != self.forge:
-                    self.forge = forge
-                    self.comparisons = {}
-                    self.reviews = {}
-                    self.main_states = {}
-                if target:
-                    self.checking = True
-                    self.probe_access(self.git_epoch, self.project, target)
+                    self.remote_url = url
+                    try:
+                        self.forge = Forge.parse(url)
+                    except (git.GitError, ValueError):
+                        self.forge = None
+                if now >= self.next_probe and not self.checking:
+                    self.next_probe = now + 60
+                    if target:
+                        self.checking = True
+                        self.probe_access(self.git_epoch, self.project, target)
             except git.GitError as exc:
                 self.git_warning = str(exc)
-            self.next_probe = now + 60
+                self.next_probe = now + 60
         if self.branches and not self.reading_status and now >= self.next_status:
             self.reading_status = True
             self.next_status = now + 3
@@ -412,10 +421,37 @@ class GitPanel:
             self.change("git-note", Text(self.tr(warning), self.tones["warning"]))
         self.show(git_note=bool(warning))
 
+    @staticmethod
+    def push_url(project, target):
+        try:
+            return git.destination(project, target) if target else ""
+        except (git.GitError, ValueError, OSError):
+            return ""
+
+    def invalidate_git(self):
+        self.git_epoch += 1
+        self.checking = self.reading_status = False
+        self.next_probe = self.next_status = 0
+        self.git_states.clear()
+        self.branch_details.clear()
+        self.status_cache.clear()
+        self.main_states.clear()
+        self.comparisons.clear()
+        self.reviews.clear()
+        self.review_due.clear()
+        self.review_pending.clear()
+        if self.forge:
+            self.review_cache.pop(self.forge, None)
+        self.integration_key = self.integrated = None
+
     @work(exclusive=True, group="git-access", exit_on_error=False)
     async def probe_access(self, epoch, project, target):
         access = await asyncio.to_thread(git.probe, project, target)
-        if epoch == self.git_epoch:
+        url = await asyncio.to_thread(self.push_url, project, target)
+        if self.is_running and epoch == self.git_epoch:
+            if url != self.remote_url:
+                self.invalidate_git()
+                return
             self.access = access
             if access.heads is not None:
                 for name, result in list(self.comparisons.items()):
@@ -456,19 +492,107 @@ class GitPanel:
     @work(exclusive=True, group="git-status", exit_on_error=False)
     async def branch_states(self, epoch, branches, access):
         reviews = self.reviews.copy()
-        states = await asyncio.to_thread(
-            lambda: {name: b.summary(access, reviews.get(name)) for name, b in branches.items()})
-        if epoch == self.git_epoch:
-            self.git_states = {name: status for name, (status, _) in states.items()}
-            self.main_states = {name: state for name, (_, state) in states.items()}
+
+        def inspect():
+            states = {name: b.inspect(access) for name, b in branches.items()}
+            main = {name: b.main_status(access, states[name], reviews.get(name)) for name, b in branches.items()}
+            return states, main
+
+        states, main = await asyncio.to_thread(inspect)
+        if self.is_running and epoch == self.git_epoch:
             self.reading_status = False
+            if access != self.access:
+                self.next_status = 0
+                self.update_git()
+                return
+            self.branch_details = states
+            self.main_states = main
+            self.git_states = {name: state.label for name, state in states.items()}
+            self.track_change(self.current)
+            self.render_trail(self.current)
+
+    def track_change(self, item):
+        branch = self.branches.get(item.branch) if item and item.kind in ("changes", "archive") else None
+        self.review = ReviewStatus()
+        self.review_verified = False
+        if not branch or not self.w("right").display:
+            self.integration_key = self.integrated = None
+            return
+        state = self.branch_details.get(branch.name, git.BranchState())
+        now = monotonic()
+        context = (self.git_epoch, branch.name, state.head)
+        if self.forge:
+            self.review = self.store.review_status(self.project, branch.name, self.forge)
+            url = self.store.review(self.forge, branch.name)
+            if self.review.number and url != self.forge.link(self.review.number):
+                self.review = ReviewStatus()
+            expires, checked = self.status_cache.get((context, self.review), (0, False))
+            self.review_verified = checked and now < expires
+            if state.head and now >= expires and context not in self.status_pending:
+                self.status_cache = {k:v for k,v in self.status_cache.items() if v[0] > now}
+                self.status_pending.add(context)
+                self.read_review(context, branch, self.forge, self.review, self.access.remote)
+        key = (context, state, self.access, self.review, self.review_verified)
+        if key != self.integration_key or now >= self.next_integration:
+            if key != self.integration_key:
+                self.integrated = None
+            self.integration_key = key
+            self.next_integration = float("inf")
+            self.read_integration(key, branch)
+
+    @work(group="review-status", exit_on_error=False)
+    async def read_review(self, context, branch, forge, known, remote):
+        def read():
+            try:
+                result = forge.lookup(branch.name, known)
+            except (git.GitError, OSError, ValueError):
+                result = None
+            branch.check()
+            return result, git.git(branch.tree, "rev-parse", "HEAD"), self.push_url(branch.tree, remote)
+
+        try:
+            result, head, url = await asyncio.to_thread(read)
+        except (git.GitError, OSError):
+            return
+        finally:
+            self.status_pending.discard(context)
+        item = self.current
+        if (not self.is_running or not item or not self.w("right").display or url != self.remote_url
+                or context != (self.git_epoch, item.branch, head)
+                or self.review != known):
+            return
+        if result and result.number:
+            current_url = self.store.review(forge, branch.name)
+            if current_url and current_url != forge.link(result.number):
+                result = None
+        if result and result.number:
+            self.store.save_review(self.project, branch.name, forge, result)
+            self.render_review(branch.name)
+            known = result
+        # A form is only a hint, even if the API has not found its PR yet.
+        checked = result is not None and (bool(result.number) or not known.base)
+        self.status_cache[context, known] = (monotonic() + REVIEW_TTL, checked)
+        self.track_change(item)
+        self.render_trail(item)
+
+    @work(exclusive=True, group="integration", exit_on_error=False)
+    async def read_integration(self, key, branch):
+        _, state, access, review, verified = key
+        _, included = await asyncio.to_thread(git.integration, branch, state, access, review, verified)
+        if self.is_running and key == self.integration_key:
+            self.integrated = included
+            self.next_integration = monotonic() + 3
+            self.render_trail(self.current)
 
     def git_label(self, item):
         if item.source:
             return "Solo lectura"
         if not item.branch:
             return "Sin rama propia"
-        return self.git_states.get(item.branch, "Rama local")
+        status = self.git_states.get(item.branch, "Rama local")
+        if status == "Sin publicar" and item.branch in self.reviews:
+            return "Sin rama remota"
+        return status
 
     def checkable_review(self, item):
         if not item or not item.branch or not self.forge or not self.forge.cli:
@@ -593,10 +717,11 @@ class GitPanel:
             self.review_due[key] = monotonic() + 120
             if self.current and self.current.branch == branch and self.forge == forge:
                 self.render_review(branch)
+                self.render_trail(self.current)
 
     async def action_pull_request(self):
         item = self.current
-        if not item or item.source or item.kind == "draft" or self.busy:
+        if not item or specs.read_only(self.project, self.items) or item.kind == "draft" or self.busy:
             return
         if not item.branch:
             self.notify(self.tr("Primero crea la rama con B."), severity="warning")
@@ -607,8 +732,11 @@ class GitPanel:
         if not self.can_request(item.branch):
             return
         self.busy = True
+        epoch = self.git_epoch
         try:
             plan = await asyncio.to_thread(git.preview, self.branches[item.branch], self.access.remote)
+            if epoch != self.git_epoch or not self.current or self.current.key != item.key:
+                return
             dialog = PullRequest(plan, item)
             self.forge = dialog.forge
             try:
@@ -617,11 +745,13 @@ class GitPanel:
                 dialog.unverified = True
                 dialog.direct = False
                 url = ""
+            if epoch != self.git_epoch or not self.current or self.current.key != item.key:
+                return
             if url:
                 self.render_review(item.branch)
                 self.notify(self.tr("Ya existe una solicitud para esta rama."))
                 return
-            self.push_screen(dialog)
+            self.push_screen(dialog, lambda _: self.poll())
         except (git.GitError, OSError, ValueError) as exc:
             self.notify(self.tr(str(exc)), severity="warning", timeout=8)
         finally:
@@ -649,6 +779,19 @@ class GitPanel:
         finally:
             self.busy = False
 
+    def published(self, project, plan, head, forge=None, review=None):
+        name = plan.branch.name
+        if review and (review.number or not self.store.review_status(project, name, forge).number):
+            self.store.save_review(project, name, forge, review)
+        if (self.project == project and self.access.remote == plan.remote
+                and self.remote_url == plan.url):
+            self.invalidate_git()
+            heads = dict(self.access.heads or {})
+            heads[name] = head
+            self.access = git.Access(plan.remote, heads=heads)
+            if review and review.number:
+                self.status_cache[(self.git_epoch, name, head), review] = (monotonic() + REVIEW_TTL, True)
+
     @work(exclusive=True, group="publish")
     async def send_branch(self, plan):
         project = self.project
@@ -665,9 +808,7 @@ class GitPanel:
             self.notify(self.tr("Rama subida") + " · " + plan.branch.name)
             if self.project == project:
                 self.git_warning = ""
-                heads = dict(self.access.heads or {})
-                heads[plan.branch.name] = head
-                self.access = git.Access(plan.remote, heads=heads)
+                self.published(project, plan, head)
         finally:
             self.busy = False
             if self.project == project:

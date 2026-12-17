@@ -63,6 +63,13 @@ class Store:
             CREATE TABLE IF NOT EXISTS agent_runs(
                 name TEXT PRIMARY KEY, started REAL, native TEXT
             );
+            CREATE TABLE IF NOT EXISTS branch_reviews(
+                project TEXT, name TEXT, host TEXT, repo TEXT, base TEXT, number INTEGER,
+                state TEXT, head TEXT, PRIMARY KEY(project, name, host, repo)
+            );
+            CREATE TABLE IF NOT EXISTS branch_origins(
+                project TEXT, name TEXT, ref TEXT NOT NULL, PRIMARY KEY(project, name)
+            );
             CREATE TABLE IF NOT EXISTS branches(
                 project TEXT, name TEXT PRIMARY KEY, tree TEXT, folder TEXT,
                 origin TEXT, initial TEXT, generated TEXT, seed TEXT
@@ -89,6 +96,20 @@ class Store:
     def set_base_ref(self, project, ref):
         self.db.execute("INSERT OR REPLACE INTO project_bases VALUES (?,?)", (str(project), ref))
 
+    def review_status(self, project, name, forge):
+        from .pulls import ReviewStatus
+        row = self.db.execute("""SELECT base,number,state,head FROM branch_reviews
+                                 WHERE project=? AND name=? AND host=? AND repo=?""",
+                              (str(project), name, forge.host, forge.repo)).fetchone()
+        return ReviewStatus(*row) if row else ReviewStatus()
+
+    def save_review(self, project, name, forge, review):
+        if review.number:
+            self.remember_review(forge, name, forge.link(review.number))
+        self.db.execute("INSERT OR REPLACE INTO branch_reviews VALUES (?,?,?,?,?,?,?,?)",
+                        (str(project), name, forge.host, forge.repo, review.base,
+                         review.number, review.state, review.head))
+
     def review(self, forge, branch):
         row = self.db.execute("SELECT url FROM pull_requests WHERE host=? AND repo=? AND branch=?",
                               (forge.host, forge.repo, branch)).fetchone()
@@ -103,14 +124,19 @@ class Store:
             str(project), branch.name, str(branch.tree), str(branch.folder), branch.origin,
             json.dumps(branch.initial), json.dumps(branch.generated), json.dumps(branch.seed), branch.base))
 
+        self.db.execute("INSERT OR REPLACE INTO branch_origins VALUES (?,?,?)",
+                        (str(project), branch.name, branch.base_ref))
+
     def branches(self, project):
         rows = self.db.execute(
-            "SELECT name,tree,folder,origin,initial,generated,seed,base FROM branches WHERE project=? ORDER BY rowid DESC",
+            """SELECT name,tree,folder,origin,initial,generated,seed,base,coalesce(ref,'')
+               FROM branches LEFT JOIN branch_origins USING(project,name)
+               WHERE project=? ORDER BY branches.rowid DESC""",
             (str(project),))
         return {name: Branch(name, Path(tree), Path(folder), origin,
                              tuple(json.loads(initial)), tuple(json.loads(generated)),
-                             tuple((p, tuple(info)) for p, info in json.loads(seed)), base)
-                for name, tree, folder, origin, initial, generated, seed, base in rows}
+                             tuple((p, tuple(info)) for p, info in json.loads(seed)), base, ref)
+                for name, tree, folder, origin, initial, generated, seed, base, ref in rows}
 
     @staticmethod
     def branch_item(branch, *, include_tasks=False):
