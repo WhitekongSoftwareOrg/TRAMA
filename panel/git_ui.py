@@ -1,5 +1,6 @@
 """Git configuration, branch indicators and the explicit publication action."""
 import asyncio
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
@@ -226,7 +227,84 @@ class BranchContext:
 
 
 class GitPanel:
+    tree_request = None
+    tree_context = None
+    tree_result = None
+
+    def draw_git_tree(self):
+        tree = self.tree_result
+        tr = self.tr
+        if not isinstance(tree, git.GitTree):
+            self.change("git-history", tree or "Leyendo historial…")
+            return
+        if not tree.parents:
+            self.change("git-history", "Repositorio sin commits.")
+            return
+        text = Text().append(tr("Rama base") + " · " + tree.base, "bold")
+        if not tree.revision:
+            text.append("\n" + tr("Sin verificar"))
+        labels = {oid: [] for oid in tree.parents}
+        for name, oid in tree.heads.items():
+            labels[oid].append(name)
+        children = Counter(parent for parents in tree.parents.values() for parent in parents)
+        numbers = {oid: i for i, oid in enumerate(tree.parents, 1)}
+        statuses = {True: "Integrada", False: "Sin integrar", None: "Sin verificar"}
+        for oid, parents in tree.parents.items():
+            text.append(f"\n\n● {numbers[oid]}  {oid[:7]}", "bold")
+            if oid == tree.revision:
+                text.append(" · " + tr("Rama base"))
+            if len(parents) > 1:
+                text.append(" · " + tr("Fusión"))
+            if children[oid] > 1:
+                text.append(" · " + tr("Bifurcación"))
+            for name in labels[oid]:
+                text.append("\n├ " + name, "bold")
+                text.append("\n│ " + tr(statuses[tree.integrated[name]]))
+                if not tree.linked[name]:
+                    text.append("\n│ " + tr("Sin especificación"))
+                for item in tree.linked[name]:
+                    text.append("\n│ " + item.native_key)
+            for i, parent in enumerate(parents):
+                text.append(("\n└─▶ " if i == len(parents) - 1 else "\n├─▶ ") + str(numbers[parent]))
+        if tree.unassigned:
+            text.append("\n\n" + tr("Sin rama propia"), "bold")
+            for item in tree.unassigned:
+                text.append("\n• " + item.native_key)
+        self.change("git-history", text)
+
+    def refresh_git_tree(self):
+        context = (self.project, self.base_ref, self.checkout if not self.base_ref else "")
+        if self.tree_context != context:
+            self.tree_context = context
+            self.tree_result = None
+            self.change("git-history", "Leyendo historial…")
+        elif self.tree_request is not None:
+            return
+        self.tree_request = object()
+        self.load_git_tree(self.tree_request, context, self.items, self.branches, self.reviews.copy())
+
+    @work(group="git-tree")
+    async def load_git_tree(self, request, context, items, branches, reviews):
+        def stale():
+            return request is not self.tree_request or not self.is_running
+
+        if stale():
+            return
+        previous = self.tree_result if isinstance(self.tree_result, git.GitTree) else None
+        try:
+            result = await asyncio.to_thread(git.git_tree, *context[:2], items, branches, reviews,
+                                             previous=previous, cancelled=stale)
+        except (git.GitError, OSError):
+            result = "No se pudo leer el historial."
+        if not stale():
+            self.tree_request = None
+            result = result or "Esta carpeta no es un repositorio Git."
+            if self.tree_result != result:
+                self.tree_result = result
+                self.draw_git_tree()
+
     def reset_git(self):
+        self.tree_context = self.tree_request = self.tree_result = None
         self.base_ref = ""
         self.checkout = "HEAD"
         self.next_checkout = 0
@@ -703,7 +781,7 @@ class GitPanel:
 
     def integration_label(self, item):
         state = self.git_states.get(item.branch)
-        main = state.main if state else self.main_states.get(item.branch, "main sin comprobar")
+        main = self.main_states.get(item.branch, state.main if state else "main sin comprobar")
         label = Text("✓ " if main == "En main" else "· ")
         label.append(self.tr(main), self.tones["finished" if main == "En main" else "muted"])
         review = self.reviews.get(item.branch)

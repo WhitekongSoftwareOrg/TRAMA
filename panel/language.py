@@ -1,5 +1,11 @@
 """Trama interface copy. Project documents and terminal output are never translated."""
 EN = {
+    "Árbol Git": "Git tree", "Especificaciones": "Specifications",
+    "Integrada": "Integrated", "Sin integrar": "Not integrated", "Sin verificar": "Unverified",
+    "Bifurcación": "Fork", "Fusión": "Merge", "Sin especificación": "No specification",
+    "Leyendo historial…": "Reading history…", "Repositorio sin commits.": "Repository has no commits.",
+    "No se pudo leer el historial.": "Could not read history.",
+    "Esta carpeta no es un repositorio Git.": "This folder is not a Git repository.",
     "Avisos":"Alerts", "F11 Abrir pendiente":"F11 Open pending alert",
     "Buscar por aviso, agente, proyecto o especificación…":"Search alerts, agents, projects or specifications…",
     "Todavía no hay avisos":"No alerts yet", "Sin avisos coincidentes":"No matching alerts",
@@ -343,6 +349,8 @@ class Language:
             button.tooltip = self.tr(full)
 
     def localize(self):
+        if self.active_page.git_tree:
+            self.draw_git_tree()
         services = self.w("service-list")
         if services.snapshot is not None:
             services.render_data(*services.snapshot)
@@ -353,6 +361,9 @@ class Language:
                 widget.label = self.tr(text)
             else:
                 widget.update(self.tr(text))
+        if self.project:
+            self.last.pop("tab-labels", None)
+            self.resize_columns()
         for id, text in (("upload", "Revisar y subir esta rama  U"), ("edit", "Modificar especificación  M"),
                          ("develop", "Desarrollar especificación  D"), ("diff", "Revisar diferencias  F8"),
                          ("new-tab", "Nueva pestaña")):

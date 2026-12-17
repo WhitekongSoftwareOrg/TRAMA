@@ -1706,6 +1706,158 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(app.last["empty-list"], "No matches.")
             self.assertEqual(field.value, "ndmrbpu")
 
+    async def test_git_tree_read_only(self):
+        app = self.app()
+        root = self.project
+        git.configure(root, "A", "a@test")
+        path = write_change(root) / "proposal.md"
+        git.git(root, "add", ".")
+        git.git(root, "commit", "-qm", "root")
+        for i in range(12):
+            git.git(root, "branch", f"topic-{i}")
+        path.write_text("staged")
+        git.git(root, "add", ".")
+        path.write_text("unstaged")
+        (root / "untracked").write_text("local")
+
+        def snapshot():
+            return (git.git(root, "symbolic-ref", "HEAD"), git.git(root, "show-ref"),
+                    (root / ".git/index").read_bytes(), git.git(root, "worktree", "list", "--porcelain"),
+                    {p: p.read_bytes() for p in root.rglob("*")
+                     if ".git" not in p.relative_to(root).parts and p.is_file()})
+
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(root)
+            await pilot.pause()
+            before = snapshot()
+            await pilot.click("#toggle-git-tree")
+            await pilot.pause(.2)
+            viewport = app.w("git-scroll")
+            viewport.focus()
+            await pilot.press("end")
+            await pilot.pause(.3)
+            self.assertGreater(viewport.scroll_y, 0)
+            await pilot.click("#toggle-git-tree")
+            self.assertTrue(app.w("catalog").display)
+            self.assertEqual(snapshot(), before)
+
+    async def test_git_tree_compact_and_errors(self):
+        app = self.app()
+        long_name = "topic-" + "abcdefghij" * 6
+        write_change(self.project, long_name)
+        with patch.object(git, "identity", return_value=("A", "a@test")):
+            async with app.run_test(size=(120, 34)) as pilot:
+                app.open_project(self.project)
+                app.resize_columns("left", 22)
+                await pilot.pause()
+
+                async def check(message):
+                    await pilot.click("#toggle-git-tree")
+                    await pilot.pause(.2)
+                    self.assertEqual(app.last["git-history"], message)
+                    await pilot.press("enter")
+                    self.assertTrue(app.w("catalog").display)
+                    await pilot.pause(.2)
+
+                await check("Esta carpeta no es un repositorio Git.")
+                git.configure(self.project, "A", "a@test")
+                await check("Repositorio sin commits.")
+                with patch.object(git, "git_tree", side_effect=git.GitError("error")):
+                    await check("No se pudo leer el historial.")
+                git.git(self.project, "commit", "--allow-empty", "-qm", "root")
+                git.git(self.project, "branch", long_name)
+                app.w("spec-search").value = "imposible"
+                await pilot.pause()
+                self.assertFalse(app.listed)
+                for lang, show, back, status in (("es", "Árbol Git", "Especificaciones", "Integrada"),
+                                                 ("en", "Git tree", "Specifications", "Integrated")):
+                    app.prefs.language = lang
+                    app.poll()
+                    await pilot.pause(.2)
+                    button = app.w("toggle-git-tree")
+                    self.assertEqual(str(button.label), show)
+                    await pilot.click("#toggle-git-tree")
+                    await pilot.pause(.2)
+                    self.assertEqual(str(button.label), back)
+                    self.assertGreaterEqual(button.content_size.width, cell_len(back))
+                    history = app.w("git-history")
+                    self.assertLessEqual(history.size.width, 22)
+                    lines = [history.render_line(y).text for y in range(history.size.height)]
+                    self.assertIn(status, "".join(lines))
+                    self.assertEqual("".join(lines).replace(" ", "").count(long_name), 2)
+                    self.assertEqual(app.w("git-scroll").max_scroll_x, 0)
+                    await pilot.press("enter")
+                    self.assertTrue(app.w("catalog").display)
+
+    async def test_git_tree_tab_and_page(self):
+        import shutil
+        app = self.catalog_app(102)
+        write_change(self.other, "otro")
+        folder = self.project / "openspec/changes"
+        (folder / "cambio-101/design.md").write_text("# Diseño original")
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#changes")
+            app.w("spec-search").value = "cambio"
+            await pilot.pause()
+            app.select("changes/cambio-101")
+            await pilot.press("down")
+            await pilot.click("#next")
+            table = app.w("specs")
+            self.assertEqual(table.highlighted_option.id, "changes/cambio-102")
+            before = table.scroll_y, app.last["map"], app.last["markdown"]
+            self.assertEqual(before[2][1].name, "design.md")
+            await pilot.click("#toggle-git-tree")
+            app.open_project(self.other)
+            await pilot.pause()
+            self.assertTrue(app.w("catalog").display)
+            self.assertEqual(app.current.title, "otro")
+            await pilot.press("ctrl+pageup")
+            self.assertTrue(app.w("git-scroll").display)
+            self.assertEqual(app.last["markdown"], before[2])
+            await pilot.press("enter")
+            self.assertEqual((app.category, app.active_page.query), ("changes", "cambio"))
+            self.assertEqual(table.highlighted_option.id, "changes/cambio-102")
+            self.assertEqual((table.scroll_y, app.last["map"], app.last["markdown"]), before)
+            await pilot.pause(.2)
+            await pilot.click("#toggle-git-tree")
+            for n in (101, 102):
+                shutil.rmtree(folder / f"cambio-{n}")
+            app.poll()
+            await pilot.pause(.2)
+            await pilot.press("enter")
+            self.assertTrue(app.w("catalog").display)
+            self.assertEqual(table.option_count, 100)
+            self.assertEqual(app.w("map").selected, 0)
+            self.assertEqual(table.highlighted_option.id, app.key)
+            self.assertEqual(app.key, "changes/cambio-001")
+
+    async def test_git_tree_toggle_while_loading(self):
+        import threading
+        write_change(self.project)
+        app = self.app()
+        gate = threading.Event()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            with patch.object(git, "git_tree", side_effect=lambda *a, **kw: gate.wait(4) and None):
+                try:
+                    await pilot.click("#toggle-git-tree")
+                    self.assertTrue(app.w("git-scroll").display)
+                    self.assertFalse(app.w("catalog").display)
+                    self.assertFalse(app.w("map-scroll").display)
+                    for name in ("specs", "spec-search", "changes", "map-scroll"):
+                        self.assertNotIn(app.w(name), app.screen.focus_chain)
+                    self.assertIsNotNone(app.tree_request)
+                    await pilot.pause(.2)
+                    await pilot.press("enter")
+                    self.assertTrue(app.w("catalog").display)
+                    self.assertTrue(app.w("map-scroll").display)
+                    self.assertIsNone(app.tree_request)
+                finally:
+                    gate.set()
+
     async def test_search_categories_and_tabs(self):
         write_change(self.project, "entrega-rapida")
         archived = write_change(self.project, "archive/2026-03-01-pedidos")

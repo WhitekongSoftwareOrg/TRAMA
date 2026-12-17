@@ -23,6 +23,9 @@ class ProjectTab:
     category: str = "all"
     query: str = ""
     deleted_search: tuple[str, str] | None = None
+    git_tree: bool = False
+    catalog_cursor: str = ""
+    catalog_scroll: tuple = (0, 0)
     doc: int = 0
     session: str = ""
     read_session: str = ""
@@ -274,11 +277,32 @@ class Workspace:
             self.pages.append(ProjectTab(session=agent.name))
         self.switch_tab(index, remember=False)
 
+    def remember_catalog(self):
+        tab = self.active_page
+        table = self.w("specs")
+        option = table.highlighted_option
+        tab.catalog_cursor = option.id if option else ""
+        tab.catalog_scroll = table.scroll_y, self.w("map-scroll").scroll_y
+
+    def restore_catalog(self, tab):
+        if tab is not self.active_page or tab.git_tree:
+            return
+        table = self.w("specs")
+        if tab.catalog_cursor in self.last.get("spec-keys", ()):
+            table.highlighted = table.get_option_index(tab.catalog_cursor)
+            if self.view == "left":
+                table.scroll_to_highlight()
+                return
+            for widget, y in zip((table, self.w("map-scroll")), tab.catalog_scroll):
+                widget.scroll_to(y=y, animate=False, immediate=True)
+
     def remember_page(self):
         tab = self.active_page
         if tab.jobs:
             tab.key = self.w("job-search").value
             return
+        if self.project and not tab.git_tree:
+            self.remember_catalog()
         tab.path, tab.key, tab.doc, tab.category = self.project, self.key, self.doc, self.category
         tab.session = self.agent.name if self.agent else ""
         tab.view = self.view
@@ -334,6 +358,7 @@ class Workspace:
             self.layout_panels()
         else:
             self.focus_specs()
+        self.call_after_refresh(self.restore_catalog, tab)
         for id, y in zip(("reader", "right"), tab.scroll):
             self.w(id).scroll_to(y=y, animate=False, immediate=False)
 
@@ -438,6 +463,8 @@ class Workspace:
             self.w("tree" if name == "files" else "service-list").focus()
         elif self.agent:
             self.terminal.focus()
+        elif tab.git_tree:
+            self.w("toggle-git-tree").focus()
         elif self.w("specs").display:
             self.w("specs").focus()
 
