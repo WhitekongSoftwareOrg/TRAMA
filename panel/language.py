@@ -184,6 +184,7 @@ EN = {
     "Elegir carpeta  →":"Choose folder  →",
     "Las sesiones siguen abiertas al salir de Trama.":"Agent sessions keep running when you leave Trama.",
     "ESPECIFICACIONES":"SPECIFICATIONS", "＋ Nueva especificación":"＋ New specification",
+    "Pendientes":"Pending", "Sin cambios pendientes.":"No pending changes.",
     "Todas":"All", "Cambios":"Changes", "Vigentes":"Current", "↑ Subir":"↑ Push",
     "Modificar":"Modify", "Desarrollar":"Develop", "Retomar":"Resume", "Crear una especificación":"Create a specification",
     "Cerrar":"Close", "ACTIVIDAD":"ACTIVITY", "PROGRESO":"PROGRESS", "F2 Especificaciones":"F2 Specifications",
@@ -279,9 +280,10 @@ class Language:
         self.w("create").label = self.tr("＋ Nueva  N" if compact else "Nueva especificación")
         self.w("files-label").update(self.tr("ARCH.") if narrow else "▸  " + self.tr("ARCHIVOS"))
         for name, full, short in (
-            ("all", "Todas", "Todo" if compact else None),
-            ("changes", "Cambios", "Plan" if compact else None),
-            ("base", "Vigentes", "Base" if compact else None),
+            ("all", "Todas", None),
+            ("changes", "Cambios", None),
+            ("base", "Vigentes", None),
+            ("pending", "Pendientes", None),
             ("tree-branch", "Rama", None),
             ("tree-project", "Proyecto", "Proy." if narrow else None),
             ("dev-ports", "Desarrollo", "Des." if short_ports else None),

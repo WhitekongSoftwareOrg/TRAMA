@@ -140,6 +140,8 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 
 - **Sin especificaciones vigentes.** Usa **R · Revisar con Codex**. La revisión de solo lectura busca comportamientos que ya estén implementados. Trama comprueba las evidencias y valida los documentos en una carpeta temporal antes de añadirlos. Revisa el resultado antes de publicarlo.
 
+En **Pendientes** verás los cambios con estado **Pendiente**, incluso si aún no tienen plan. Por ejemplo, si `reservar-butacas` y `cancelar-reserva` tienen 0/3 tareas completadas y el agente ya trabaja en el segundo, solo aparece el primero. El segundo está **En curso** y puedes consultarlo en **Cambios**.
+
 | Crear con referencias | Importar una base existente |
 | --- | --- |
 | [![Formulario con un plano y un PDF de ejemplo](docs/adjuntos.png)](docs/adjuntos.png) | [![Revisión de una carpeta sin especificaciones](docs/revision.png)](docs/revision.png) |

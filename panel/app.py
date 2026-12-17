@@ -13,7 +13,7 @@ from textual import on
 from textual.app import App
 from textual.binding import Binding
 from textual.css.scalar import Scalar
-from textual.containers import Vertical, Horizontal, VerticalScroll, Center
+from textual.containers import Vertical, Horizontal, Grid, VerticalScroll, Center
 from textual.widgets import Button, Input, Link, Static
 
 from . import specs, repository as git
@@ -160,10 +160,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 yield Static("ESPECIFICACIONES", id="specs-label", classes="section")
                 yield Button("Nueva especificación", id="create", classes="cta")
                 yield Static("", id="source", markup=False)
-                with Horizontal(classes="view-tabs", id="filters"):
+                with Grid(classes="tabs", id="filters"):
                     yield Button("Todas", id="all")
                     yield Button("Cambios", id="changes")
                     yield Button("Vigentes", id="base")
+                    yield Button("Pendientes", id="pending")
                 yield Input(id="spec-search")
                 yield Static("", id="spec-header")
                 yield SpecList(id="specs")
@@ -271,7 +272,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.labels = {}
         for id in ("home", "settings", "quit", "add", "first", "create", "edit", "develop", "resume",
                    "close-dead", "upload", "begin", "projects-label",
-                   "first-copy", "hint", "specs-label", "activity-label", "progress-head",
+                   "all", "changes", "base", "pending", "first-copy", "hint", "specs-label", "activity-label", "progress-head",
                    "copy-shell", "paste-shell", "hide-shell",
                    "files-label", "no-files", "services-label", "dev-ports", "all-ports", "clone", "free", "no-recent"):
             widget = self.w(id)
@@ -358,9 +359,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         compact = not home and self.w("work").has_class("compact")
         if compact != self.last.get("compact"):
             self.w("create").label = self.tr("＋ Nueva  N" if compact else "Nueva especificación")
-            self.w("base").label = self.tr("Base" if compact else "Vigentes")
-            self.w("all").label = self.tr("Todo" if compact else "Todas")
-            self.w("changes").label = self.tr("Plan" if compact else "Cambios")
             self.last["compact"] = compact
         self.layout_bar()
         reading = self.agent and not independent and self.current
@@ -676,13 +674,15 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.filter_specs()
 
     def in_category(self, item):
+        if self.category == "pending":
+            return item.kind != "specs" and self.state(item) == "Pendiente"
         return self.category == "all" or (item.kind == "specs") == (self.category == "base")
 
     def filter_specs(self):
         item = self.current
         if item:
             self.key = item.key
-            if not self.in_category(item):
+            if self.category != "pending" and not self.in_category(item):
                 self.category = "all"
         if self.category == "all":
             category = sorted(self.items, key=self.catalog_order)
@@ -779,8 +779,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.change("welcome-title", title)
         self.change("welcome-text", description)
         states, index = self.render_spec_table(item)
-        self.change("empty-list", "Sin coincidencias." if self.no_matches else "Sin especificaciones vigentes." if self.category == "base" else "Aún no hay cambios.")
-        for category in ("all", "base", "changes"):
+        empty = {"base": "Sin especificaciones vigentes.", "pending": "Sin cambios pendientes."}
+        self.change("empty-list", "Sin coincidencias." if self.no_matches else empty.get(self.category, "Aún no hay cambios."))
+        for category in ("all", "base", "changes", "pending"):
             self.w(category).set_class(self.category == category, "selected")
         grid = ([s.key for s in self.listed], states, index)
         if grid != self.last.get("map"):
@@ -1190,7 +1191,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.agent = agent
         if not agent.independent:
             self.key = agent.key
-            self.category = "all"
+            if self.category != "pending":
+                self.category = "all"
         self.view = "main"
         self.terminal.connect(self.mux, agent.name)
         self.show(close_dead=False)
@@ -1373,7 +1375,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             case "tree-branch" | "tree-project":
                 self.active_page.original = id == "tree-project"
                 self.arrange_sidebars()
-            case "all" | "base" | "changes":
+            case "all" | "base" | "changes" | "pending":
                 self.category = id
                 self.agent = None
                 if self.current and not self.in_category(self.current):
