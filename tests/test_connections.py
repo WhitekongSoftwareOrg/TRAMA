@@ -415,6 +415,12 @@ class Lifecycle(Clients, unittest.IsolatedAsyncioTestCase):
                         for left, right in zip(buttons, buttons[1:]):
                             self.assertLessEqual(left.region.right, right.region.x)
                         self.assertLessEqual(buttons[-1].region.right, width)
+                        footer, bell = app.w("footer"), app.w("agent-alert")
+                        self.assertTrue(bell.is_on_screen)
+                        self.assertTrue(footer.region.contains_region(bell.region))
+                        for button in footer.children:
+                            if button is not bell and button.can_focus and button.display:
+                                self.assertLessEqual(button.region.right, bell.region.x)
                         if context == "project":
                             for name in ("git-base", "update-base", "settings"):
                                 self.assertIn(app.w(name), buttons)

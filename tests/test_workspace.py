@@ -576,11 +576,14 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                 app.unread['question'] = paths[-1].name
                 app.draw_alerts()
                 await pilot.pause()
-                self.assertLess(strip.size.width, width)
+                self.assertEqual(strip.size.width, width)
                 for size in ((148, 38), (80, 24), (148, 38)):
                     await pilot.resize_terminal(*size)
                     await pilot.pause()
-                    controls = ['prev-tab', 'tabstrip', 'next-tab', 'new-tab', 'agent-alert']
+                    bell = app.w('agent-alert')
+                    self.assertTrue(bell.is_on_screen)
+                    self.assertTrue(app.w('footer').region.contains_region(bell.region))
+                    controls = ['prev-tab', 'tabstrip', 'next-tab', 'new-tab']
                     regions = [app.w(name).region for name in controls]
                     for region in regions:
                         self.assertGreater(region.width, 0)

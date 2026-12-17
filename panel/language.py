@@ -1,5 +1,9 @@
 """Trama interface copy. Project documents and terminal output are never translated."""
 EN = {
+    "Avisos":"Alerts", "F11 Abrir pendiente":"F11 Open pending alert",
+    "Buscar por aviso, agente, proyecto o especificación…":"Search alerts, agents, projects or specifications…",
+    "Todavía no hay avisos":"No alerts yet", "Sin avisos coincidentes":"No matching alerts",
+    "El destino del aviso ya no está disponible.":"This alert’s destination is no longer available.",
     ("Ayuda a programar una tarea en Trama. Espera a que la persona explique el encargo. "
      "No lo ejecutes. Pregunta solo por lo que falte para concretar instrucciones, "
      "directorio, fecha futura y zona horaria. Para repetir, concreta el primer inicio "

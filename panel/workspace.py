@@ -25,6 +25,7 @@ class ProjectTab:
     deleted_search: tuple[str, str] | None = None
     doc: int = 0
     session: str = ""
+    read_session: str = ""
     view: str = "main"
     files: bool = False
     services: bool = False
@@ -378,7 +379,7 @@ class Workspace:
             self.pages.append(ProjectTab())
         self.switch_tab(min(self.page - int(index < self.page), len(self.pages) - 1), remember=False)
 
-    def open_project(self, path, agent=None):
+    def open_project(self, path, agent=None, *, read_key="", read_session=""):
         if agent and agent.standalone:
             self.open_free_tab(agent)
             return
@@ -399,11 +400,18 @@ class Workspace:
         elif self.at_home:
             self.pages.pop(self.page)
             index -= int(self.page < index)
-        if agent:
+        if read_key:
+            self.pages[index].session = ""
+            self.pages[index].key = read_key
+            self.pages[index].read_session = read_session
+            self.pages[index].view = "main"
+        elif agent:
             self.pages[index].session = agent.name
             self.pages[index].view = "main"
         self.store.add(path)
         self.switch_tab(index, remember=False)
+        if read_key:
+            self.select(read_key, resume=False)
 
     def action_files(self):
         self.toggle_side("files")

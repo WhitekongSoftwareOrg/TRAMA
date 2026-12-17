@@ -184,13 +184,13 @@ ModalScreen { align: center middle; background: $ink 70%; }
 #free-folder OptionList#free-destination { height: auto; max-height: 10; }
 #free-folder Button { width: 100%; }
 #free-folder .muted { margin-bottom: 0; }
-#session-history { width: 98; height: 90%; max-height: 46; padding: 1 2; }
-#session-head { height: 1; margin-bottom: 1; }
-#session-head .heading { width: 1fr; }
-#session-count { width: auto; color: $muted; }
-#session-results { height: 1fr; }
-#session-empty { height: 1fr; text-align: center; content-align: center middle; color: $muted; }
-#session-help { margin-top: 1; color: $muted; }
+#session-history, #alert-history { width: 98; height: 90%; max-height: 46; padding: 1 2; }
+#session-head, #alert-head { height: 1; margin-bottom: 1; }
+#session-head .heading, #alert-head .heading { width: 1fr; }
+#session-count, #alert-count { width: auto; color: $muted; }
+#session-results, #alert-results { height: 1fr; }
+#session-empty, #alert-empty { height: 1fr; text-align: center; content-align: center middle; color: $muted; }
+#session-help, #alert-help { margin-top: 1; color: $muted; }
 #port-filter #dev-ports { width: 3fr; }
 #port-filter #all-ports { width: 2fr; }
 #new-spec { height: 26; width: 97; padding: 0 2; }
@@ -248,8 +248,8 @@ MarkdownEditor.confirming #markdown-confirm { display: block; }
 #tab-line { height: 3; background: $soft; }
 #tabstrip { width: 1fr; height: 3; }
 #tab-line Button { height: 1; margin: 1 0; width: 4; min-width: 3; padding: 0; background: $soft; color: $muted; }
-#tab-line #agent-alert { width: auto; max-width: 46%; padding: 0 1; background: $glow; }
-#tab-line #agent-alert:hover, #tab-line #agent-alert:focus { background: $line; }
+#footer #agent-alert { dock: right; width: auto; min-width: 5; margin-left: 1; padding: 0 1; background: $glow; }
+#footer #agent-alert:hover, #footer #agent-alert:focus { background: $line; }
 #tools #leave { color: $accent; background: $glow; }
 #tools #leave:hover, #tools #leave:focus { background: $line; }
 #tab-line #new-tab { color: $ink; background: $accent; }

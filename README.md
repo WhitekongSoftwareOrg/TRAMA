@@ -241,12 +241,12 @@ Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina su proce
 
 **F5** abre o retoma la shell del proyecto. En **F9 → Apertura de la terminal** elige **Vista central** (inicial) o **Panel inferior** para [consultar un documento o una conversación mientras ejecutas comandos](docs/manual.md#terminal-y-sesiones-libres). Cerrar la pestaña de un proyecto mantiene sus agentes en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
 
-![Un agente trabaja en las reservas mientras otro solicita una decisión sobre la lista de espera](docs/avisos.png)
+La **campana 🔔** del pie muestra el número de sesiones pendientes y se vuelve azul si hay preguntas. Haz clic o enfócala y pulsa **Intro** para buscar los avisos de esta ejecución, incluidos los ya atendidos. Elige una fila con las flechas e **Intro** o con un clic. **Esc** cierra el visor sin atender ningún aviso.
 
 | Indicador | Qué está pasando |
 | --- | --- |
 | ⠋ Trabajando | El indicador de la lista y el botón **Retomar** se animan mientras el agente trabaja. |
-| ? Responder | Hay una pregunta o una aprobación pendiente. Pulsa **F11** o el aviso azul para ir a esa sesión. Las preguntas tienen prioridad sobre los resultados. |
+| ? Responder | Hay una pregunta o una aprobación pendiente. Pulsa **F11** para ir directamente a esa sesión. Las preguntas tienen prioridad sobre los resultados. |
 | ✓ Turno listo | El agente ha terminado de responder. Puede quedar trabajo en la especificación. |
 | En revisión | Todas las tareas están marcadas y el cambio sigue sin archivar. |
 | ✓ Hecha | El cambio está archivado en OpenSpec. |

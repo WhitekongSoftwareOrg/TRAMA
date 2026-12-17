@@ -996,7 +996,10 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
         app = self.footer_app()
         async with app.run_test(size=(120, 34)) as pilot:
             await pilot.pause()
-            buttons = list(app.query("#footer Button"))
+            bell = app.w("agent-alert")
+            self.assertTrue(bell.is_on_screen)
+            self.assertEqual(bell.label.plain, "🔔 0")
+            buttons = [b for b in app.query("#footer Button") if b is not bell]
             self.assertEqual([b.id for b in buttons if b.display], ["show-history"])
             self.assertEqual(app.w("show-history").label.plain, "↩ F3 Sesiones")
             self.assertIn("A Carpeta  C Clonar  S Recientes", app.w("keys").render_line(0).text)
@@ -1039,7 +1042,8 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                         await pilot.pause()
                         footer = app.w("footer")
                         self.assertEqual(footer.region.height, 1)
-                        buttons = [b for b in footer.query("Button") if b.display]
+                        bell = app.w("agent-alert")
+                        buttons = [b for b in footer.query("Button") if b.display and b is not bell]
                         end = 0
                         for button, shortcut, name in zip(buttons, shortcuts, names, strict=True):
                             self.assertEqual(button.region.y, footer.region.y)
@@ -1053,7 +1057,8 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                                 self.assertEqual(rendered, f"{shortcut} {name}")
                         keys = app.w("keys")
                         self.assertGreater(keys.region.x, end)
-                        self.assertLessEqual(keys.region.right, width)
+                        self.assertLessEqual(keys.region.right, bell.region.x)
+                        self.assertLessEqual(bell.region.right, width)
                         self.assertEqual(keys.render_line(0).text.strip(), hint)
 
     async def test_footer_selection(self):

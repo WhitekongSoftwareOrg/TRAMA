@@ -34,8 +34,8 @@ from .agent_control import Control
 from .agent_review import Links
 from .connection_ui import ConnectionButton, ConnectionPanel
 from .scenery import Scenery, GlassColumn, GlassRow, GlassCenter, GlassLabel, GlassList
-from .recent import RecentPanel, SessionHistory
-from .activity import Activity
+from .recent import AlertHistory, RecentPanel, SessionHistory
+from .activity import Activity, AlertNotification
 from .progress import Progress
 from .watch import archives
 
@@ -48,6 +48,10 @@ FOOTER_ACTIONS = {
     "show-files": ("◫", "F7 Archivos"),
     "show-services": ("↔", "F12 Servicios"),
 }
+
+
+class AlertBell(Button):
+    FOCUS_ON_CLICK = False
 
 
 class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Progress, App):
@@ -141,7 +145,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             yield Button("›", id="next-tab")
             yield Button("＋", id="new-tab", tooltip="Ctrl+T")
             yield Button("Alt+J", id="jobs")
-            yield Button("", id="agent-alert")
         yield Static("", id="git-note", markup=False)
         with Vertical(id="job-panel"):
             yield Static("Tareas programadas", id="job-title", classes="heading")
@@ -287,6 +290,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 yield Button("", id=id)
             yield Static("", id="keys")
             yield Static("", id="credit", markup=False)
+            yield AlertBell("🔔", id="agent-alert", name=self.tr("Avisos"))
 
     async def on_mount(self):
         self.terminal = self.w("terminal")
@@ -333,7 +337,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         await self.control.close()
         await self.connections.close()
         self.sync_terminal(None)
-        self.alert_pool.shutdown(wait=False, cancel_futures=True)
+        await self.close_alerts()
         self.activity_pool.shutdown(wait=False, cancel_futures=True)
         self.history_pool.shutdown(wait=False, cancel_futures=True)
         self.store.db.close()
@@ -455,7 +459,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.w("brand").display = available >= 122
 
     def layout_footer(self, reading, hint):
-        available = self.size.width - self.w("footer").styles.padding.width
+        bell = self.w("agent-alert")
+        bell_width = max(5, cell_len(str(bell.label)) + bell.styles.padding.width)
+        bell.styles.width = bell_width
+        available = self.size.width - self.w("footer").styles.padding.width - bell_width - bell.styles.margin.width
         labels = {}
         for id, (icon, label) in FOOTER_ACTIONS.items():
             button = self.w(id)
@@ -469,6 +476,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         credit = self.w("credit")
         if credit.display:
             available -= cell_len(str(credit.content)) + 1
+        # Shorten the document hint before abbreviating the main actions.
+        full_width = sum(map(cell_len, labels.values()))
+        if hint.startswith("N Crear ") and full_width + cell_len(self.tr(hint)) > available:
+            hint = "N · M · D"
         self.change("keys", hint)
         hint_width = cell_len(self.last["keys"])
         keys = {id: label.partition(" ")[0] for id, label in labels.items()}
@@ -531,6 +542,14 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             return "Espera respuesta"
         return item.state(any(a.name in self.working for a in self.linked(item)))
 
+    def resume_agent(self, item):
+        name = self.active_page.read_session
+        if name:
+            for agent in self.linked(item):
+                if agent.name == name:
+                    return agent
+        return self.preferred_agent(item)
+
     def catalog_order(self, item):
         # Use OpenSpec progress before transient agent badges or translation.
         progress = item.state()
@@ -576,7 +595,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if self.w("left").display:
             self.w("specs").refresh_spinners()
         if not self.agent and self.current:
-            agent = self.preferred_agent(self.current)
+            agent = self.resume_agent(self.current)
             if agent and agent.name in self.working:
                 self.w("resume").label = frame + " " + self.tr("Retomar")
 
@@ -908,7 +927,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if self.agent:
             return
         self.change("spec-title", item.title)
-        agent = self.preferred_agent(item)
+        agent = self.resume_agent(item)
         linked = bool(agent)
         if agent:
             badge = self.agent_badge(agent)
@@ -1024,6 +1043,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         return {"entry": item.key, "document": document, "origin": item.origin(root)}
 
     def select(self, key, *, resume=True, keep_list=False, document=0):
+        if key != self.key:
+            self.active_page.read_session = ""
+        elif self.agent and not self.agent.independent:
+            self.active_page.read_session = self.agent.name
         self.agent = None
         if not keep_list:
             self.view = "main"
@@ -1325,9 +1348,18 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.poll()
         self.terminal.focus()
 
+    def on_click(self, event):
+        # Textual's native toast holds the notification through both click and expiry.
+        notification = getattr(event.widget, "_notification", None)
+        if isinstance(notification, AlertNotification):
+            event.stop()
+            self.activate_alert(notification.alert_id)
+
     def paint(self):
         if not self.is_running or not self.terminal.is_attached:
             return
+        if self.deferred_alerts and len(self.screen_stack) == 1:
+            self.activate_alert(self.deferred_alerts.pop(0))
         if self.at_home and self.history_scan and self.history_scan.done():
             self.finish_history()
         if not self.terminal.is_attached or len(self.screen_stack) != 1 or not self.w("center").display:
@@ -1592,7 +1624,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 self.screen.set_focus(console)
                 await self.action_system_paste()
             case "agent-alert":
-                self.action_alert()
+                if len(self.screen_stack) == 1:
+                    self.push_screen(AlertHistory(), self.open_alert_target)
             case "schedule":
                 self.schedule_conversation()
             case "jobs":
@@ -1655,7 +1688,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             case "leave" | "show-specs":
                 self.action_specs()
             case "resume":
-                if self.current and (agent := self.preferred_agent(self.current)):
+                if self.current and (agent := self.resume_agent(self.current)):
                     self.connect(agent)
             case "close-dead":
                 if self.agent and self.terminal.dead:

@@ -45,7 +45,7 @@ VIEWS = {
     "sessions": {
         "session.start": "@free free free-tool free-destination",
         "history.search": "session-search session-results", "session.resume": "resume",
-        "session.close": "close-dead", "alert.open": "@alert agent-alert",
+        "session.close": "close-dead", "alert.open": "@alert",
         "terminal.input": "Console.key", "terminal.focus": "Console.click",
         "terminal.scroll": "Console.wheel", "clipboard.copy": "copy-terminal copy-shell",
         "clipboard.paste": "@system_paste paste-terminal paste-shell paste-input",
@@ -78,11 +78,13 @@ def missing_controls(bindings):
     for path in (ROOT / "panel").glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") in {
-                    "Button", "IssueButton", "ConnectionButton", "Input", "OptionList", "GlassList", "SpecList",
+                    "Button", "IssueButton", "ConnectionButton", "AlertBell", "Input", "OptionList", "GlassList", "SpecList",
                     "Select", "Checkbox", "TextArea", "Link", "FileTree"}:
                 actual.update(k.value.value for k in node.keywords if k.arg == "id" and isinstance(k.value, ast.Constant))
-    # Read-only invitation and decisions made exclusively by the local operator.
-    return actual - covered - {"invitation", "@agent_links", "agent-links", "revoke-link", "renew-link", "allow-once"}
+    # Read-only invitation, local-only decisions, and the cross-project alert history.
+    local_only = {"invitation", "@agent_links", "agent-links", "revoke-link", "renew-link", "allow-once",
+                  "agent-alert", "alert-search", "alert-results"}
+    return actual - covered - local_only
 
 
 class Inventory(unittest.TestCase):
