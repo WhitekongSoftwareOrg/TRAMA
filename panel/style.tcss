@@ -125,6 +125,9 @@ ModalScreen { align: center middle; background: $ink 70%; }
 .dialog Input { margin-bottom: 1; border: tall $line; background: $ink; }
 .dialog Input:focus { border: tall $accent; }
 #dirs > .option-list--option { padding: 0 1; }
+#free-folder { height: auto; }
+#free-folder OptionList { height: auto; max-height: 10; margin-top: 1; }
+#free-folder .muted { margin-bottom: 0; }
 #session-history { width: 98; height: 90%; max-height: 46; padding: 1 2; }
 #session-head { height: 1; margin-bottom: 1; }
 #session-head .heading { width: 1fr; }

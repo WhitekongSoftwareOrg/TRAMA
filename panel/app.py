@@ -16,7 +16,7 @@ from . import specs, repository as git
 from .git_ui import GitPanel
 from .agents import Store, Tmux
 from .attachments import prepare_inputs
-from .widgets import Folder, NewSpec, Map, Console, Document, short
+from .widgets import Folder, FreeSessionFolder, NewSpec, Map, Console, Document, short
 from .clipboard import Clipboard
 from .workspace import Workspace, ProjectTab, TabStrip, Divider, FileTree
 from .preferences import Preferences, TOOLS
@@ -829,10 +829,16 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.push_screen(SessionHistory(), lambda entry: self.resume_recent(entry) if entry else None)
 
     def action_shell(self):
-        self.open_independent("shell")
+        self.open_independent("shell", self.project)
 
     def action_free(self):
-        self.open_independent("free")
+        if len(self.screen_stack) != 1:
+            return
+        if self.project is None:
+            self.open_independent("free", self.free_root)
+            return
+        self.push_screen(FreeSessionFolder(self.project, self.free_root),
+                         lambda path: self.open_independent("free", path) if path else None)
 
     def action_baseline(self):
         if not self.project or self.agent or self.busy or len(self.screen_stack) != 1:
@@ -841,16 +847,18 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if (self.current or specs.read_only(self.project, self.items)
                 or any(s.kind == "specs" for s in self.items)):
             return
-        self.open_independent("baseline")
+        self.open_independent("baseline", self.project)
 
     def warn_permissions(self, name):
         message = self.tr("No se pudieron verificar los permisos totales. {agent} usará sus permisos habituales.")
         self.notify(message.format(agent=name), severity="warning", timeout=8)
 
-    def open_independent(self, mode):
-        if (not self.project and mode != "free") or len(self.screen_stack) != 1:
+    def open_independent(self, mode, folder):
+        if folder is None or len(self.screen_stack) != 1:
             return
         try:
+            if mode == "free" and (not folder.is_dir() or not os.access(folder, os.R_OK | os.X_OK)):
+                raise OSError(self.tr("Carpeta no disponible") + " · " + str(folder))
             if mode in ("shell", "baseline"):
                 current = next((a for a in self.local_agents if a.mode == mode
                                 and a.name in self.mux.sessions()), None)
@@ -858,7 +866,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     self.connect(current)
                     return
             tool = {"shell": "shell", "baseline": "codex"}.get(mode, self.prefs.tool)
-            folder = self.free_root if mode == "free" else self.project
             name = self.mux.start(folder, mode, "", tool=tool, language=self.prefs.language,
                                   full_permissions=mode == "free" and self.prefs.full_permissions)
             self.store.remember(name, folder, mode, "", [], tool)

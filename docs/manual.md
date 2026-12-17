@@ -58,7 +58,8 @@ Al añadir una carpeta o clonar un proyecto sin especificaciones, pulsa [**Revis
 
 - **F5 Terminal** abre el intérprete de comandos del sistema en la raíz del proyecto. Si ya hay una terminal abierta en ese proyecto, la retoma. Escribe `exit` para terminarla.
 - Cada pulsación de **＋ Sesión libre** o **Ctrl+N** abre una pestaña independiente con el agente seleccionado en F9. Puedes hacerlo desde el inicio, un proyecto u otra sesión. El título indica el agente y un identificador breve.
-- El directorio inicial es la raíz de la instalación de Trama (`~/.local/opt/trama` si usaste el instalador). Al ejecutar desde el código fuente se usa la raíz de esa copia. El agente puede editar ese directorio según sus permisos. Trama no lo registra como proyecto ni crea una rama.
+- Desde un proyecto, elige **Proyecto actual** para usar su raíz, aunque la propuesta tenga su propia copia de trabajo, o **Carpeta de Trama** para usar la instalación. Puedes elegir con un clic o con las flechas e **Intro**. **Esc** cancela la apertura.
+- Desde Inicio u otra sesión libre se usa directamente la carpeta de Trama (`~/.local/opt/trama` si usaste el instalador o la raíz de la copia si ejecutas el código fuente). El agente puede editar la carpeta de destino según sus permisos. Abrir la sesión no registra un proyecto ni crea una rama.
 - Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina esa sesión de tmux, incluso si el agente sigue trabajando. El historial que haya guardado el agente sigue disponible en **F3**. Al reanudarlo se abre una sesión nueva.
 - Si sales de Trama con las pestañas libres abiertas, vuelven al arrancar mientras sus procesos sigan vivos. Las sesiones anteriores a esta actualización están disponibles en **F3** sin abrir pestañas automáticamente.
 
