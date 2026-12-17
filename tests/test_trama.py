@@ -833,7 +833,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             await pilot.press("end", "enter")
             await pilot.click("#next")
             document = app.last["markdown"]
-            self.assertEqual(document[:2], ("changes/cambio-100", 1))
+            self.assertEqual((document[0], app.doc), ("changes/cambio-100", 1))
             write_change(self.project, "cambio-000")
             app.poll()
             self.assertEqual(app.last["markdown"], document)
@@ -863,14 +863,16 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause()
                 app.working.add("busy")
                 app.poll()
-                self.assertFalse(app.spinning_rows)
+                self.assertFalse(app.w("specs").spinners)
                 await pilot.press("end", "enter")
                 widget = app.w("specs")
                 self.assertIsNone(app.agent)
                 self.assertEqual(widget.highlighted, 1)
                 app.animate_work()
                 self.assertIn("Anterior", widget.options[0].prompt.plain)
-                self.assertIn(app.frames[app.spin_index], widget.options[1].prompt.plain)
+                self.assertIn(1, widget.spinners)
+                self.assertTrue(any(app.frames[app.spin_index] in widget.render_line(y).text
+                                    for y in range(widget.size.height)))
                 await pilot.press("down")
                 app.working.clear()
                 app.poll()
@@ -992,7 +994,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     await pilot.press("end", "up", "enter")
                     await pilot.click("#next")
                     document = app.last["markdown"]
-                    self.assertEqual(document[:2], ("changes/cambio-200", 1))
+                    self.assertEqual((document[0], app.doc), ("changes/cambio-200", 1))
                     await pilot.press("f4")
                     self.assertTrue(app.w("right").display)
                     viewport = app.w("map-scroll")
@@ -1174,7 +1176,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     cli.chmod(0o600)
                     with patch.dict(os.environ, PATH=str(self.home)):
                         if mode == "free":
-                            app.open_independent(mode, self.project)
+                            app.open_independent(mode, self.project, tool)
                         else:
                             await app.launch(mode, "Ejemplo")
                     cli.chmod(0o700)
@@ -1344,14 +1346,14 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             await pilot.click("#map", offset=(2, 0))
             self.assertEqual(app.key, "changes/cobros")
             self.assertEqual(app.w("specs").highlighted, 1)
-            self.assertEqual(app.last["map"][1], 1)
+            self.assertEqual(app.w("map").selected, 1)
             self.assertEqual(app.w("body").source, "Pago en efectivo")
             await pilot.click("#next")
             field.value = "pago en"
             await pilot.pause()
             self.assertEqual((app.key, app.doc), ("changes/cobros", 1))
             self.assertEqual(app.w("specs").highlighted, 0)
-            self.assertEqual(app.last["map"][1], 0)
+            self.assertEqual(app.w("map").selected, 0)
 
     async def test_search_empty_and_reset(self):
         write_change(self.project, "envios")
@@ -1371,19 +1373,19 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.last["welcome-title"], "Sin coincidencias.")
                 self.assertEqual(app.w("specs").option_count, 0)
                 self.assertFalse(app.w("map").display)
-                self.assertEqual(app.last["map"][:2], ([], None))
+                self.assertEqual((app.w("map").states, app.w("map").selected), ([], None))
                 self.assertIsNone(app.current)
                 self.assertEqual(app.key, "")
                 self.assertFalse(app.w("body").source)
                 self.assertNotIn("markdown", app.last)
                 self.assertFalse(app.w("detail").display)
-                self.assertEqual(app.last["tasks"], "")
+                self.assertFalse(app.w("tasks").children)
                 await pilot.press("n")
                 self.assertEqual(field.value, "xyzn")
                 await pilot.press("ctrl+a", *reset)
                 self.assertEqual([s.title for s in app.listed], ["envios", "pagos"])
                 self.assertTrue(app.w("map").display)
-                self.assertEqual(len(app.last["map"][0]), 2)
+                self.assertEqual(len(app.w("map").states), 2)
                 self.assertEqual(app.current.title, "envios")
                 self.assertIn("Archivo de salida", app.w("body").source)
             app.open_project(self.other)
@@ -1546,7 +1548,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             for category, count in (("changes", 2), ("base", 2), ("all", 4)):
                 await pilot.click("#" + category)
                 self.assertEqual(table.option_count, count)
-                self.assertEqual(len(app.last["map"][0]), count)
+                self.assertEqual(len(app.w("map").states), count)
                 for entry in app.listed:
                     self.assertEqual(table.highlighted_option.id, entry.key)
                     await pilot.press("down")
@@ -1634,7 +1636,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 widget.focus()
                 self.assertEqual(widget.highlighted, 0)
                 document = app.last["markdown"]
-                self.assertEqual(document, (branch.key, 1, "- [x] Finished work"))
+                self.assertEqual((document[0], app.doc, document[2]), (branch.key, 1, "- [x] Finished work"))
                 probe.return_value = git.Access("origin", heads={branch.name: plan.head})
                 await app.send_branch(plan).wait()
                 await wait_for_status()
@@ -1645,7 +1647,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.listed[1].key, branch.key)
                 self.assertEqual(app.current.key, branch.key)
                 self.assertEqual(app.last["markdown"], document)
-                self.assertEqual(app.last["map"][1], 1)
+                self.assertEqual(app.w("map").selected, 1)
                 self.assertIn("Sincronizada", app.last["specs"][1].plain)
                 await pilot.click("#map", offset=(0, 0))
                 self.assertEqual(app.current.title, "active")
@@ -1701,7 +1703,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(app.w("spec-header").display)
                 self.assertTrue(app.w("empty-list").is_on_screen)
                 self.assertEqual(str(app.w("empty-list").content), message)
-                self.assertEqual(app.last["map"][:2], ([], None))
+                self.assertEqual((app.w("map").states, app.w("map").selected), ([], None))
                 with patch.object(app, "select") as select:
                     await pilot.click("#map", offset=(0, 0))
                     select.assert_not_called()
@@ -1731,9 +1733,9 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     await pilot.pause()
                     self.assertEqual(app.category, "pending")
                     self.assertTrue(app.w("pending").has_class("selected"))
-                    self.assertEqual(app.w("filters").size.height, 2 if width < 40 else 1)
+                    self.assertEqual(app.w("filters").size.height, 6 if width < 40 else 3)
                     for i, button in enumerate(buttons):
-                        self.assertIn(labels[i], button.render_line(0).text)
+                        self.assertIn(labels[i], button.render_lines(button.outer_size.region)[1].text)
                         self.assertTrue(app.w("filters").region.contains_region(button.region))
                         self.assertFalse(any(button.region.overlaps(b.region) for b in buttons[:i]))
                     await pilot.click("#changes")
@@ -1770,7 +1772,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             app.resize_columns("left", 79)
             await pilot.pause()
             active = ["changes/" + n for n in ("alfa", "beta", "curso", "espera", "revision", "trabajo")]
-            all_keys = active + ["specs/ventas", "archive/hecha"]
+            all_keys = [active[i] for i in (0, 1, 3, 5, 2, 4)] + ["specs/ventas", "archive/hecha"]
             self.assertEqual(app.category, "all")
             self.assertEqual(app.last["spec-keys"], all_keys)
             for category, keys in (("pending", active[:2]), ("changes", active + ["archive/hecha"]),
@@ -1802,7 +1804,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual([s.key for s in app.listed], keys)
                     self.assertEqual(app.current.key, keys[0])
                     self.assertEqual(app.w("specs").option_count, len(keys))
-                    self.assertEqual(app.last["map"][0], [app.state(s) for s in app.listed])
+                    self.assertEqual(app.w("map").states, [app.state(s) for s in app.listed])
                     self.assertEqual(app.w("map").content.plain.strip(), "▣" + " ■" * (len(keys) - 1))
                     self.assertTrue(app.w(name).has_class("selected"))
                     if name == "base":

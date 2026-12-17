@@ -330,6 +330,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(Forge, "lookup", return_value=ReviewStatus("main",42,"open",head)) as lookup:
             async with app.run_test(size=(135,40)) as pilot:
                 app.open_project(p)
+                app.select(branch.key)
                 await pilot.pause(.4)
                 self.assertIn("│ reservar-butacas", app.last["trail-start"].plain)
                 self.assertIn(f"│ {branch.name} · desde develop", app.last["trail-start"].plain)
@@ -433,7 +434,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
                 app.comparisons[branch.name] = Comparison(review.url, branch.name, "main", "abc", "def", ("file",), True)
                 app.store.remember_review(app.forge, branch.name, review.url)
                 app.reviews[branch.name] = review
-                app.git_states[branch.name] = git.CatalogState("Sincronizada", "En main")
+                app.git_states[branch.name] = git.CatalogState("Sincronizada", "Fuera de main")
                 app.main_states[branch.name] = "Fuera de main"
                 table = app.w("specs")
                 for kind in ("changes", "archive"):

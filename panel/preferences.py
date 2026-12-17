@@ -68,7 +68,7 @@ class Preferences:
 
     def tool_for(self, mode):
         return {
-            "free": self.tool, "create": self.planning_tool, "edit": self.planning_tool,
+            "free": self.tool, "issue": self.tool, "create": self.planning_tool, "edit": self.planning_tool,
             "develop": self.development_tool, "resolve": self.conflict_tool,
             "baseline": "codex", "shell": "shell",
         }[mode]

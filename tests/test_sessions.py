@@ -637,7 +637,7 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
 
     async def test_free_session_without_active_project(self):
         app = self.app
-        app.prefs.tool, app.prefs.planning_tool = "pi", "claude"
+        app.prefs.tool, app.prefs.planning_tool = "codex", "claude"
         mux = self.mock_sessions("from-home", "from-free")
         async with app.run_test(size=(80, 24)) as pilot:
             app.open_project(self.project)
@@ -666,17 +666,17 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.agent.name, name)
                 self.assertIsNone(app.project)
                 self.assertEqual(len(app.pages), count + 1)
-            self.assertEqual(mux.start.call_args_list[0].kwargs["tool"], "claude")
+            self.assertEqual(app.prefs.planning_tool, "claude")
             self.assertEqual(app.pages[0].path, self.project)
             self.assertEqual([call.args[0] for call in mux.start.call_args_list],
                              [app.free_root, app.free_root])
             self.assertEqual([agent.project for agent in app.agents], [app.free_root, app.free_root])
-            self.assertEqual([call.kwargs["tool"] for call in mux.start.call_args_list], ["pi", "pi"])
-            self.assertEqual([agent.tool for agent in app.agents], ["pi", "pi"])
+            self.assertEqual([call.kwargs["tool"] for call in mux.start.call_args_list], ["claude", "claude"])
+            self.assertEqual([agent.tool for agent in app.agents], ["claude", "claude"])
 
     async def test_free_session_destinations(self):
         app = self.app
-        app.prefs.tool, app.prefs.planning_tool = "pi", "claude"
+        app.prefs.tool, app.prefs.planning_tool = "codex", "claude"
         other = self.root / "other"
         other.mkdir()
         git.configure(other, "Test", "test@example.org")
@@ -765,9 +765,9 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
             general.value = "claude"
             await pilot.click("#save-settings")
             await pilot.press("ctrl+n")
-            self.assertEqual(again.screen.query_one(Select).value, "pi")
+            self.assertEqual(again.screen.query_one(Select).value, "claude")
             saved = Preferences.load(again.store.home)
-            self.assertEqual((saved.tool, saved.free_tool), ("claude", "pi"))
+            self.assertEqual((saved.tool, saved.free_tool), ("claude", "claude"))
 
     async def test_restoring_pi_keeps_new_free_agent(self):
         app = self.app
@@ -1279,9 +1279,9 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
 
     async def test_port_tabs(self):
         app = self.app
-        ports = [(port, "TCP", "localhost", "") for port in (22, 3000, 5173)]
+        ports = [Listener(Endpoint(port, "TCP", "localhost")) for port in (22, 3000, 5173)]
         with patch("panel.services.listening_ports", return_value=ports), \
-                patch("panel.services.containers", return_value=[("web", "nginx", "Up", "8080->80")]):
+                patch("panel.services.containers", return_value=[Container("a"*64, "web", "nginx", "Up", "8080->80")]):
             async with app.run_test(size=(148, 38)) as pilot:
                 app.open_project(self.project)
                 await pilot.press("f12")
@@ -1293,11 +1293,11 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(app.w("services").display)
                     self.assertEqual(app.w("all-ports").has_class("selected"), show_all)
                     self.assertEqual(app.w("dev-ports").has_class("selected"), not show_all)
-                    listing = str(app.w("port-data").content)
+                    listing = " ".join(row.content.plain for row in app.w("port-rows").query(ServiceRow))
                     self.assertEqual("22 TCP" in listing, show_all)
                     self.assertIn("3000 TCP", listing)
                     self.assertIn("5173 TCP", listing)
-                    self.assertIn("web", str(app.w("docker-data").content))
+                    self.assertIn("web", app.w("docker-rows").query_one(ServiceRow).content.plain)
 
     async def test_settings_and_services(self):
         app = self.app
@@ -1393,6 +1393,8 @@ cat
                 for enabled in (True, True, False):
                     if app.prefs.full_permissions != enabled:
                         await pilot.press("f9")
+                        app.screen.query_one("#full-permissions").scroll_visible(animate=False)
+                        await pilot.pause()
                         await pilot.click("#full-permissions")
                         await pilot.click("#save-settings")
                     await pilot.press("ctrl+n", "enter")
@@ -1488,7 +1490,7 @@ cat
                 self.assertEqual([t.session for t in restored.pages if t.free], [second])
                 await pilot.pause()
                 restored.poll()
-                _, right, _ = restored.w("tabstrip").hits[1]
-                await pilot.click("#tabstrip", offset=(right-2,0))
+                _, _, close = restored.w("tabstrip").hits[1]
+                await pilot.click("#tabstrip", offset=(close.x + 1, close.y))
                 self.assertEqual(restored.mux.sessions(), {shell})
                 self.assertTrue(restored.at_home)

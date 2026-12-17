@@ -71,7 +71,7 @@ class TabStrip(Static):
             name = path.name if path else app.tr("Proyectos")
             if tab.jobs:
                 name = app.tr("Tareas programadas")
-            if tab.free or tab.jobs:
+            elif tab.free:
                 tool = TOOLS[agents[0].tool] if agents else app.tr("Cerrada")
                 if agents and agents[0].mode == "issue":
                     tool = app.tr("Incidencia")
@@ -362,7 +362,7 @@ class Workspace:
                 self.notify(self.tr(str(exc)), severity="error")
                 return
             self.next_history = 0
-        if tab.free or tab.jobs:
+        if tab.free:
             self.store.set_free_tab(tab.session, False)
         self.pages.pop(index)
         if not self.pages:

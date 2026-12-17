@@ -177,7 +177,7 @@ class NewSpec(ModalScreen[tuple]):
         with Vertical(classes="dialog", id="new-spec"):
             if self.issue_project:
                 yield Static(tr("Resolver incidencia"), classes="heading")
-                yield Static(f"{self.app.tool_name} · {self.issue_project}", markup=False, id="issue-target")
+                yield Static(f"{self.app.tool_name('issue')} · {self.issue_project}", markup=False, id="issue-target")
                 yield Static(tr("Describe el fallo. El agente propondrá una solución y esperará instrucciones."), classes="muted")
                 example = "Por ejemplo, al guardar se cierra la ventana…"
             else:
@@ -192,7 +192,7 @@ class NewSpec(ModalScreen[tuple]):
                 yield Button(tr("Pegar"), id="paste-input")
                 yield Button("+ " + tr("Adjuntar"), id="attach")
                 yield Button(tr("Cancelar"), id="cancel")
-                yield Button(tr("Enviar a") + " " + self.app.tool_name("create"), id="submit", classes="cta")
+                yield Button(tr("Enviar a") + " " + self.app.tool_name("issue" if self.issue_project else "create"), id="submit", classes="cta")
 
     def on_mount(self):
         editor = self.query_one(TextArea)

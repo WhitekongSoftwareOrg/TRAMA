@@ -168,7 +168,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 yield Static("ESPECIFICACIONES", id="specs-label", classes="section")
                 yield Button("Nueva especificación", id="create", classes="cta")
                 yield Static("", id="source", markup=False)
-                with Grid(classes="tabs", id="filters"):
+                with Grid(classes="view-tabs", id="filters"):
                     yield Button("Todas", id="all")
                     yield Button("Cambios", id="changes")
                     yield Button("Vigentes", id="base")
@@ -712,8 +712,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.listed = specs.search(category, self.active_page.query, self.search_cache)
         self.no_matches = bool(category) and not self.listed
         self.selected_index = next((i for i, s in enumerate(self.listed) if s.key == self.key), None)
-        if self.selected_index is None:
-            if self.listed and not self.agent:
+        if self.selected_index is None and not self.agent:
+            if self.listed:
                 self.selected_index = 0
                 item = self.listed[0]
             else:
@@ -736,7 +736,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         rows, keys = [], []
         if start:
             keys.append("page:" + self.listed[start - 1].key)
-            rows.append(Text("‹ " + self.tr("Anterior"), self.tones["accent"]))
+            rows.append(Text("  ‹ " + self.tr("Anterior"), self.tones["accent"]))
         for i, s in enumerate(page, start):
             keys.append(s.key)
             state = states[i]
@@ -759,8 +759,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         end = start + len(page)
         if end < len(self.listed):
             keys.append("page:" + self.listed[end].key)
-            rows.append(Text(self.tr("Siguiente") + " ›", self.tones["accent"]))
-        opened = item.key if item else None
+            rows.append(Text("  " + self.tr("Siguiente") + " ›", self.tones["accent"]))
+        opened = item.key if item and index is not None else None
         if widget.opened != opened or index != self.w("map").selected:
             self.call_after_refresh(self.w("map").reveal_selection)
         if rows != self.last.get("specs") or keys != self.last.get("spec-keys"):
@@ -828,7 +828,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if not item:
             self.w("edit-doc").display = False
             self.change("summary", Text(self.tr("Esperando especificación…" if self.agent else "Sin selección"), self.tones["muted"]))
-            self.change("tasks", "")
             self.change("spec-title", "")
             self.change("document", "")
             self.last.pop("markdown", None)
@@ -959,7 +958,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.view = "main"
         self.key = key
         self.doc = 0
-        self.last.pop("spec-selection", None)
         self.w("reader").scroll_home(animate=False)
         self.w("right").scroll_home(animate=False)
         self.poll()
@@ -1420,8 +1418,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             case "all" | "base" | "changes" | "pending":
                 self.category = id
                 self.agent = None
-                if self.current and not self.in_category(self.current):
-                    self.key = ""
+                self.key = ""
+                self.doc = 0
                 self.poll()
                 self.focus_specs()
             case "baseline":

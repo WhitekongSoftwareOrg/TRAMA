@@ -1,3 +1,4 @@
+from panel.services import Listener, Endpoint
 import os
 from pathlib import Path
 import tempfile
@@ -267,6 +268,8 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                         await pilot.press("enter", "down", "enter")
                         self.assertEqual(app.screen.query_one("#" + name).value, "claude")
                     await pilot.press("tab")
+                    self.assertEqual(app.focused.id, "pick-shell-layout")
+                    await pilot.press("tab")
                     self.assertEqual(app.focused.id, "full-permissions")
                     await pilot.click("#save-settings")
                     for action in ("cancel", "escape"):
@@ -382,7 +385,7 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([b.id for b in buttons if b.has_class('selected')], [button.id])
                 self.assertEqual([p.path for p in app.pages], [self.project])
 
-        with patch.object(app, 'branch_states'), patch('panel.services.Services.check'):
+        with patch.object(app, 'branch_states'), patch('panel.service_ui.Services.check'):
             async with app.run_test(size=(148, 38), message_hook=record) as pilot:
                 app.open_project(self.project)
                 for language in ('es', 'en'):
@@ -396,8 +399,8 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                         await exercise('tree-branch', 'tree-project', lambda: app.w('tree').folder,
                                        (branch.folder, self.project))
                         await pilot.press('f7', 'f12')
-                        app.w('service-list').render_data([(22, 'TCP', '*', '')], [])
-                        await exercise('dev-ports', 'all-ports', lambda: '22 TCP' in str(app.w('port-data').content),
+                        app.w('service-list').render_data([Listener(Endpoint(22, 'TCP', '*'))], [])
+                        await exercise('dev-ports', 'all-ports', lambda: bool(app.w('service-list').rows),
                                        (False, True))
                         await pilot.press('f12', 'f8')
                         await exercise('since-base', 'since-head', lambda: len(app.screen.comparison.files), (2, 1))
@@ -454,7 +457,7 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
             ('files', 17, 'tree-actions', {'tree-branch': 'Rama', 'tree-project': 'Proyecto'}),
             ('services', 22, 'port-filter', {'dev-ports': 'Desarrollo', 'all-ports': 'Todos'}),
         )
-        with patch('panel.services.Services.check'):
+        with patch('panel.service_ui.Services.check'):
             async with app.run_test(size=(148, 38)) as pilot:
                 app.open_project(self.project)
                 await pilot.press('f7', 'f12')
@@ -466,7 +469,7 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                     for panel, width, group, options in groups:
                         self.assertEqual(app.w(panel).region.width, width)
                         band = app.w(group).region
-                        self.assertEqual(band.height, 3)
+                        self.assertEqual(band.height, 6 if group == 'filters' else 3)
                         self.assertEqual(len({str(app.w(k).label) for k in options}), len(options))
                         for name, full in options.items():
                             button = app.w(name)

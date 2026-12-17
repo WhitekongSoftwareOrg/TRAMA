@@ -17,7 +17,6 @@ Trama debe (SHALL) recordar por pestaña el proyecto, el documento y el filtro s
 ### Requirement: Cambiar de pestaña
 
 Trama debe (SHALL) ofrecer controles equivalentes por teclado y ratón. En la barra superior, el catálogo, Archivos, Servicios y Diferencias, cada pestaña debe (SHALL) tener un contorno propio de tres filas y, si está habilitada, permitir la selección en toda su superficie salvo en el cierre de la barra superior. La opción activa de cada grupo debe (SHALL) distinguirse por su forma incluso sin color.
-Trama debe (SHALL) ofrecer controles equivalentes por teclado y ratón. Desde Inicio, cualquier proyecto o una sesión libre debe poder abrirse o recuperarse una única pestaña global «Tareas programadas», incluso sin proyecto activo y en ventanas estrechas.
 
 #### Scenario: Reapertura de la misma ruta
 - **WHEN** la persona pulsa Ctrl+T y selecciona un proyecto ya abierto
@@ -66,6 +65,11 @@ Trama debe (SHALL) ofrecer controles equivalentes por teclado y ratón. Desde In
 - **THEN** la pestaña activa permanece visible con sus tres filas, su indicador, su nombre abreviado cuando haga falta y su cierre
 - **AND** las pestañas se mantienen en una única banda sin solaparse con las flechas, el botón ＋, el aviso ni el contenido del proyecto
 - **AND** después de volver a ampliar la terminal, cada clic sigue actuando sobre la pestaña o el control que se ve bajo el puntero.
+
+### Requirement: Acceder a las tareas programadas
+
+Trama debe (SHALL) ofrecer controles equivalentes por teclado y ratón. Desde Inicio, cualquier proyecto o una sesión libre debe poder abrirse o recuperarse una única pestaña global «Tareas programadas», incluso sin proyecto activo y en ventanas estrechas.
+
 #### Scenario: Acceso permanente a las tareas
 - **WHEN** se abre «Tareas programadas» con el ratón desde Inicio y se vuelve a solicitar con el teclado desde un proyecto y desde una sesión libre
 - **THEN** se activa la misma pestaña con su filtro de búsqueda, su listado actualizado y la acción «Programar tarea»
