@@ -33,7 +33,7 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 | Agentes | Elegir entre Codex, Claude Code, Pi y OpenCode. Desarrollar en paralelo, retomar conversaciones y abrir sesiones libres. |
 | Seguimiento | Ver tareas, porcentaje y mapa de actividad. Recibir avisos de preguntas, fin de turno y archivado. |
 | Git | Elegir rama de origen, aislar cambios en `worktrees`, consultar diferencias, subir ramas y abrir pull requests. |
-| Entorno | Abrir una shell, explorar archivos, consultar puertos y ver contenedores Docker en ejecución. |
+| Entorno | Abrir una shell, explorar archivos, liberar puertos y detener contenedores Docker. |
 | Interfaz | Usar teclado y ratón, redimensionar paneles, cambiar tema, acento, idioma, fuente y tamaño. |
 
 ## Instalación
@@ -108,7 +108,8 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 | --- | --- |
 | Pegar imágenes y archivos | `wl-clipboard` en Wayland o `xclip` en X11 |
 | Abrir archivos en su aplicación | `xdg-open` |
-| Consultar puertos y contenedores | `ss` de iproute2 y, opcionalmente, `docker ps` con permisos de usuario |
+| Consultar y liberar puertos | `ss` de iproute2. Para detener un proceso propio se necesita acceso a `/proc`, soporte de `pidfd` en Linux y permiso para enviar `SIGTERM`. |
+| Consultar y detener contenedores | CLI opcional de Docker con acceso al motor. La parada requiere permisos de consulta (`context`, `info`, `ps`, `inspect`) y de `docker stop`. |
 | Avisos del escritorio y sonido | `notify-send`, sonidos freedesktop y `pw-play` o `paplay` |
 | Crear solicitudes por API | `gh` para GitHub.com o `glab` para GitLab.com, con sesión iniciada |
 | Elegir fuente y tamaño en una ventana nueva | Foot en Wayland, Kitty, Ghostty o Alacritty |
@@ -241,7 +242,16 @@ Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/ma
 
 ![Explorador de la rama y servicios de desarrollo de Lumbre](docs/servicios.png)
 
-**F7** abre el árbol de archivos de la rama o del proyecto. Un clic despliega una carpeta o abre el archivo con su aplicación predeterminada. **F12** muestra los puertos TCP y UDP y los contenedores Docker. Empieza en **Desarrollo**, que filtra por números de puerto habituales. **Todos** muestra el resto. Arrastra los separadores para ajustar las columnas.
+**F7** abre el árbol de archivos de la rama o del proyecto. Un clic despliega una carpeta o abre el archivo con su aplicación predeterminada. Arrastra los separadores para ajustar las columnas.
+
+**F12** abre **Servicios**. El listado puede incluir recursos de otros proyectos. **Desarrollo** muestra los puertos TCP y UDP habituales y **Todos** incluye el resto. Ambos filtros mantienen visibles los contenedores activos.
+
+1. Pulsa **Tab** hasta la fila y luego **Intro**, o haz clic en ella.
+2. En **Liberar puerto**, comprueba la dirección, el protocolo, el nombre y el PID. Trama solicita el cierre del proceso completo con una sola señal `SIGTERM`. También pueden cerrarse otros puertos, incluidos los que oculta el filtro. Si Docker publica ese puerto local y se identifica un único contenedor, se propone detenerlo.
+3. En **Detener contenedor**, revisa el nombre, el ID y los puertos publicados. Puedes elegir un contenedor sin puertos. Si está configurado para eliminarse al salir, Docker lo eliminará automáticamente.
+4. **Cancelar** tiene el foco inicial. Pulsa **Esc** para volver a la fila o elige **Detener** para confirmar. **×** solo oculta el panel.
+
+Trama usa tus permisos actuales. Si falta información para verificar el destino, la fila explica la limitación. Una vez solicitada la parada, Trama actualiza ambas listas y comprueba el resultado. Si el puerto sigue ocupado o no se pudo verificar la parada, pulsa **↻** para consultar de nuevo. Puedes liberar puertos locales independientes aunque Docker no esté disponible.
 
 **F9** permite elegir entre 112 temas, cambiar el acento y seleccionar agente, idioma, fuente y tamaño. El valor inicial es **GitHub Dark** con acento azul. El inicio rota entre 15 escenas locales. Usa `TRAMA_ART=text ./trama` para forzar el modo de texto.
 

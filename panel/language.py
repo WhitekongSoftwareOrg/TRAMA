@@ -118,6 +118,23 @@ EN = {
     "SERVICIOS":"SERVICES", "Puertos locales":"Local ports", "Sin puertos en escucha":"No listening ports",
     "No se pudieron leer los puertos con ss.":"Could not read local ports with ss.",
     "Docker no disponible. Revisa el servicio y los permisos.":"Docker unavailable. Check the service and permissions.",
+    "Liberar puerto":"Free port", "Detener contenedor":"Stop container", "Detener":"Stop",
+    "Puertos publicados":"Published ports", "Sin puertos publicados.":"No published ports.",
+    "Se detendrá el proceso completo.":"This will stop the entire process.",
+    "También podrían cerrarse estos puertos":"These ports may also close",
+    "Docker eliminará automáticamente el contenedor al salir.":"Docker will automatically remove the container when it exits.",
+    "No se identifica un único responsable.":"Cannot identify a single owner.",
+    "No se puede verificar el contenedor de Docker.":"Cannot verify the Docker container.",
+    "No se puede verificar la identidad del proceso.":"Cannot verify the process identity.",
+    "Esta instancia de Trama.":"This Trama instance.",
+    "El destino o sus puertos han cambiado. Vuelve a seleccionarlo.":"The target or its ports changed. Select it again.",
+    "Permiso denegado.":"Permission denied.", "Deteniendo…":"Stopping…",
+    "No se pudo verificar la parada.":"Could not verify the stop.",
+    "Falló la solicitud de parada.":"The stop request failed.",
+    "El contenedor sigue activo.":"The container is still running.",
+    "Contenedor detenido.":"Container stopped.", "Puerto libre.":"Port is free.",
+    "El puerto sigue ocupado.":"The port is still in use.",
+    "No se pudo verificar el puerto.":"Could not verify the port.",
     "Docker no instalado":"Docker not installed", "Sin contenedores activos":"No running containers",
     "Abre un proyecto para configurar Git.":"Open a project to configure Git.",
     "Carpeta":"Folder", "⑂ Clonar":"⑂ Clone", "＋ Carpeta":"＋ Folder",
@@ -224,6 +241,9 @@ class Language:
         return EN.get(text, text) if self.prefs.language == "en" else text
 
     def localize(self):
+        services = self.w("service-list")
+        if services.snapshot is not None:
+            services.render_data(*services.snapshot)
         for id, text in self.labels.items():
             widget = self.w(id)
             if hasattr(widget, "label"):

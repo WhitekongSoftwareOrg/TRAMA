@@ -1,10 +1,14 @@
+import asyncio
 import os
+import signal
 import subprocess
-from pathlib import Path
 import tempfile
+import threading
 import unittest
-from unittest.mock import patch
+from dataclasses import replace
+from pathlib import Path
 from subprocess import CompletedProcess
+from unittest.mock import patch
 
 from textual.events import Paste
 from textual.widgets import OptionList, Select
@@ -13,25 +17,151 @@ from panel.app import Trama
 from panel.clone import Clone, clone_repo, repo_name
 from panel.git_ui import GitSetup
 from panel.preferences import Preferences, Settings, TOOLS
-from panel.services import containers, listening_ports
+from panel.services import (Container, Engine, Endpoint, Inventory, Listener, Owner,
+                            StopError, StopRequest, containers, listening_ports, publisher)
+from panel.service_ui import ConfirmStop, ServiceRow, Services
 from panel.recent import SessionHistory
 from panel.widgets import FreeSessionFolder
 
 
 class ServiceTests(unittest.TestCase):
     def test_ports(self):
-        sample = ('tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:* users:(("node",pid=234,fd=5))\n'
+        sample = ('tcp LISTEN 0 128 127.0.0.1:3000 0.0.0.0:* users:(("node",pid=234,fd=5))\n'
+                  'tcp LISTEN 0 128 127.0.0.1:3000 0.0.0.0:* users:(("node",pid=235,fd=6))\n'
+                  'udp UNCONN 0 0 127.0.0.1:3000 0.0.0.0:* users:(("app",pid=236,fd=3))\n'
                   'udp UNCONN 0 0 [::]:123 [::]:*\n')
-        with patch("subprocess.run", return_value=CompletedProcess([], 0, sample, "")):
-            self.assertEqual(listening_ports(), [(123, "UDP", "[::]", ""), (8080, "TCP", "127.0.0.1", "node")])
+        with patch("subprocess.run", return_value=CompletedProcess([], 0, sample, "")), \
+                patch("panel.services.process_owner", side_effect=Owner):
+            self.assertEqual(listening_ports(), [
+                Listener(Endpoint(123, "UDP", "[::]"), (), True),
+                Listener(Endpoint(3000, "TCP", "127.0.0.1"), (Owner("node", 234), Owner("node", 235))),
+                Listener(Endpoint(3000, "UDP", "127.0.0.1"), (Owner("app", 236),)),
+            ])
 
     def test_docker(self):
         with patch("shutil.which", return_value=None):
             self.assertIsNone(containers())
-        sample = "web\tnginx:1\tUp 1 minute\t127.0.0.1:8080->80/tcp\ndb\timage\tUp 2 hours\t\n"
-        with patch("shutil.which", return_value="/usr/bin/docker"), patch("subprocess.run", return_value=CompletedProcess([],0,sample,"")):
-            self.assertEqual(containers()[0], ['web','nginx:1','Up 1 minute','127.0.0.1:8080->80/tcp'])
-            self.assertEqual(containers()[1][-1], "")
+        engine = Engine("unix:///var/run/docker.sock", "local")
+        web, worker = "a" * 64, "b" * 64
+        sample = (f"{web}\tweb\tnginx:1\tUp 1 minute\t127.0.0.1:8080->80/tcp, 0.0.0.0:8443->443/tcp\n"
+                  f"{worker}\tworker\timage\tUp 2 hours\t\n")
+        details = (f"{web}\tstart\ttrue\t" + '{"80/tcp":[{"HostIp":"127.0.0.1","HostPort":"8080"}],'
+                   '"443/tcp":[{"HostIp":"0.0.0.0","HostPort":"8443"}]}\n'
+                   f"{worker}\tstart\tfalse\t{{}}\n")
+        with patch("shutil.which", return_value="/usr/bin/docker"), \
+                patch("panel.services.docker_engine", return_value=engine), \
+                patch("panel.services.docker_cli", side_effect=[sample, details]) as cli:
+            rows = containers()
+        self.assertIn("--no-trunc", cli.call_args_list[0].args)
+        self.assertEqual([row.id for row in rows], [web, worker])
+        self.assertEqual(rows[1].published, ())
+        self.assertTrue(rows[0].auto_remove)
+        proxy = (Owner("docker-proxy", 42),)
+        listener = Listener(Endpoint(8080, "TCP", "127.0.0.1"), proxy)
+        self.assertEqual(publisher(listener, rows), rows[0])
+        self.assertEqual(publisher(Listener(Endpoint(8443, "TCP", "0.0.0.0")), rows), rows[0])
+        for endpoint in (Endpoint(8080, "UDP", "127.0.0.1"), Endpoint(8080, "TCP", "0.0.0.0")):
+            self.assertIsNone(publisher(Listener(endpoint, proxy), rows))
+        self.assertIsNone(publisher(listener, rows + rows))
+        self.assertIsNone(publisher(replace(listener, unknown=True), rows))
+        self.assertIsNone(publisher(Listener(listener.endpoint, (Owner("python", 42),)), rows))
+        self.assertIsNone(publisher(listener, [replace(rows[0], engine=Engine("ssh://host", "remote"))]))
+
+    def test_pidfd_stop(self):
+        owner = Owner("node", os.getpid() + 100, 123, os.geteuid())
+        tcp = Listener(Endpoint(3000, "TCP", "127.0.0.1"), (owner,))
+        udp = Listener(Endpoint(3000, "UDP", "127.0.0.1"), (replace(owner, pid=42),))
+        other = replace(tcp, endpoint=Endpoint(62000, "TCP", "[::]"))
+        pidfd = self.enterContext(patch("panel.services.os.pidfd_open", return_value=91))
+        close = self.enterContext(patch("panel.services.os.close"))
+        send = self.enterContext(patch("panel.services.signal.pidfd_send_signal"))
+        proc = self.enterContext(patch("panel.services.process_owner", return_value=owner))
+        read = self.enterContext(patch("panel.services.listening_ports", return_value=[tcp, udp]))
+        for owners in ((), (owner, owner), (replace(owner, pid=os.getpid()),),
+                       (replace(owner, start=None),), (replace(owner, name="docker-proxy"),),
+                       (replace(owner, uid=os.geteuid()+1),)):
+            with self.assertRaises(StopError):
+                StopRequest.prepare(replace(tcp, owners=owners), [tcp], None)
+        pidfd.assert_not_called()
+        for ports, current in (([tcp, udp, other], owner), ([udp], owner),
+                               ([tcp, udp], replace(owner, start=124))):
+            proc.return_value = owner
+            request = StopRequest.prepare(tcp, [tcp, udp], None)
+            proc.return_value = current
+            read.return_value = ports
+            with self.assertRaises(StopError):
+                request.send()
+        with self.assertRaises(StopError):
+            StopRequest.prepare(tcp, [tcp], None)
+        proc.return_value = owner
+        StopRequest.prepare(tcp, [tcp], None).close()
+        send.assert_not_called()
+        StopRequest.prepare(tcp, [tcp, udp], None).send()
+        send.assert_called_once_with(91, signal.SIGTERM)
+        self.assertEqual(close.call_count, 6)
+        self.assertEqual(close.call_count, pidfd.call_count)
+
+    def test_stop_container_by_id(self):
+        engine = Engine("unix:///var/run/docker.sock", "local", ("--context", "default"))
+        port = Endpoint(8080, "TCP", "127.0.0.1")
+        proxy = Listener(port, (Owner("docker-proxy", 42),))
+        web = Container("a"*64, "web", "nginx", "Up", "8080->80/tcp", engine, True, (port,), "start")
+        worker = Container("b"*64, "worker", "local", "Up", "", engine, False, (), "start")
+        rows = Inventory([web, worker], engine)
+        current = self.enterContext(patch("panel.services.containers", return_value=rows))
+        check = self.enterContext(patch("panel.services.docker_engine", return_value=engine))
+        cli = self.enterContext(patch("panel.services.docker_cli"))
+        send = self.enterContext(patch("panel.services.signal.pidfd_send_signal"))
+        read = self.enterContext(patch("panel.services.listening_ports", return_value=[proxy]))
+        for source, target in ((web, web), (proxy, web), (worker, worker)):
+            request = StopRequest.prepare(source, [proxy], rows)
+            request.send()
+            cli.assert_called_once_with("--context", "default", "stop", target.id, timeout=15)
+            cli.reset_mock()
+        request = StopRequest.prepare(proxy, [proxy], rows)
+        for replacement in (replace(web, id="c"*64), replace(web, started="restart"),
+                            replace(web, published=()), replace(web, auto_remove=False)):
+            current.return_value = [replacement]
+            with self.assertRaises(StopError):
+                request.send()
+        current.return_value = rows
+        check.return_value = replace(engine, id="other")
+        with self.assertRaises(StopError):
+            request.send()
+        check.return_value = engine
+        read.return_value = []
+        with self.assertRaises(StopError):
+            request.send()
+        cli.assert_not_called()
+        send.assert_not_called()
+
+    def test_stop_verification_and_errors(self):
+        owner = Owner("python", 42, 123, os.geteuid())
+        listener = Listener(Endpoint(62000, "UDP", "127.0.0.1"), (owner,))
+        local = StopRequest(owner, listener, (listener.endpoint,))
+        with patch.object(local, "send") as send, \
+                patch("panel.services.listening_ports", return_value=[listener]), \
+                patch("panel.services.sleep"), patch("panel.services.monotonic", side_effect=[0, 1, 3]):
+            self.assertEqual(local.execute(), "")
+            send.assert_called_once()
+        tcp = replace(listener, endpoint=replace(listener.endpoint, protocol="TCP"))
+        self.assertEqual(local.result([tcp], None), ["Puerto libre."])
+        self.assertEqual(local.result([listener], None), ["El puerto sigue ocupado."])
+        self.assertEqual(local.result("error", None), ["No se pudo verificar el puerto."])
+        engine = Engine("unix:///var/run/docker.sock", "local")
+        web = Container("a"*64, "web", "nginx", "Up", "", engine, True, (listener.endpoint,), "start")
+        request = StopRequest(web, listener, web.published)
+        for error, expected in ((PermissionError(), "Permiso denegado."),
+                                (subprocess.CalledProcessError(1, "docker", stderr="permission denied"),
+                                 "Permiso denegado."),
+                                (subprocess.TimeoutExpired("docker", 15), "No se pudo verificar la parada.")):
+            with patch.object(request, "send", side_effect=error):
+                self.assertEqual(request.execute(), expected)
+        self.assertEqual(request.result([listener], Inventory([], engine)),
+                         ["Contenedor detenido.", "El puerto sigue ocupado."])
+        self.assertEqual(request.result([], Inventory([web], engine))[0], "El contenedor sigue activo.")
+        self.assertEqual(request.result([], Inventory([], replace(engine, id="other")))[0],
+                         "No se pudo verificar la parada.")
 
     def test_url(self):
         for url in ("git@custom.example:org/name.git", "https://github.com/org/name/",
@@ -57,6 +187,175 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.app.store.db.close)
         self.app.free_root = self.root / "Trama [test]"
         self.app.free_root.mkdir()
+
+    async def test_service_stale_read_and_duplicate_stop(self):
+        panel = Services()
+        old = threading.Event()
+        started = threading.Event()
+        def slow_read():
+            started.set()
+            old.wait(3)
+            return ["stale"]
+
+        self.enterContext(patch.object(panel, "render_data", side_effect=lambda *data: setattr(panel, "snapshot", data)))
+        ports = self.enterContext(patch("panel.services.listening_ports", side_effect=slow_read))
+        self.enterContext(patch("panel.services.containers", side_effect=subprocess.TimeoutExpired("docker", 5)))
+        first = asyncio.create_task(panel.read_sources())
+        self.assertTrue(await asyncio.to_thread(started.wait, 2))
+        ports.side_effect = None
+        ports.return_value = ["current"]
+        await panel.read_sources()
+        old.set()
+        await first
+        self.assertEqual(panel.snapshot[0], ["current"])
+        self.assertIn("Docker no disponible", panel.snapshot[1])
+        owner = Owner("python", 42, 123, os.geteuid())
+        with patch.object(panel, "stop_service") as stop:
+            for port in (3000, 62000):
+                listener = Listener(Endpoint(port, "TCP", "127.0.0.1"), (owner,))
+                panel.start_stop(StopRequest(owner, listener, (listener.endpoint,)))
+            stop.assert_called_once()
+
+    async def test_services_actions_and_cancel(self):
+        app = self.app
+        owner = Owner("node", os.getpid()+10, 123, os.geteuid())
+        local = Listener(Endpoint(3000, "TCP", "127.0.0.1"), (owner,))
+        hidden = replace(local, endpoint=Endpoint(62000, "TCP", "[::]"))
+        ambiguous = Listener(Endpoint(5173, "TCP", "*"))
+        engine = Engine("unix:///var/run/docker.sock", "local")
+        web = Container("a"*64, "web", "nginx", "Up", "8080, 8443", engine, True,
+                        (Endpoint(8080, "TCP", "0.0.0.0"), Endpoint(8443, "TCP", "[::]")), "start")
+        self.enterContext(patch("panel.services.listening_ports", return_value=[local, hidden, ambiguous]))
+        self.enterContext(patch("panel.services.containers", return_value=Inventory([web], engine)))
+        self.enterContext(patch("panel.services.process_owner", return_value=owner))
+        system = self.enterContext(patch("panel.services.os", wraps=os))
+        system.pidfd_open.return_value = 91
+        system.close.return_value = None
+        send = self.enterContext(patch.object(StopRequest, "send"))
+        async with app.run_test(size=(80, 32)) as pilot:
+            app.open_project(self.project)
+            panel = app.w("service-list")
+            for language in ("es", "en"):
+                app.save_settings(replace(app.prefs, language=language))
+                for width in (80, 170):
+                    await pilot.resize_terminal(width, 32)
+                    await pilot.press("f12")
+                    await pilot.pause()
+                    docker, process, unavailable = panel.rows.values()
+                    self.assertIn(app.tr("Detener contenedor"), docker.content.plain)
+                    self.assertIn(app.tr("Liberar puerto"), process.content.plain)
+                    self.assertIn(app.tr("No se identifica un único responsable."), unavailable.content.plain)
+                    self.assertFalse(unavailable.available)
+                    self.assertNotIn("62000", process.content.plain)
+                    await pilot.press("tab", "tab")
+                    self.assertIs(app.focused, process)
+                    await pilot.press("enter")
+                    self.assertIsInstance(app.screen, ConfirmStop)
+                    self.assertEqual(app.focused.id, "stop-cancel")
+                    details = app.screen.query_one("#stop-details").content
+                    for part in ("127.0.0.1:3000 TCP", "62000", "node", f"PID {owner.pid}",
+                                 app.tr("Se detendrá el proceso completo.")):
+                        self.assertIn(part, details)
+                    await pilot.press("escape")
+                    self.assertIs(app.focused, process)
+                    await pilot.click(docker)
+                    self.assertIsInstance(app.screen, ConfirmStop)
+                    details = app.screen.query_one("#stop-details").content
+                    for part in (web.id, "web", "8080", "8443",
+                                 app.tr("Docker eliminará automáticamente el contenedor al salir.")):
+                        self.assertIn(part, details)
+                    await pilot.click("#stop-cancel")
+                    self.assertIs(app.focused, docker)
+                    self.assertFalse(panel.all_ports)
+                    await pilot.click("#hide-services")
+                    self.assertFalse(app.w("services").display)
+            send.assert_not_called()
+            self.assertEqual(system.close.call_count, 4)
+
+    async def test_services_pending_docker(self):
+        app = self.app
+        engine = Engine("unix:///var/run/docker.sock", "local")
+        port = Endpoint(8080, "TCP", "0.0.0.0")
+        web = Container("a"*64, "web", "nginx", "Up", "8080, 8443", engine, False,
+                        (port, Endpoint(8443, "TCP", "0.0.0.0")), "start")
+        worker = Container("b"*64, "worker", "local", "Up", "", engine, False, (), "start")
+        proxy = Listener(port, (Owner("docker-proxy", 42),))
+        other = Listener(Endpoint(62000, "UDP", "[::]"))
+        read = self.enterContext(patch("panel.services.listening_ports", return_value=[proxy, other]))
+        docker = self.enterContext(patch("panel.services.containers", return_value=Inventory([web, worker], engine)))
+        self.enterContext(patch("panel.services.docker_engine", return_value=engine))
+        release = threading.Event()
+
+        def stop(*args, **kwargs):
+            release.wait(5)
+            docker.return_value = Inventory([worker], engine)
+            read.return_value = [other]
+
+        cli = self.enterContext(patch("panel.services.docker_cli", side_effect=stop))
+        async with app.run_test(size=(170, 42)) as pilot:
+            app.open_project(self.project)
+            await pilot.press("f12")
+            await pilot.click("#all-ports")
+            panel = app.w("service-list")
+            web_row, worker_row, proxy_row, other_row = panel.rows.values()
+            await pilot.click(proxy_row)
+            self.assertIn("8443", app.screen.query_one("#stop-details").content)
+            await pilot.click("#stop-confirm")
+            try:
+                self.assertIn("Deteniendo", app.w("service-status").content)
+                self.assertIn("Deteniendo", web_row.content.plain)
+                self.assertIn("Deteniendo", proxy_row.content.plain)
+                self.assertTrue(worker_row.available)
+                await pilot.click(web_row)
+                self.assertNotIsInstance(app.screen, ConfirmStop)
+                self.assertEqual(len(panel.pending), 1)
+            finally:
+                release.set()
+            for _ in range(20):
+                await pilot.pause(.05)
+                if not panel.pending:
+                    break
+            cli.assert_called_once_with("stop", web.id, timeout=15)
+            self.assertIn("Contenedor detenido. Puerto libre.", app.w("service-status").content)
+            self.assertTrue(panel.all_ports)
+            self.assertEqual(list(panel.rows.values()), [worker_row, other_row])
+            await pilot.click("#reload-services")
+            self.assertGreaterEqual(docker.call_count, 4)
+            self.assertGreaterEqual(read.call_count, 4)
+
+    async def test_services_udp_without_docker(self):
+        app = self.app
+        owner = Owner("python", os.getpid()+10, 123, os.geteuid())
+        udp = Listener(Endpoint(62000, "UDP", "[::]"), (owner,))
+        tcp = Listener(Endpoint(62000, "TCP", "[::]"))
+        read = self.enterContext(patch("panel.services.listening_ports", return_value=[udp, tcp]))
+        self.enterContext(patch("panel.services.containers", return_value=None))
+        self.enterContext(patch("panel.services.process_owner", return_value=owner))
+        system = self.enterContext(patch("panel.services.os", wraps=os))
+        system.pidfd_open.return_value = 91
+        system.close.return_value = None
+        send = self.enterContext(patch("panel.services.signal.pidfd_send_signal",
+                                       side_effect=lambda *args: setattr(read, "return_value", [tcp])))
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.open_project(self.project)
+            await pilot.press("f12")
+            await pilot.click("#all-ports")
+            panel = app.w("service-list")
+            udp_row, tcp_row = panel.rows.values()
+            await pilot.click(udp_row)
+            await pilot.press("tab", "enter")
+            await pilot.pause(.2)
+            send.assert_called_once_with(91, signal.SIGTERM)
+            system.close.assert_called_once_with(91)
+            self.assertIn("Puerto libre.", app.w("service-status").content)
+            self.assertTrue(panel.all_ports)
+            self.assertEqual(list(panel.rows.values()), [tcp_row])
+            read.return_value = [udp, tcp]
+            await pilot.click("#reload-services")
+            await pilot.pause()
+            self.assertFalse(app.w("service-status").display)
+            self.assertEqual(len(panel.rows), 2)
+            send.assert_called_once()
 
     async def test_free_session_folder(self):
         app = self.app
@@ -763,7 +1062,8 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
     @unittest.skipUnless(os.getenv('TRAMA_TEST_TMUX'), 'requiere hilos de integración')
     async def test_services_worker(self):
         app = self.app
-        with patch("panel.services.listening_ports",return_value=[(4321,"TCP","127.0.0.1","app")]) as ports, \
+        row = Listener(Endpoint(4321, "TCP", "127.0.0.1"), (Owner("app", 42),))
+        with patch("panel.services.listening_ports", return_value=[row]) as ports, \
                 patch("panel.services.containers", side_effect=PermissionError()):
             async with app.run_test(size=(150,32)) as pilot:
                 app.open_project(self.project)
@@ -771,7 +1071,7 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                 ports.assert_not_called()
                 await pilot.click("#show-services")
                 await pilot.pause(.2)
-                self.assertIn("4321", str(app.w("port-data").content))
+                self.assertIn("4321", str(app.w("port-rows").query_one(ServiceRow).content))
                 self.assertIn("permisos", str(app.w("docker-data").content))
                 await pilot.press("f12")
                 app.w("service-list").next_read = 0
@@ -794,10 +1094,19 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
             panel = app.w("service-list")
             with patch.object(panel, "refresh_data"):
                 await pilot.press("f12")
-                panel.render_data([(5012, "TCP", "*", "python"), (22, "TCP", "*", "sshd"), (3000, "TCP", "*", "node")], [["web","nginx","Up","5012->80"]])
+                ports = [Listener(Endpoint(port, "TCP", "*"), (Owner(name, 42),))
+                         for port, name in [(5012, "python"), (22, "sshd"), (3000, "node")]]
+                docker = [Container("a"*64, "web", "nginx", "Up", "5012->80"),
+                          Container("b"*64, "worker", "local", "Up", "")]
+                panel.render_data(ports, docker)
                 self.assertTrue(app.w("services").display)
-                self.assertIn("python",str(app.w("port-data").content))
-                self.assertIn("5012->80",str(app.w("docker-data").content))
+                self.assertIn("python", app.w("port-rows").query_one(ServiceRow).content.plain)
+                self.assertIn("5012->80", app.w("docker-rows").query_one(ServiceRow).content.plain)
+                for show_all in (True, False):
+                    panel.filter_ports(show_all)
+                    self.assertEqual([row.item for row in panel.rows.values()
+                                      if isinstance(row.item, Container)], docker)
+                    self.assertEqual(any(row.item == ports[1] for row in panel.rows.values()), show_all)
                 await pilot.press("f7")
                 self.assertTrue(app.w("files").display and app.w("services").display)
                 await pilot.click("#hide-services")
