@@ -202,6 +202,7 @@ EN = {
     "Fuente guardada. Se necesita un terminal compatible.":"Font saved. A supported terminal is required.",
     "Proyecto":"Project", "Rama":"Branch", "No se pudo abrir el archivo.":"Could not open the file.",
     "Carpeta no disponible":"Folder unavailable", "＋ Nueva  N":"＋ New  N", "Todo":"All",
+    "Plan":"Plans", "Base":"Spec", "Proy.":"Proj.", "Des.":"Dev", "ARCH.":"FILES",
     "A Añadir   ↑↓ Elegir   Intro Abrir":"A Add   ↑↓ Select   Enter Open", "F6 Ampliar":"F6 Expand",
     "N Crear   M Modificar   D Desarrollar":"N New   M Modify   D Develop", "Git · Solo lectura":"Git · Read only",
     "Esc Volver":"Esc Back", "Solo lectura":"Read only", "sin copia local":"no checkout",
@@ -261,6 +262,30 @@ class Language:
     def tr(self, text):
         return EN.get(text, text) if self.prefs.language == "en" else text
 
+    def layout_tab_labels(self, left, files, services):
+        compact = left < 28 or self.size.width < 103
+        narrow = files < 22
+        short_ports = services < 24
+        layout = (compact, narrow, short_ports, self.prefs.language)
+        if self.last.get("tab-labels") == layout:
+            return
+        self.last["tab-labels"] = layout
+        self.w("work").set_class(compact, "compact")
+        self.w("create").label = self.tr("＋ Nueva  N" if compact else "Nueva especificación")
+        self.w("files-label").update(self.tr("ARCH.") if narrow else "▸  " + self.tr("ARCHIVOS"))
+        for name, full, short in (
+            ("all", "Todas", "Todo" if compact else None),
+            ("changes", "Cambios", "Plan" if compact else None),
+            ("base", "Vigentes", "Base" if compact else None),
+            ("tree-branch", "Rama", None),
+            ("tree-project", "Proyecto", "Proy." if narrow else None),
+            ("dev-ports", "Desarrollo", "Des." if short_ports else None),
+            ("all-ports", "Todos", None),
+        ):
+            button = self.w(name)
+            button.label = self.tr(short or full)
+            button.tooltip = self.tr(full)
+
     def localize(self):
         services = self.w("service-list")
         if services.snapshot is not None:
@@ -276,5 +301,5 @@ class Language:
                          ("develop", "Desarrollar especificación  D"), ("diff", "Revisar diferencias  F8"),
                          ("new-tab", "Nueva pestaña")):
             self.w(id).tooltip = self.tr(text) + ("  Ctrl+T" if id == "new-tab" else "")
-        for id, icon in (("progress-head", "◉"), ("files-label", "▸"), ("services-label", "◉")):
+        for id, icon in (("progress-head", "◉"), ("services-label", "◉")):
             self.w(id).update(icon + "  " + self.tr(self.labels[id]))

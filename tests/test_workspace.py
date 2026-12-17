@@ -4,6 +4,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from rich.color import Color
+from textual.events import MouseScrollDown, MouseScrollUp
+from textual.widgets import Button
+
 from panel import repository as git, specs
 from panel.agents import Tmux
 from panel.app import Trama
@@ -240,6 +244,294 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                             await pilot.click("#" + action)
                         self.assertEqual(app.prefs.full_permissions, action != "save-settings")
                         self.assertEqual(Preferences.load(home).full_permissions, action != "save-settings")
+    async def test_panel_tabs_keyboard_and_mouse(self):
+        app = Trama(self.data)
+        branch = git.create_branch(self.project, self.data, specs.scan(self.project)[0])
+        app.store.save_branch(self.project, branch)
+        (branch.tree / 'b').write_text('changed')
+        git.git(branch.tree, 'commit', '-am', 'Change')
+        (branch.tree / 'local').write_text('pending')
+        pressed = set()
+
+        def record(message):
+            if isinstance(message, Button.Pressed):
+                pressed.add(message.button.id)
+
+        async def exercise(first, second, content, expected):
+            buttons = [app.screen.query_one('#' + name) for name in (first, second)]
+            for button in buttons:
+                self.assertEqual(button.region.height, 3)
+                self.assertTrue(app.screen.region.contains_region(button.region))
+                self.assertIn(str(button.label), button.render_lines(button.outer_size.region)[1].text)
+            self.assertEqual(buttons[0].region.right, buttons[1].region.x)
+            self.assertEqual(buttons[0].region.y, buttons[1].region.y)
+            for i, point in enumerate((None, (0, 0), (1, 1), (-1, 1), (0, 1), (-1, 2))):
+                index = 1 - i % 2
+                button = buttons[index]
+                pressed.clear()
+                if point is None:
+                    button.focus()
+                    await pilot.press('enter')
+                else:
+                    x, y = point
+                    self.assertTrue(await pilot.click(button, offset=(x % button.region.width, y)))
+                self.assertEqual(pressed, {button.id})
+                self.assertEqual(content(), expected[index])
+                self.assertEqual([b.id for b in buttons if b.has_class('selected')], [button.id])
+                self.assertEqual([p.path for p in app.pages], [self.project])
+
+        with patch.object(app, 'branch_states'), patch('panel.services.Services.check'):
+            async with app.run_test(size=(148, 38), message_hook=record) as pilot:
+                app.open_project(self.project)
+                for language in ('es', 'en'):
+                    app.prefs.language = language
+                    app.localize()
+                    for size in ((148, 38), (80, 24), (148, 38)):
+                        await pilot.resize_terminal(*size)
+                        await pilot.press('f2')
+                        await exercise('all', 'changes', lambda: app.category, ('all', 'changes'))
+                        await pilot.press('f7')
+                        await exercise('tree-branch', 'tree-project', lambda: app.w('tree').folder,
+                                       (branch.folder, self.project))
+                        await pilot.press('f7', 'f12')
+                        app.w('service-list').render_data([(22, 'TCP', '*', '')], [])
+                        await exercise('dev-ports', 'all-ports', lambda: '22 TCP' in str(app.w('port-data').content),
+                                       (False, True))
+                        await pilot.press('f12', 'f8')
+                        await exercise('since-base', 'since-head', lambda: len(app.screen.comparison.files), (2, 1))
+                        await pilot.press('escape')
+
+    async def test_navigation_restores_reading(self):
+        app = Trama(self.data)
+        two = self.make_project('two')
+        current = two / 'openspec/specs/current'
+        current.mkdir(parents=True)
+        (current / 'spec.md').write_text('# Second')
+        async with app.run_test(size=(148, 38)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click('#changes')
+            await pilot.click('#next')
+            app.open_project(two)
+            await pilot.pause()
+            await pilot.click('#base')
+            strip = app.w('tabstrip')
+            for previous, following in ((MouseScrollUp, MouseScrollDown), ('#prev-tab', '#next-tab'),
+                                        ('ctrl+pageup', 'ctrl+pagedown')):
+                for action, path, category, doc, text in (
+                    (previous, self.project, 'changes', 1, 'First'), (following, two, 'base', 0, 'Second')
+                ):
+                    if action in (MouseScrollUp, MouseScrollDown):
+                        strip.post_message(action(strip, 3, 1, 0, 0, 0, False, False, False))
+                        await pilot.pause()
+                    elif action.startswith('#'):
+                        await pilot.click(action)
+                    else:
+                        await pilot.press(action)
+                    self.assertEqual((app.project, app.category, app.doc), (path, category, doc))
+                    self.assertIn(text, app.w('body').source)
+            for action, target in (('#new-tab', self.project), ('ctrl+t', two)):
+                if action == '#new-tab':
+                    await pilot.click(action)
+                else:
+                    await pilot.press(action)
+                self.assertTrue(app.at_home)
+                app.w('projects').highlighted = app.projects.index(target)
+                await pilot.press('enter')
+                self.assertEqual(app.project, target)
+                self.assertEqual([p.path for p in app.pages], [self.project, two])
+            await pilot.press('ctrl+w')
+            self.assertEqual([p.path for p in app.pages], [self.project])
+            self.assertEqual((app.project, app.category, app.doc), (self.project, 'changes', 1))
+
+    async def test_minimum_panel_widths(self):
+        app = Trama(self.data)
+        app.prefs.left, app.prefs.files, app.prefs.services = 22, 17, 22
+        groups = (
+            ('left', 22, 'filters', {'all': 'Todas', 'changes': 'Cambios', 'base': 'Vigentes'}),
+            ('files', 17, 'tree-actions', {'tree-branch': 'Rama', 'tree-project': 'Proyecto'}),
+            ('services', 22, 'port-filter', {'dev-ports': 'Desarrollo', 'all-ports': 'Todos'}),
+        )
+        with patch('panel.services.Services.check'):
+            async with app.run_test(size=(148, 38)) as pilot:
+                app.open_project(self.project)
+                await pilot.press('f7', 'f12')
+                for lang in ('es', 'en'):
+                    app.prefs.language = lang
+                    app.localize()
+                    app.layout_panels()
+                    await pilot.pause()
+                    for panel, width, group, options in groups:
+                        self.assertEqual(app.w(panel).region.width, width)
+                        band = app.w(group).region
+                        self.assertEqual(band.height, 3)
+                        self.assertEqual(len({str(app.w(k).label) for k in options}), len(options))
+                        for name, full in options.items():
+                            button = app.w(name)
+                            self.assertTrue(band.contains_region(button.region), name)
+                            self.assertIn(app.tr(full), str(button.tooltip))
+                            center = button.render_lines(button.outer_size.region)[1].text
+                            self.assertIn(str(button.label), center)
+                            self.assertTrue(await pilot.hover(button))
+                    for name in ('open-path', 'reload-tree', 'hide-files', 'reload-services', 'hide-services'):
+                        action = app.w(name)
+                        self.assertTrue(action.parent.region.contains_region(action.region))
+                        self.assertTrue(await pilot.hover(action))
+
+    def make_project(self, name):
+        project = self.root / name
+        project.mkdir()
+        git.configure(project, 'Test', 'test@example.org')
+        return project
+
+    async def test_view_tabs_focus_and_hover(self):
+        app = Trama(self.data)
+        async with app.run_test(size=(148, 38)) as pilot:
+            app.open_project(self.project)
+            await pilot.press('f7')
+            app.w('changes').focus()
+            await pilot.hover('#base')
+            await pilot.pause()
+            self.assertTrue(app.w('changes').has_focus)
+            self.assertTrue(app.w('base').mouse_hover)
+            for name in ('all', 'changes', 'base'):
+                button = app.w(name)
+                top, middle, bottom = button.render_lines(button.outer_size.region)
+                self.assertRegex(top.text, '^╭─+╮$')
+                self.assertIn(str(button.label), middle.text)
+                self.assertRegex(bottom.text, '^│ +│$' if name == 'all' else '^└─+┘$')
+                if name != 'all':
+                    self.assertTrue(button.styles.text_style.underline)
+                    self.assertNotEqual(button.styles.color, app.w('all').styles.color)
+            for name in ('copy-doc', 'copy-terminal', 'paste-terminal', 'reload-tree'):
+                self.assertEqual(app.w(name).styles.height.value, 1)
+                self.assertFalse(app.w(name).styles.border_top[0])
+
+    async def test_tab_surface(self):
+        app = Trama(self.data)
+        paths = [self.project, self.make_project('two')]
+        async with app.run_test(size=(148, 38)) as pilot:
+            for path in paths:
+                app.open_project(path)
+            await pilot.pause()
+            strip = app.w('tabstrip')
+            edge = strip.hits[0][1].right
+            for x, y in ((0, 0), (0, 1), (2, 1), (4, 1), (10, 1), (9, 2), (edge - 1, 1)):
+                await pilot.click(strip, offset=(x, y))
+                self.assertEqual(app.project, paths[0])
+                await pilot.click(strip, offset=(edge, 1))
+                self.assertEqual(app.project, paths[1])
+                self.assertEqual([p.path for p in app.pages], paths)
+            for y in range(3):
+                await pilot.click(strip, offset=(2 * edge, y))
+                self.assertEqual(app.project, paths[1])
+                self.assertEqual([p.path for p in app.pages], paths)
+
+    async def test_close_only_inside_control(self):
+        app = Trama(self.data)
+        paths = [self.project, self.make_project('界' * 24), self.make_project('three')]
+        async with app.run_test(size=(148, 38)) as pilot:
+            for path in paths:
+                app.open_project(path)
+            strip = app.w('tabstrip')
+            for size in ((148, 38), (80, 24), (148, 38)):
+                await pilot.resize_terminal(*size)
+                await pilot.pause()
+                for dx in range(3):
+                    target = app.pages[1].path
+                    _, tab, close = strip.hits[1]
+                    self.assertEqual(strip.render_line(1).crop(close.x, close.right).text, ' × ')
+                    for y in (0, 2):
+                        app.switch_tab(0)
+                        await pilot.click(strip, offset=(close.x + dx, y))
+                        self.assertEqual(app.project, target)
+                        self.assertEqual(len(app.pages), 3)
+                    for button, point in ((1, (close.x + dx, 1)), (2, (tab.x, dx))):
+                        app.switch_tab(0)
+                        before = [p.path for p in app.pages]
+                        await pilot.click(strip, offset=point, button=button)
+                        self.assertEqual([p.path for p in app.pages], [before[0], before[2]])
+                        self.assertEqual(app.project, before[0])
+                        app.open_project(before[1])
+
+    async def test_tab_window_with_alert(self):
+        app = Trama(self.data)
+        paths = [self.make_project(f'{i}-' + ('界' if i == 5 else 'a') * 32) for i in range(6)]
+        app.store.remember('question', paths[-1], 'edit', '', [], 'pi')
+        with patch.object(app.mux, 'sessions', return_value={'question'}), patch.object(app, 'update_activity'):
+            async with app.run_test(size=(148, 38)) as pilot:
+                for path in paths:
+                    app.open_project(path)
+                await pilot.pause()
+                strip = app.w('tabstrip')
+                width = strip.size.width
+                app.waiting.add('question')
+                app.unread['question'] = paths[-1].name
+                app.draw_alerts()
+                await pilot.pause()
+                self.assertLess(strip.size.width, width)
+                for size in ((148, 38), (80, 24), (148, 38)):
+                    await pilot.resize_terminal(*size)
+                    await pilot.pause()
+                    controls = ['prev-tab', 'tabstrip', 'next-tab', 'new-tab', 'agent-alert']
+                    regions = [app.w(name).region for name in controls]
+                    for region in regions:
+                        self.assertGreater(region.width, 0)
+                        self.assertTrue(app.w('tab-line').region.contains_region(region))
+                    for a, b in zip(regions, regions[1:]):
+                        self.assertLessEqual(a.right, b.x)
+                    for key in ('ctrl+pagedown', 'ctrl+pageup'):
+                        await pilot.press(key)
+                        index, tab, close = next(hit for hit in strip.hits if hit[0] == app.page)
+                        self.assertLessEqual(tab.right, strip.size.width)
+                        self.assertEqual(tab.height, 3)
+                        row = strip.render_line(1)
+                        label = row.crop(tab.x, tab.right).text
+                        self.assertTrue(label.startswith('│ ? 5-界' if index == 5 else '│ ◆ 0-'))
+                        self.assertIn('…', label)
+                        self.assertEqual(row.crop(close.x, close.right).text, ' × ')
+                    first = strip.hits[0][0]
+                    await pilot.click(strip, offset=(strip.hits[0][1].x, 0))
+                    self.assertEqual(app.project, paths[first])
+                    app.switch_tab(5)
+
+    async def test_project_tab_outline(self):
+        app = Trama(self.data)
+        two = self.make_project('two')
+        async with app.run_test(size=(148, 38)) as pilot:
+            with patch.object(app, 'tab_badge', return_value=('?', app.tones['question'])):
+                app.open_project(self.project)
+                app.open_project(two)
+                strip = app.w('tabstrip')
+                for active in (0, 1):
+                    app.switch_tab(active)
+                    await pilot.pause()
+                    for i, tab, _ in strip.hits:
+                        top, middle, bottom = (strip.render_line(y).crop(tab.x, tab.right).text
+                                               for y in range(3))
+                        self.assertRegex(top, '^╭─+╮$')
+                        self.assertEqual(middle, '│ ? ' + app.pages[i].path.name.ljust(tab.width - 8) + ' × │')
+                        self.assertRegex(bottom, '^│ +│$' if i == active else '^└─+┘$')
+                        tone = 'accent' if i == active else 'muted'
+                        self.assertEqual(strip.content.get_style_at_offset(app.console, tab.x).color, Color.parse(app.tones[tone]))
+
+    async def test_short_layout(self):
+        app = Trama(self.data)
+        app.store.add(self.project)
+        async with app.run_test(size=(80, 24)) as pilot:
+            for content in ('projects', 'reader'):
+                strip, footer = app.w('tabstrip').region, app.w('footer').region
+                self.assertEqual(strip.height, 3)
+                self.assertEqual(footer.bottom, 24)
+                region = app.w(content).content_region
+                self.assertGreater(region.height, 0)
+                self.assertGreaterEqual(region.y, strip.bottom)
+                self.assertLessEqual(region.bottom, footer.y)
+                for name in ('prev-tab', 'next-tab', 'new-tab'):
+                    self.assertEqual(app.w(name).region.y, strip.y + 1)
+                if content == 'projects':
+                    await pilot.press('enter')
+            self.assertIn('Example', app.w('body').source)
 
     async def test_settings_dropdown_sizes_and_mouse(self):
         app = Trama(self.data)
@@ -264,9 +556,7 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
 
     async def test_tabs_drag_tree_and_settings(self):
         app = Trama(self.data)
-        two = self.root / 'two'
-        two.mkdir()
-        git.configure(two, 'Test', 'test@example.org')
+        two = self.make_project('two')
         app.store.add(two)
         app.store.add(self.project)
         async with app.run_test(size=(148,38)) as pilot:
@@ -279,6 +569,11 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
             await pilot.click('#next')
             self.assertFalse(app.w('files').display)
             await pilot.press('f7')
+            self.assertTrue(app.w('tree-branch').disabled)
+            self.assertTrue(app.w('tree-project').has_class('selected'))
+            await pilot.click('#tree-branch')
+            self.assertEqual(app.w('tree').folder, self.project)
+            self.assertFalse(app.branches)
             await pilot.click('#tree', offset=(1,0))
             tree = app.w('tree')
             self.assertIn(self.project/'openspec/changes', tree.paths)
@@ -325,6 +620,17 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
             await pilot.press('escape')
             self.assertTrue(app.w('center').display)
 
+    async def test_diff_without_branch(self):
+        app = Trama(self.data)
+        async with app.run_test(size=(80, 24)) as pilot:
+            app.open_project(self.project)
+            await pilot.press('f8')
+            viewer = app.screen
+            self.assertTrue(viewer.query_one('#since-base').disabled)
+            await pilot.click('#since-base')
+            self.assertTrue(viewer.query_one('#since-head').has_class('selected'))
+            self.assertIn('Proyecto entero', str(viewer.query_one('#diff-info').content))
+
     async def test_diff_click_and_refresh(self):
         app = Trama(self.data)
         branch = git.create_branch(self.project, self.data, specs.scan(self.project)[0])
@@ -338,17 +644,39 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                 await pilot.pause()
                 self.assertFalse(app.w('files').display)
                 await pilot.click('#show-files')
-                self.assertEqual(app.w('tree').folder, branch.folder)
-                await pilot.click('#tree-root')
-                self.assertEqual(app.w('tree').folder, self.project)
+                tree = app.w('tree')
+                self.assertEqual(tree.folder, branch.folder)
+                self.assertTrue(app.w('tree-branch').has_class('selected'))
+                with patch.object(tree, 'open_external') as opener:
+                    await pilot.click('#tree-project')
+                    self.assertEqual(tree.folder, self.project)
+                    self.assertTrue(app.w('tree-project').has_class('selected'))
+                    tree.action_expand()
+                    await pilot.pause(.2)
+                    await pilot.click('#tree-project')
+                    self.assertEqual(tree.folder, self.project)
+                    self.assertIn(self.project / 'openspec/changes', tree.paths)
+                    await pilot.click('#tree-branch')
+                    self.assertEqual(tree.folder, branch.folder)
+                    self.assertTrue(app.w('tree-branch').has_class('selected'))
+                    opener.assert_not_called()
                 await pilot.click('#diff')
                 viewer = app.screen
                 self.assertIsInstance(viewer, DiffViewer)
+                self.assertTrue(viewer.query_one('#since-base').has_class('selected'))
+                self.assertEqual(viewer.comparison.files, [('a file','M'), ('b','M')])
                 self.assertIn('+after', str(viewer.query_one('#patch').content))
                 await pilot.click('#patch-files', offset=(1,1))
                 self.assertIn('+second', str(viewer.query_one('#patch').content))
                 await pilot.click('#since-head')
                 self.assertEqual(viewer.comparison.files, [('b','M')])
+                await pilot.click('#reload-diff')
+                self.assertTrue(viewer.query_one('#since-head').has_class('selected'))
+                self.assertEqual(viewer.comparison.files, [('b','M')])
+                await pilot.click('#since-base')
+                self.assertTrue(viewer.query_one('#since-base').has_class('selected'))
+                self.assertEqual(viewer.comparison.files, [('a file','M'), ('b','M')])
+                await pilot.click('#since-head')
                 (branch.tree / 'b').write_text('deleted\n')
                 await pilot.click('#reload-diff')
                 self.assertFalse(viewer.comparison.files)

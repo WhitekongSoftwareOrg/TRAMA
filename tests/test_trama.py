@@ -1505,6 +1505,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_mixed_project(self):
         write_change(self.project)
+        write_change(self.project, "archive/2026-01-01-importar")
         base = self.project / "openspec/specs/user/login"
         base.mkdir(parents=True)
         (base / "spec.md").write_text("# Acceso")
@@ -1513,14 +1514,28 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             app.open_project(base)
             await pilot.pause()
             self.assertEqual(app.project, self.project)
-            self.assertEqual([s.key for s in app.listed], ["changes/exportar", "specs/user/login"])
-            await pilot.click("#base")
-            self.assertEqual(app.current.key, "specs/user/login")
-            self.assertIn("Acceso", app.last["markdown"][2])
+            active, current, archived = "changes/exportar", "specs/user/login", "archive/2026-01-01-importar"
+            for width, labels in ((28, ("Todas", "Cambios", "Vigentes")), (22, ("Todo", "Plan", "Base"))):
+                app.resize_columns("left", width)
+                await pilot.pause()
+                self.assertEqual(app.w("left").region.width, width)
+                self.assertEqual(tuple(str(app.w(k).label) for k in ("all", "changes", "base")), labels)
+                for name, keys in (("changes", [active, archived]), ("base", [current]),
+                                   ("all", [active, current, archived])):
+                    await pilot.click("#" + name)
+                    self.assertEqual([s.key for s in app.listed], keys)
+                    self.assertEqual(app.current.key, keys[0])
+                    self.assertEqual(app.w("specs").option_count, len(keys))
+                    self.assertEqual(app.last["map"][0], [app.state(s) for s in app.listed])
+                    self.assertEqual(app.w("map").content.plain.strip(), "▣" + " ■" * (len(keys) - 1))
+                    self.assertTrue(app.w(name).has_class("selected"))
+                    if name == "base":
+                        self.assertIn("Acceso", app.last["markdown"][2])
             await pilot.click("#changes")
-            self.assertEqual(app.current.key, "changes/exportar")
-            await pilot.click("#all")
-            self.assertEqual(len(app.listed), 2)
+            app.resize_columns("left", 28)
+            await pilot.pause()
+            self.assertTrue(app.w("changes").has_class("selected"))
+            self.assertEqual([s.key for s in app.listed], [active, archived])
 
     async def test_no_checkout(self):
         def git(*args):

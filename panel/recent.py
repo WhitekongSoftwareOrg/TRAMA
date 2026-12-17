@@ -136,6 +136,7 @@ class RecentPanel:
         compact, narrow, low = height < 32, width < 76, height < 21
         library = self.w("library")
         library.set_class(compact, "short")
+        library.set_class(height < 17, "flat")
         library.set_class(narrow, "narrow")
         library.set_class(width < 40, "tiny")
         self.w("dashboard").set_class(low, "low")
@@ -148,7 +149,7 @@ class RecentPanel:
         self.w("wordmark").display = logo
         self.w("hint").display = hint
         # Reserve a separate scrolling area for each list, including at 80×24.
-        chrome = 3 if low else 5
+        chrome = 5 if low else 7
         margins = 0 if low or width < 40 else 2
         room = height - chrome - (2 if compact or narrow else 4) - 4 - margins - 5*logo - 2*hint
         projects = min(4,len(self.projects)) + 2 if compact else min(3,len(self.projects))*2 + 2

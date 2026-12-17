@@ -161,7 +161,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 yield Static("ESPECIFICACIONES", id="specs-label", classes="section")
                 yield Button("Nueva especificación", id="create", classes="cta")
                 yield Static("", id="source", markup=False)
-                with Horizontal(classes="tabs", id="filters"):
+                with Horizontal(classes="view-tabs", id="filters"):
                     yield Button("Todas", id="all")
                     yield Button("Cambios", id="changes")
                     yield Button("Vigentes", id="base")
@@ -241,11 +241,12 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             with Vertical(id="files"):
                 with Horizontal(id="file-head"):
                     yield Static("ARCHIVOS", id="files-label", classes="section")
+                    yield Button("↗", id="open-path", tooltip="xdg-open  O")
                     yield Button("↻", id="reload-tree")
                     yield Button("×", id="hide-files")
-                with Horizontal(id="tree-actions"):
-                    yield Button("Proyecto", id="tree-root")
-                    yield Button("↗", id="open-path", tooltip="xdg-open  O")
+                with Horizontal(id="tree-actions", classes="view-tabs"):
+                    yield Button("Rama", id="tree-branch")
+                    yield Button("Proyecto", id="tree-project")
                 yield Static("Sin archivos", id="no-files", classes="muted")
                 yield FileTree(id="tree")
             yield Divider("┃", name="services", id="split-services")
@@ -254,8 +255,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                     yield Static("SERVICIOS", id="services-label", classes="section")
                     yield Button("↻", id="reload-services")
                     yield Button("×", id="hide-services")
-                with Horizontal(classes="tabs", id="port-filter"):
-                    yield Button("Desarrollo", id="dev-ports", classes="selected")
+                with Horizontal(classes="view-tabs", id="port-filter"):
+                    yield Button("Desarrollo", id="dev-ports")
                     yield Button("Todos", id="all-ports")
                 yield Services(id="service-list")
         with Horizontal(id="footer"):
@@ -1369,8 +1370,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 self.w("tree").action_refresh_tree()
             case "open-path":
                 self.w("tree").action_open()
-            case "tree-root":
-                self.active_page.original = not self.active_page.original
+            case "tree-branch" | "tree-project":
+                self.active_page.original = id == "tree-project"
                 self.arrange_sidebars()
             case "all" | "base" | "changes":
                 self.category = id

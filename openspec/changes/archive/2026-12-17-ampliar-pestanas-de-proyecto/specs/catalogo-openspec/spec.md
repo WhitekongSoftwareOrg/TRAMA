@@ -1,0 +1,20 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Separar capacidades y cambios
+
+Trama debe (SHALL) clasificar cambios activos, cambios archivados y documentos vigentes anidados. Trama debe (SHALL) ofrecer las pestañas Todas, Cambios y Vigentes e identificar como activa la que corresponde a la lista mostrada.
+
+#### Scenario: Filtro de especificaciones vigentes
+- **WHEN** se elige el filtro Vigentes
+- **THEN** se muestran los documentos spec.md de openspec/specs sin mezclar las propuestas.
+
+#### Scenario: Recorrer las tres vistas del catálogo
+- **WHEN** en un proyecto con un cambio activo, uno archivado y una especificación vigente se seleccionan Cambios, Vigentes y Todas sucesivamente
+- **THEN** Cambios muestra ambos cambios, Vigentes muestra solo la especificación y Todas reúne las tres entradas
+- **AND** el mapa de actividad corresponde a la lista de la pestaña seleccionada.
+
+#### Scenario: Usar el catálogo compacto
+- **WHEN** se reduce la columna a 22 celdas y se elige una de las etiquetas compactas Todo, Plan o Base
+- **THEN** se aplica respectivamente el filtro Todas, Cambios o Vigentes y se mantiene esa selección al ensanchar la columna.
