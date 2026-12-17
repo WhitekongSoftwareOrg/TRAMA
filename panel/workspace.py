@@ -10,7 +10,7 @@ from textual.widgets import OptionList, Static
 from textual.binding import Binding
 from textual import work
 
-from . import specs
+from . import base, specs
 from .preferences import TOOLS, Settings, ansi_palette, make_theme, open_font
 
 
@@ -29,6 +29,10 @@ class ProjectTab:
     expanded: set = field(default_factory=set)
     scroll: tuple = (0, 0)
     file_index: int = 0
+    base_due: float = 0
+    base_status: base.Status | None = None
+    checking_base: bool = False
+    updating_base: bool = False
 
     @property
     def free(self):
@@ -222,6 +226,8 @@ class Workspace:
         return self.project is None and not self.active_page.free
 
     def open_free_tab(self, agent):
+        if agent.mode == "free":
+            self.store.set_free_tab(agent.name, True)
         self.remember_page()
         index = next((i for i, t in enumerate(self.pages) if t.free and t.session == agent.name), None)
         if index is None:
@@ -299,6 +305,19 @@ class Workspace:
         if len(self.screen_stack) != 1:
             return
         self.remember_page()
+        tab = self.pages[index]
+        # A project agent whose folder disappeared can also be shown in a standalone tab.
+        if tab.free and any(a.name == tab.session and a.mode == "free" for a in self.agents):
+            try:
+                self.mux.close(tab.session)
+                if tab.session in self.mux.sessions():
+                    raise RuntimeError("No se pudo cerrar la sesión libre.")
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                self.notify(self.tr(str(exc)), severity="error")
+                return
+            self.next_history = 0
+        if tab.free:
+            self.store.set_free_tab(tab.session, False)
         self.pages.pop(index)
         if not self.pages:
             self.pages.append(ProjectTab())

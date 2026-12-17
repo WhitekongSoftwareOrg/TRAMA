@@ -132,6 +132,31 @@ class InterfaceTests(Fixture, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.last["wordmark"].spans[-1].style, "bold #FCA5C5")
                 self.assertNotEqual(make_theme('GitHub Dark').name,app.theme)
 
+    async def test_read_only_with_full_permissions(self):
+        app = Trama(self.home)
+        app.prefs.full_permissions = True
+        fake = self.root / "codex"
+        fake.write_text(r"""#!/usr/bin/env python3
+from pathlib import Path
+import sys
+Path("arguments").write_text("\n".join(sys.argv[1:]))
+Path(sys.argv[sys.argv.index("--output-last-message")+1]).write_text('{"capabilities":[]}')
+""")
+        fake.chmod(0o700)
+        with patch.dict(os.environ, PATH=str(self.root)+":"+os.environ["PATH"]), \
+                patch.object(app.mux, "sessions", return_value=set()), \
+                patch.object(app.mux, "spawn", return_value="review") as spawn, \
+                patch("panel.agents.supports_full_permissions") as permissions:
+            async with app.run_test(size=(128, 36)) as pilot:
+                app.open_project(self.project)
+                await pilot.press("r")
+                permissions.assert_not_called()
+                folder, args = spawn.call_args.args
+                subprocess.run(args, cwd=folder, check=True, capture_output=True, timeout=5)
+                argv = (folder / "arguments").read_text().splitlines()
+                self.assertEqual(argv[:4], ["--no-daemon", "exec", "--sandbox", "read-only"])
+                self.assertNotIn("--dangerously-bypass-approvals-and-sandbox", argv)
+
     async def test_offer_reconnect_and_hide(self):
         app = Trama(self.home)
         app.prefs.tool = "pi"
@@ -181,6 +206,7 @@ Path(args[args.index("--output-last-message")+1]).write_text('''+repr(json.dumps
         fake.chmod(0o700)
         with patch.dict(os.environ, PATH=str(self.root)+":"+os.environ["PATH"]):
             app = Trama(self.home)
+            app.prefs.full_permissions = True
             self.addCleanup(app.mux.run,'kill-server',optional=True)
             async with app.run_test(size=(120,32)) as pilot:
                 app.open_project(self.project)

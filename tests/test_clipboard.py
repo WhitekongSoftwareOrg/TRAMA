@@ -100,7 +100,9 @@ class ClipboardUI(unittest.IsolatedAsyncioTestCase):
                 for switch in (lambda: app.screen.set_focus(app.terminal), lambda: app.open_project(other)):
                     app.screen.set_focus(app.bottom)
                     pending = asyncio.get_running_loop().create_future()
-                    with patch("panel.clipboard.asyncio.to_thread", new_callable=unittest.mock.Mock, return_value=pending) as read:
+                    with patch("panel.clipboard.asyncio") as clipboard_loop:
+                        read = clipboard_loop.to_thread
+                        read.return_value = pending
                         task = asyncio.create_task(app.action_system_paste())
                         await asyncio.sleep(0)
                         read.assert_called_once()

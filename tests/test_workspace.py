@@ -11,6 +11,55 @@ from panel.diffs import Comparison, DiffViewer
 from panel.preferences import PALETTES, Preferences, TOOLS, font_command, installed, make_theme
 
 
+class FreeSessionSettings(unittest.TestCase):
+    def test_free_tool_priority_without_saving(self):
+        for tools, saved, general, expected in (
+            (TOOLS, "", "claude", "claude"),
+            (TOOLS, "pi", "codex", "pi"),
+            (TOOLS, "unknown", "codex", "codex"),
+            (("pi", "claude"), "opencode", "pi", "pi"),
+            (("pi", "claude"), "opencode", "codex", "claude"),
+            ((), "pi", "codex", None),
+        ):
+            prefs = Preferences(tool=general, free_tool=saved)
+            with self.subTest(tools=tools, saved=saved, general=general), \
+                    patch("panel.preferences.installed", return_value=dict.fromkeys(tools, True)), \
+                    patch.object(prefs, "save") as save:
+                choices, selected = prefs.free_tools()
+                self.assertEqual(choices, [(name, key) for key, name in TOOLS.items() if key in tools])
+                self.assertEqual(selected, expected)
+                self.assertEqual((prefs.free_tool, prefs.tool), (saved, general))
+                save.assert_not_called()
+
+    @patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True))
+    def test_legacy_settings_and_independent_choice(self, installed):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "settings.json").write_text('{"tool":"codex","full_permissions":true}')
+            prefs = Preferences.load(home)
+            self.assertEqual(prefs.free_tool, "")
+            prefs.free_tool = "pi"
+            prefs.save(home)
+            saved = Preferences.load(home)
+            self.assertEqual((saved.free_tool, saved.tool, saved.full_permissions), ("pi", "codex", True))
+
+
+class PermissionSettings(unittest.TestCase):
+    def test_only_boolean_true_enables_full_permissions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            settings = home / "settings.json"
+            self.assertIs(Preferences.load(home).full_permissions, False)
+            self.assertFalse(settings.exists())
+            for content in ('{"language":"en"}', '{"full_permissions":1}', '{"full_permissions":"true"}'):
+                settings.write_text(content)
+                self.assertIs(Preferences.load(home).full_permissions, False)
+                self.assertEqual(settings.read_text(), content)
+            for value in (True, False):
+                Preferences(full_permissions=value).save(home)
+                self.assertIs(Preferences.load(home).full_permissions, value)
+
+
 class LocalProject:
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -63,6 +112,29 @@ class Comparisons(LocalProject, unittest.TestCase):
         pending = Comparison.load(self.project, branch, pending=True)
         self.assertEqual(pending.files, c.files[1:])
         self.assertEqual(git.git(branch.tree, 'diff', '--cached', '--name-only'), '')
+
+    def test_interactive_permissions(self):
+        warnings = []
+        mux = Tmux("dummy", warnings.append)
+        base = ["--no-daemon", "-C", str(self.project)]
+        for tool, help_text, normal, full in (
+                ("codex", "  --dangerously-bypass-approvals-and-sandbox",
+                 base + ["--sandbox", "workspace-write"], base + ["--dangerously-bypass-approvals-and-sandbox"]),
+                ("claude", "  --dangerously-skip-permissions", [], ["--dangerously-skip-permissions"]),
+                ("opencode", "  --auto  Auto-approve permissions", [], ["--auto"]),
+                ("pi", "1.10.0", [], [])):
+            cli = self.root / tool
+            probe = "--version" if tool == "pi" else "--help"
+            cli.write_text(f'#!/bin/sh\n[ "$*" = "{probe}" ] || exit 1\necho "{help_text}"\n')
+            cli.chmod(0o700)
+            with self.subTest(tool=tool), patch.dict(os.environ, PATH=str(self.root)), patch.object(mux, "run") as run:
+                for enabled, expected in ((True, full), (False, normal)):
+                    mux.start(self.project, "free", "", tool=tool, full_permissions=enabled)
+                    args = run.call_args.args
+                    self.assertEqual(args[args.index("/usr/bin/env")+1:args.index(";")],
+                                     ("TERM=tmux-256color", str(cli), *expected))
+                self.assertEqual(run.call_count, 2)
+        self.assertEqual(warnings, [])
 
     def test_tools_and_font(self):
         mux = Tmux('dummy')
@@ -119,6 +191,55 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                         await pilot.press("escape")
                     self.assertEqual(app.prefs.shell_layout, "bottom")
                 self.assertEqual(Preferences.load(self.data).shell_layout, "bottom")
+
+    async def test_permission_settings(self):
+        for language, label, scope, risk in (
+                ("es", "Permisos totales por defecto", "todos los proyectos", "fuera del proyecto sin confirmación"),
+                ("en", "Full permissions by default", "all projects", "outside the project without confirmation")):
+            home = self.data / language
+            other = self.root / language
+            other.mkdir()
+            git.configure(other, "Test", "test@example.org")
+            home.mkdir(parents=True)
+            Preferences(language=language).save(home)
+            with patch("panel.preferences.installed", return_value=dict.fromkeys(TOOLS, True)):
+                app = Trama(home)
+                async with app.run_test(size=(80, 24)) as pilot:
+                    app.open_project(self.project)
+                    await pilot.press("f9")
+                    control = app.screen.query_one("#full-permissions")
+                    self.assertEqual(str(control.label), label)
+                    self.assertFalse(control.value)
+                    warning = str(app.screen.query_one("#permission-warning").content)
+                    self.assertIn(scope, warning)
+                    self.assertIn(risk, warning)
+                    control.focus()
+                    await pilot.pause(.3)
+                    await pilot.press("space")
+                    viewport = app.screen.query_one("#settings-scroll").region
+                    self.assertTrue(viewport.contains_region(app.screen.query_one("#permission-warning").region))
+                    self.assertFalse(app.prefs.full_permissions)
+                    await pilot.click("#save-settings")
+                    self.assertTrue(app.prefs.full_permissions)
+                app = Trama(home)
+                async with app.run_test(size=(100, 40)) as pilot:
+                    app.open_project(other)
+                    await pilot.press("f9")
+                    app.screen.query_one("#pick-tool").value = "pi"
+                    await pilot.click("#save-settings")
+                    self.assertEqual(app.prefs.tool, "pi")
+                    for action in ("cancel", "escape", "save-settings"):
+                        await pilot.press("f9")
+                        control = app.screen.query_one("#full-permissions")
+                        self.assertTrue(control.value)
+                        await pilot.click(control)
+                        self.assertFalse(control.value)
+                        if action == "escape":
+                            await pilot.press("escape")
+                        else:
+                            await pilot.click("#" + action)
+                        self.assertEqual(app.prefs.full_permissions, action != "save-settings")
+                        self.assertEqual(Preferences.load(home).full_permissions, action != "save-settings")
 
     async def test_settings_dropdown_sizes_and_mouse(self):
         app = Trama(self.data)

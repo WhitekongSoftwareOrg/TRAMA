@@ -205,7 +205,7 @@ class RecentPanel:
             if not saved.cwd.is_dir():
                 saved = replace(saved, cwd=self.free_root)
                 project, key = saved.cwd, ""
-            name = self.mux.resume(saved, openspec=bool(key))
+            name = self.mux.resume(saved, openspec=bool(key), full_permissions=self.prefs.full_permissions)
             mode = "resume" if key else "free"
             self.store.remember(name, project, mode, key, [], saved.tool, saved.key)
             self.open_project(project, self.store.active({name})[0])

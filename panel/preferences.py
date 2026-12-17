@@ -14,7 +14,7 @@ from textual.color import Color
 from textual.theme import Theme
 from textual.containers import Vertical, Horizontal, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Select, Static, Button, Input
+from textual.widgets import Select, Static, Button, Input, Checkbox
 
 PALETTES = json.loads(Path(__file__).with_name("palettes.json").read_text())
 DEFAULT_THEME = "GitHub Dark"
@@ -54,6 +54,8 @@ class Preferences:
     accent: str = DEFAULT_ACCENT
     font_size: int = 0
     shell_layout: str = "center"
+    full_permissions: bool = False
+    free_tool: str = ""
 
     @classmethod
     def load(cls, home):
@@ -79,6 +81,12 @@ class Preferences:
         if not tools.get(config.tool):
             config.tool = next((t for t, path in tools.items() if path), "codex")
         return config
+
+    def free_tools(self):
+        available = installed()
+        keys = [key for key in TOOLS if available.get(key)]
+        selected = next((key for key in (self.free_tool, self.tool) if key in keys), keys[0] if keys else None)
+        return [(TOOLS[key], key) for key in keys], selected
 
     def save(self, home):
         with tempfile.NamedTemporaryFile(mode="w", dir=home, delete=False) as tmp:
@@ -212,6 +220,10 @@ class Settings(ModalScreen[Preferences]):
                 yield Static(tr("Apertura de la terminal"), classes="field")
                 yield Select([(tr("Vista central"), "center"), (tr("Panel inferior"), "bottom")],
                              value=prefs.shell_layout, allow_blank=False, id="pick-shell-layout", compact=True)
+                yield Checkbox(tr("Permisos totales por defecto"), prefs.full_permissions,
+                               id="full-permissions", compact=True)
+                yield Static(tr("En todos los proyectos, el agente podría ejecutar comandos y modificar "
+                                "archivos fuera del proyecto sin confirmación."), id="permission-warning")
                 yield Static(tr("Idioma"), classes="field")
                 yield Select([("Español", "es"), ("English", "en")], value=prefs.language,
                              allow_blank=False, id="pick-language", compact=True)
@@ -228,6 +240,10 @@ class Settings(ModalScreen[Preferences]):
             with Horizontal(classes="row"):
                 yield Button(tr("Cancelar"), id="cancel")
                 yield Button(tr("Guardar"), id="save-settings", classes="cta")
+
+    def on_checkbox_changed(self, event):
+        if event.value:
+            self.query_one("#permission-warning").scroll_visible(animate=False)
 
     def on_select_changed(self, event):
         if event.select.id in ("pick-theme", "pick-accent"):
@@ -271,6 +287,7 @@ class Settings(ModalScreen[Preferences]):
             return
         values = asdict(self.app.prefs)
         values["accent"] = self.accent
+        values["full_permissions"] = self.query_one("#full-permissions", Checkbox).value
         values["font_size"] = self.query_one("#pick-size", Select).value
         values["shell_layout"] = self.query_one("#pick-shell-layout", Select).value
         for key in ("theme", "tool", "language", "font"):

@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -39,6 +40,29 @@ class Repo:
 
 
 class BranchTests(Repo, unittest.TestCase):
+    def test_missing_github_credentials(self):
+        for prompt in ("Username for 'https://github.com'", "Password for 'https://sam@github.com'"):
+            error = f"fatal: could not read {prompt}: terminal prompts disabled".encode()
+            with patch('panel.repository.subprocess.run', return_value=subprocess.CompletedProcess([], 128, stderr=error)):
+                with self.assertRaisesRegex(git.GitHubAuthError, "F9 → Git"):
+                    git.git(self.project, 'push')
+
+    def test_ssh_option_only_for_matching_github_remote(self):
+        self.configured()
+        p = self.project
+        for url in ('https://github.com.evil/org/project', 'https://gitlab.com/org/project',
+                    'git@github.com:org/project.git', 'https://github.com/org/project/extra'):
+            git.git(p, 'remote', 'set-url', 'origin', url)
+            self.assertIsNone(git.github_ssh_option(p, 'origin'))
+        git.git(p, 'remote', 'set-url', 'origin', 'https://github.com/org/project.git')
+        option = git.github_ssh_option(p, 'origin')
+        self.assertEqual(option, git.GitHubSSH('origin', 'git@github.com:org/project.git', False))
+        git.git(p, 'remote', 'set-url', '--push', 'origin', 'git@github.com:fork/project.git')
+        self.assertIsNone(git.github_ssh_option(p, 'origin'))
+        with patch.object(git, 'check_push'), self.assertRaisesRegex(git.GitError, 'ha cambiado'):
+            option.toggle(p)
+        self.assertEqual(git.destination(p, 'origin'), 'git@github.com:fork/project.git')
+
     def test_identity_and_access(self):
         self.assertFalse(all(git.identity(self.project)))
         with self.assertRaises(git.GitError):
@@ -132,6 +156,38 @@ class BranchTests(Repo, unittest.TestCase):
 
 
 class GitUITests(Repo, unittest.IsolatedAsyncioTestCase):
+    async def test_ssh_toggle_checks_access_and_preserves_fetch(self):
+        self.configured()
+        https, ssh = 'https://github.com/org/project', 'git@github.com:org/project.git'
+        git.git(self.project, 'remote', 'set-url', 'origin', https)
+        app = Trama(self.state)
+        self.addCleanup(app.store.db.close)
+        with patch.object(app, 'probe_access'), patch.object(git, 'check_push') as check:
+            async with app.run_test(size=(80,24)) as pilot:
+                app.open_project(self.project)
+                await pilot.pause()
+                app.action_git()
+                await pilot.pause()
+                await pilot.click('#git-ssh')
+                check.side_effect = git.GitError('Permission denied')
+                await pilot.click('#save-git')
+                await pilot.pause(.4)
+                self.assertIn('SSH', str(app.screen.query_one('#git-feedback').content))
+                self.assertEqual(git.destination(self.project, 'origin'), https)
+                check.side_effect = None
+                await pilot.click('#save-git')
+                await pilot.pause()
+                check.assert_called_with(self.project, ssh)
+                self.assertEqual(git.destination(self.project, 'origin'), ssh)
+                self.assertEqual(git.git(self.project, 'remote', 'get-url', 'origin'), https)
+                app.action_git()
+                await pilot.pause()
+                self.assertTrue(app.screen.query_one('#git-ssh').value)
+                await pilot.click('#git-ssh')
+                await pilot.click('#save-git')
+                await pilot.pause()
+                self.assertEqual(git.destination(self.project, 'origin'), https)
+
     async def test_required_identity(self):
         app = Trama(self.state)
         async with app.run_test(size=(80,24)) as pilot:
