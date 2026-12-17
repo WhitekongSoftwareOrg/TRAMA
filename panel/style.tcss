@@ -34,6 +34,9 @@ Button:disabled { border: round $line; color: $muted; background: transparent; }
 }
 
 #bar #free { color: $accent; }
+#bar #issue { color: $primary; }
+#bar.compact #issue, #bar.compact #home, #bar.compact #free, #bar.compact #shell { min-width: 3; }
+#issue-target { color: $primary; }
 #brand { width: 12; height: 3; content-align: center middle; }
 
 #crumb, #agent-title, #document, #keys { width: 1fr; height: 100%; content-align: left middle; text-wrap: nowrap; text-overflow: ellipsis; }

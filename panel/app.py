@@ -4,6 +4,7 @@ from dataclasses import replace
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 
 from rich.cells import cell_len
@@ -19,7 +20,7 @@ from .git_ui import GitPanel
 from .spec_table import SpecList
 from .agents import Store, Tmux
 from .attachments import prepare_inputs
-from .widgets import Folder, FreeSessionFolder, NewSpec, Map, Console, Document, short
+from .widgets import Folder, FreeSessionFolder, IssueButton, NewSpec, Map, Console, Document, short
 from .clipboard import Clipboard
 from .workspace import Workspace, ProjectTab, TabStrip, Divider, FileTree
 from .preferences import Preferences, TOOLS
@@ -117,6 +118,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             yield Button("↻", id="update-base")
             yield Static("", id="bar-space")
             yield Button("＋ Sesión libre", id="free", tooltip="Ctrl+N")
+            yield IssueButton("Resolver incidencia", id="issue", disabled=True)
             yield Button("F5 Terminal", id="shell")
             yield ConnectionButton("Conexiones", id="connections")
             yield Button("F9 Ajustes", id="settings")
@@ -274,7 +276,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         # Legacy tmux sessions have no record of an open tab. They remain available in F3.
         opened = self.store.free_tabs()
         for agent in reversed(self.agents):
-            if agent.mode == "free" and agent.name in opened and not any(t.session == agent.name for t in self.pages):
+            if agent.standalone and agent.name in opened and not any(t.session == agent.name for t in self.pages):
                 self.pages.append(ProjectTab(session=agent.name))
         self.w("tabstrip").draw()
         self.set_interval(1, self.poll)
@@ -330,7 +332,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         width = self.size.width
         independent = self.agent and self.agent.independent
         self.show(dashboard=home, work=not home, show_specs=bool(self.project), progress=bool(self.project),
-                  shell=bool(self.project), free=True, leave=not free, expand=not free,
+                  shell=bool(self.project), free=True, issue=bool(self.project), leave=not free, expand=not free,
                   detail=not self.agent and bool(self.current),
                   session=bool(self.agent), welcome=not self.agent and not self.current,
                   left=not free and (self.view == "left" or (self.view == "main" and width >= (111 if self.agent else 80))),
@@ -353,17 +355,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.w("all").label = self.tr("Todo" if compact else "Todas")
             self.w("changes").label = self.tr("Plan" if compact else "Cambios")
             self.last["compact"] = compact
-        with_base = bool(self.project) and not specs.read_only(self.project, self.items)
-        self.w("bar").set_class(with_base, "with-base")
-        self.w("git-base").display = with_base
-        self.w("update-base").display = with_base
-        if with_base:
-            self.render_base(width)
-        self.w("bar").set_class(width < (118 if with_base else 85), "compact")
-        self.w("shell").label = "F5 >_" if width < 73 else "F5 Terminal"
-        self.w("free").label = self.tr("＋ Sesión libre") if width >= 60 else "＋ AI"
-        self.w("brand").display = width >= (135 if with_base else 93 if not home else 83)
-        self.w("quit").display = width >= 74
+        self.layout_bar()
         reading = self.agent and not independent and self.current
         if reading:
             self.w("leave").label = "‹ " + self.tr("F2 Leer spec" if self.w("center").has_class("tight")
@@ -375,23 +367,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.w("copy-terminal").label = self.tr("Copiar vista")
         self.w("paste-terminal").label = self.tr("Pegar")
         self.w("copy-terminal").display = free or not self.w("center").has_class("narrow")
-        self.w("settings").label = "⚙ F9" if width < 65 else self.tr("F9 Ajustes")
         self.w("detail").set_class(self.size.height > 26, "spacious")
-        self.w("crumb").display = not home and width >= (96 if with_base else 88)
-        if (with_base and width < 118) or width < 64:
-            self.w("settings").label = "⚙ F9"
-            self.w("shell").label = "F5 >_"
-            self.w("free").label = "＋ AI"
-            self.w("quit").display = width >= 80
-            self.w("home").label = "F1" if width < 64 else self.tr("F1 Proyectos")
-        else:
-            self.w("home").label = self.tr("F1 Proyectos")
-        if with_base and width <= 64:
-            self.w("shell").label = "F5"
-            self.w("free").label = "＋"
-        connections = self.w("connections")
-        connections.tooltip = self.tr("Conexiones") + "  Alt+C"
-        connections.label = self.tr("Conexiones") if width >= (148 if with_base else 104) else "⇄"
         if home:
             self.size_library()
         hint = "A Carpeta  C Clonar  S Recientes" if home else (
@@ -405,6 +381,35 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if free:
             hint = "Ctrl+N Nueva sesión"
         self.layout_footer(reading, hint if self.view in ("main", "full") else "Esc Volver")
+
+    def layout_bar(self):
+        width = self.size.width
+        with_base = bool(self.project) and not specs.read_only(self.project, self.items)
+        self.w("bar").set_class(with_base, "with-base")
+        self.show(git_base=with_base, update_base=with_base)
+        # Reserve the actual branch and update widths before expanding labels.
+        available = width - 2
+        if with_base:
+            available -= self.render_base(width)
+        if not self.project:
+            # The issue and terminal buttons are only present in a project.
+            available += 34
+        self.w("bar").set_class(available < 98, "compact")
+        self.w("home").label = "F1" if available < 62 else self.tr("F1 Proyectos")
+        self.w("free").label = self.tr("＋ Sesión libre") if available >= 80 else "＋ AI" if available >= 32 else "＋"
+        self.w("free").tooltip = self.tr("＋ Sesión libre") + "  Ctrl+N"
+        issue = self.w("issue")
+        issue.disabled = not self.project or self.busy
+        issue.tooltip = self.tr("Resolver incidencia")
+        issue.label = self.tr("Resolver incidencia" if available >= 70 else "Incidencia") if available >= 52 else "!"
+        self.w("shell").label = "F5 Terminal" if available >= 88 else "F5 >_" if available >= 32 else "F5"
+        connections = self.w("connections")
+        connections.tooltip = self.tr("Conexiones") + "  Alt+C"
+        connections.label = self.tr("Conexiones") if available >= 105 else "⇄"
+        self.w("settings").label = self.tr("F9 Ajustes") if available >= 98 else "⚙ F9"
+        self.w("quit").display = width >= 80
+        self.w("crumb").display = not self.at_home and available >= 106
+        self.w("brand").display = available >= 122
 
     def layout_footer(self, reading, hint):
         available = self.size.width - self.w("footer").styles.padding.width
@@ -465,7 +470,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
 
     @property
     def local_agents(self):
-        return [a for a in self.agents if a.project == self.project and a.mode != "free"]
+        return [a for a in self.agents if a.project == self.project and not a.standalone]
 
     def linked(self, item):
         return [a for a in self.local_agents if specs.locate(self.items, a.key) == item]
@@ -524,7 +529,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             items = self.catalogs[path]
             count = sum(item.kind == "changes" for item in items)
             bases = sum(item.kind == "specs" for item in items)
-            live = sum(a.project == path and a.mode != "free" for a in self.agents)
+            live = sum(a.project == path and not a.standalone for a in self.agents)
             status = f"{count} cambio{'s' if count != 1 else ''} · {bases} vigente{'s' if bases != 1 else ''}"
             if not path.is_dir():
                 status = "Carpeta no disponible"
@@ -532,7 +537,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 status += " · Git (solo lectura)"
             if self.prefs.language == "en":
                 status = (f"{count} changes · {bases} current" + (" · Git (read only)" if specs.read_only(path, items) else "")) if path.is_dir() else self.tr("Carpeta no disponible")
-            badge = self.tab_badge(path, [a for a in self.agents if a.project == path and a.mode != "free"])
+            badge = self.tab_badge(path, [a for a in self.agents if a.project == path and not a.standalone])
             icon = (" " + badge[0] + "  ", badge[1]) if badge else (" ▰  ", self.tones["accent"])
             row = Text.assemble(icon, (path.name or "/", "bold"))
             if live:
@@ -586,8 +591,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.terminal.connect(self.mux, agent.name)
             self.show(close_dead=False)
             self.terminal.focus()
-        self.change("crumb", " / " + self.tr("Sesión libre"))
-        self.session_title(TOOLS[agent.tool] + "  /  " + self.tr("Sesión libre") + " · " + agent.name[-5:])
+        label = self.tr(agent.tab_label)
+        self.change("crumb", " / " + label)
+        self.session_title(TOOLS[agent.tool] + "  /  " + label + " · " + agent.name[-5:])
         self.layout_panels()
 
     def poll(self):
@@ -939,6 +945,53 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.push_screen(FreeSessionFolder(self.project, self.free_root, choices, selected),
                          lambda choice: self.open_independent("free", *choice) if choice else None)
 
+    def action_issue(self):
+        if not self.project or self.busy or len(self.screen_stack) != 1:
+            return
+        project, tool = self.project, self.prefs.tool
+
+        async def submit(draft):
+            if not draft or self.busy:
+                return
+            self.busy = True
+            try:
+                if not project.is_dir() or not os.access(project, os.R_OK | os.X_OK):
+                    raise OSError(self.tr("Carpeta no disponible") + " · " + str(project))
+                for executable in (tool, "tmux"):
+                    if not shutil.which(executable):
+                        raise RuntimeError(TOOLS.get(executable, executable) + " · " + self.tr("No instalado"))
+                try:
+                    message, images = await asyncio.to_thread(prepare_inputs, self.store.home, *draft,
+                                                              self.prefs.language, issue=True)
+                except ERRORS as exc:
+                    raise RuntimeError(self.tr("No se pudieron preparar los adjuntos") + " · " + str(exc)) from exc
+                agent = self.start_issue(project, tool, message, images)
+            except ERRORS + (sqlite3.Error,) as exc:
+                self.push_screen(NewSpec(*draft, issue_project=project), submit)
+                self.notify(str(exc), title=self.tr("No se pudo abrir la sesión"), severity="error")
+            else:
+                self.open_free_tab(agent)
+            finally:
+                self.busy = False
+
+        self.push_screen(NewSpec(issue_project=project), submit)
+
+    def start_issue(self, project, tool, message, images):
+        name = None
+        try:
+            name = self.mux.start(project, "issue", "", message, tool=tool, language=self.prefs.language,
+                                  images=images, full_permissions=self.prefs.full_permissions)
+            if name not in self.mux.sessions():
+                raise RuntimeError(self.tr("La sesión ha terminado."))
+            with self.store.db:
+                self.store.db.execute("BEGIN")
+                self.store.remember(name, project, "issue", "", [], tool)
+                return self.store.active({name})[0]
+        except ERRORS + (sqlite3.Error,) as exc:
+            if name:
+                self.mux.close(name)
+            raise RuntimeError(self.tr("No se pudo iniciar la incidencia en tmux") + " · " + str(exc)) from exc
+
     def action_baseline(self):
         if not self.project or self.agent or self.busy or len(self.screen_stack) != 1:
             return
@@ -1202,7 +1255,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 self.action_check_conflicts()
             case "begin" | "create" | "edit" | "develop":
                 await self.launch("create" if id == "begin" else id)
-            case "home" | "clone" | "add" | "expand" | "progress" | "quit" | "free" | "shell" | "upload":
+            case "home" | "clone" | "add" | "expand" | "progress" | "quit" | "free" | "issue" | "shell" | "upload":
                 await self.run_action(id)
             case "first":
                 self.action_add()

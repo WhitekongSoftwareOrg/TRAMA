@@ -14,6 +14,7 @@ from websockets.exceptions import ConnectionClosed
 from panel import base, repository
 from panel.app import Trama
 from panel.connection_ui import ConnectionPanel
+from panel.widgets import FreeSessionFolder, NewSpec
 from panel import tailscale as ts
 from panel.connections import Connections, Invitations
 
@@ -400,18 +401,28 @@ class Lifecycle(Clients, unittest.IsolatedAsyncioTestCase):
                 if context == "free":
                     await pilot.press("ctrl+n", "enter")
                     self.assertTrue(app.active_page.free)
-                for width in (160, 135, 118, 110, 96, 80, 64, 48):
-                    await pilot.resize_terminal(width, 32)
-                    await pilot.pause(.05)
-                    bar = app.w("bar")
-                    buttons = [w for w in bar.children if w.display and w.can_focus]
-                    self.assertIn(app.w("connections"), buttons)
-                    if context == "project":
-                        for name in ("git-base", "update-base", "settings"):
-                            self.assertIn(app.w(name), buttons)
-                    for left, right in zip(buttons, buttons[1:]):
-                        self.assertLessEqual(left.region.right, right.region.x)
-                    self.assertLessEqual(buttons[-1].region.right, width)
+                for language in ("es", "en"):
+                    app.prefs.language = language
+                    app.localize()
+                    app.layout_panels()
+                    for width in (160, 135, 118, 110, 96, 80, 64, 48, 160):
+                        await pilot.resize_terminal(width, 32)
+                        await pilot.pause(.05)
+                        bar = app.w("bar")
+                        buttons = [w for w in bar.children if w.display and w.can_focus]
+                        self.assertIn(app.w("connections"), buttons)
+                        for left, right in zip(buttons, buttons[1:]):
+                            self.assertLessEqual(left.region.right, right.region.x)
+                        self.assertLessEqual(buttons[-1].region.right, width)
+                        if context == "project":
+                            for name in ("git-base", "update-base", "settings"):
+                                self.assertIn(app.w(name), buttons)
+                            self.assertIs(buttons[buttons.index(app.w("free")) + 1], app.w("issue"))
+                            for name, form in (("issue", NewSpec), ("free", FreeSessionFolder),
+                                               ("connections", ConnectionPanel)):
+                                self.assertTrue(await pilot.click("#" + name))
+                                self.assertIsInstance(app.screen, form)
+                                await pilot.press("escape")
                 for keyboard in (True, False):
                     previous = app.focused, app.page, app.key
                     if keyboard:
