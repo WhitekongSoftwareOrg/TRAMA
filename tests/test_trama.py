@@ -1,10 +1,13 @@
 import asyncio
+from dataclasses import replace
 import os
 from pathlib import Path
 import tempfile
 import subprocess
 import unittest
 from unittest.mock import patch
+
+from rich.cells import cell_len
 
 from panel import specs
 from panel.agents import Store
@@ -104,6 +107,143 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(app.store.db.close)
         app.start = self.project
         return app
+
+    def footer_app(self):
+        write_change(self.project)
+        app = self.app()
+        app.store.remember("tx", self.project, "develop", "changes/exportar", [])
+        self.enterContext(patch.object(app.mux, "sessions", return_value={"tx"}))
+        self.enterContext(patch.object(app.mux, "frame", return_value="0 0 0 0 0\n"))
+        return app
+
+    async def test_footer_labels(self):
+        app = self.footer_app()
+        async with app.run_test(size=(120, 34)) as pilot:
+            await pilot.pause()
+            buttons = list(app.query("#footer Button"))
+            self.assertEqual([b.id for b in buttons if b.display], ["show-history"])
+            self.assertEqual(app.w("show-history").label.plain, "↩ F3 Sesiones")
+            self.assertIn("A Carpeta  C Clonar  S Recientes", app.w("keys").render_line(0).text)
+            self.assertIn("github.com/bas3line/ascii", app.w("credit").render_line(0).text)
+
+            app.open_project(self.project, app.agents[0])
+            await pilot.pause()
+            self.assertEqual([b.id for b in buttons if b.display],
+                             ["show-specs", "show-history", "progress", "show-files", "show-services"])
+            self.assertEqual([b.label.plain for b in buttons], [
+                "≡ F2 Leer especificación", "↩ F3 Sesiones", "◔ F4 Progreso", "◫ F7 Archivos", "↔ F12 Servicios"])
+            icons = {b.label.plain[0] for b in buttons}
+            self.assertEqual(len(icons), 5)
+            self.assertTrue(all(cell_len(icon) == 1 for icon in icons))
+            for b in buttons:
+                self.assertTrue(b.label.get_style_at_offset(2).bold)
+                self.assertFalse(b.label.get_style_at_offset(-1).bold)
+
+            await pilot.press("f2")
+            self.assertEqual(buttons[0].label.plain, "≡ F2 Especificaciones")
+            app.save_settings(replace(app.prefs, language="en"))
+            app.layout_panels()
+            await pilot.pause()
+            self.assertEqual([b.label.plain for b in buttons], [
+                "≡ F2 Specifications", "↩ F3 Sessions", "◔ F4 Progress", "◫ F7 Files", "↔ F12 Services"])
+
+    async def test_footer_resize(self):
+        app = self.footer_app()
+        shortcuts = ["≡ F2", "↩ F3", "◔ F4", "◫ F7", "↔ F12"]
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project, app.agents[0])
+            for language, hint, names in [
+                ("es", "F6 Ampliar", ["Leer especificación", "Sesiones", "Progreso", "Archivos", "Servicios"]),
+                ("en", "F6 Expand", ["Read specification", "Sessions", "Progress", "Files", "Services"]),
+            ]:
+                app.save_settings(replace(app.prefs, language=language))
+                for width in (120, 80, 60, 120):
+                    with self.subTest(language=language, width=width):
+                        await pilot.resize_terminal(width, 34)
+                        await pilot.pause()
+                        footer = app.w("footer")
+                        self.assertEqual(footer.region.height, 1)
+                        buttons = [b for b in footer.query("Button") if b.display]
+                        end = 0
+                        for button, shortcut, name in zip(buttons, shortcuts, names, strict=True):
+                            self.assertEqual(button.region.y, footer.region.y)
+                            self.assertEqual(button.region.height, 1)
+                            self.assertGreater(button.region.x, end)
+                            end = button.region.right
+                            rendered = button.render_line(0).text.strip()
+                            self.assertEqual(rendered, button.label.plain)
+                            self.assertTrue(rendered == shortcut or rendered.startswith(shortcut + " "))
+                            if width == 120:
+                                self.assertEqual(rendered, f"{shortcut} {name}")
+                        keys = app.w("keys")
+                        self.assertGreater(keys.region.x, end)
+                        self.assertLessEqual(keys.region.right, width)
+                        self.assertEqual(keys.render_line(0).text.strip(), hint)
+
+    async def test_footer_selection(self):
+        app = self.footer_app()
+        self.enterContext(patch("panel.services.listening_ports", return_value=[]))
+        self.enterContext(patch("panel.services.containers", return_value=[]))
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project, app.agents[0])
+            await pilot.pause()
+            for key, visible in [("f7", "files"), ("f12", "services"), ("f12", "files"), ("f7", None)]:
+                await pilot.press(key)
+                for panel in ("files", "services"):
+                    button = app.w("show-" + panel)
+                    self.assertEqual(app.w(panel).display, panel == visible)
+                    self.assertEqual(button.has_class("selected"), panel == visible)
+                    self.assertEqual(bool(button.styles.text_style.underline), panel == visible)
+                if visible:
+                    selected = app.w("show-" + visible)
+                    selected.focus()
+                    await pilot.pause()
+                    self.assertTrue(selected.styles.text_style.underline)
+                    self.assertEqual(selected.styles.background.hex, app.tones["soft"])
+                    app.w("progress").focus()
+                    await pilot.hover("#show-history")
+                    await pilot.pause()
+                    for button in (app.w("progress"), app.w("show-history")):
+                        self.assertEqual(button.styles.background.hex, app.tones["soft"])
+                        self.assertEqual(button.styles.color.hex, app.tones["accent"])
+                        self.assertFalse(button.styles.text_style.underline)
+                    self.assertEqual(selected.styles.background.hex, app.tones["glow"])
+                    self.assertTrue(selected.styles.text_style.underline)
+
+    async def test_footer_clicks(self):
+        app = self.footer_app()
+        actions = [
+            ("show-specs", "f2", "specs"), ("show-history", "f3", "agents"),
+            ("progress", "f4", "progress"), ("show-files", "f7", "files"),
+            ("show-services", "f12", "services"),
+        ]
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project, app.agents[0])
+            await pilot.pause()
+            calls = []
+            for _, _, action in actions:
+                self.enterContext(patch.object(app, "action_" + action,
+                                               side_effect=lambda action=action: calls.append(action)))
+            for id, key, action in actions:
+                calls.clear()
+                await pilot.press(key)
+                self.assertEqual(calls, [action])
+
+            for width, parts in [(120, ("icon", "key", "name")), (60, ("icon",))]:
+                await pilot.resize_terminal(width, 34)
+                await pilot.pause()
+                for index, part in enumerate(parts):
+                    for id, key, action in actions:
+                        with self.subTest(width=width, part=part, key=key):
+                            app.terminal.focus()
+                            await pilot.pause()
+                            line = app.w(id).render_line(0).text
+                            tokens = line.split(maxsplit=2)
+                            self.assertEqual(len(tokens), 3 if width == 120 else 2)
+                            token = tokens[index]
+                            calls.clear()
+                            self.assertTrue(await pilot.click("#" + id, offset=(line.index(token), 0)))
+                            self.assertEqual(calls, [action])
 
     async def test_dashboard(self):
         app = self.app()
