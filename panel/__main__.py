@@ -3,10 +3,15 @@ import sys
 from pathlib import Path
 
 from .preferences import Preferences, open_font
+
+home = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "trama"
+if sys.argv[1:2] in (["jobs"], ["mcp"]):
+    from .job_cli import main
+    raise SystemExit(main(home, sys.argv[1:]))
+
 from .app import Trama
 from .dot_art import detect
 
-home = Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "trama"
 prefs = Preferences.load(home)
 desktop = sys.argv[1:] == ["--desktop"]
 if desktop or not os.getenv("TRAMA_FONT_ACTIVE"):

@@ -57,6 +57,18 @@ class Store:
         home.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.db = sqlite3.connect(home / "trama.db", isolation_level=None)
         self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS jobs(
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, instructions TEXT NOT NULL,
+                directory TEXT NOT NULL, agent TEXT NOT NULL, start TEXT NOT NULL,
+                interval_seconds INTEGER, next_run TEXT
+            );
+            CREATE TABLE IF NOT EXISTS job_attempts(
+                job_id TEXT NOT NULL REFERENCES jobs(id), due TEXT NOT NULL,
+                started TEXT NOT NULL, finished TEXT, pid INTEGER NOT NULL, process_start TEXT, error TEXT,
+                PRIMARY KEY(job_id, due)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS job_active ON job_attempts(job_id)
+                WHERE finished IS NULL;
             CREATE TABLE IF NOT EXISTS projects(path TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS project_bases(project TEXT PRIMARY KEY, ref TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS pull_requests(
@@ -324,6 +336,10 @@ class Tmux:
             raise FileNotFoundError(f"{TOOLS.get(tool, tool)} · {message}")
         args = self.agent_args(executable, tool, project, full_permissions)
         if mode == "free":
+            if description:
+                if tool == "opencode":
+                    args.append("--prompt")
+                args.append(description)
             return self.spawn(project, [executable, *args])
         message = prompt(mode, key, description, language)
         if tool != "codex" and mode != "issue":

@@ -35,6 +35,8 @@ class ProjectTab:
     base_status: base.Status | None = None
     checking_base: bool = False
     updating_base: bool = False
+    jobs: bool = False
+    origin: Path | None = None
 
     @property
     def free(self):
@@ -67,7 +69,9 @@ class TabStrip(Static):
                                                   a.project == path and not a.standalone)]
             dot = "●" if agents else "◆" if active else "◇"
             name = path.name if path else app.tr("Proyectos")
-            if tab.free:
+            if tab.jobs:
+                name = app.tr("Tareas programadas")
+            if tab.free or tab.jobs:
                 tool = TOOLS[agents[0].tool] if agents else app.tr("Cerrada")
                 if agents and agents[0].mode == "issue":
                     tool = app.tr("Incidencia")
@@ -241,7 +245,16 @@ class Workspace:
 
     @property
     def at_home(self):
-        return self.project is None and not self.active_page.free
+        return self.project is None and not self.active_page.free and not self.active_page.jobs
+
+    def action_jobs(self):
+        if len(self.screen_stack) != 1 or self.active_page.jobs:
+            return
+        index = next((i for i, t in enumerate(self.pages) if t.jobs), None)
+        if index is None:
+            index = len(self.pages)
+            self.pages.append(ProjectTab(jobs=True))
+        self.switch_tab(index)
 
     def open_free_tab(self, agent):
         if agent.standalone:
@@ -255,6 +268,9 @@ class Workspace:
 
     def remember_page(self):
         tab = self.active_page
+        if tab.jobs:
+            tab.key = self.w("job-search").value
+            return
         tab.path, tab.key, tab.doc, tab.category = self.project, self.key, self.doc, self.category
         tab.session = self.agent.name if self.agent else ""
         tab.view = self.view
@@ -265,6 +281,8 @@ class Workspace:
         if len(self.screen_stack) > 1:
             return
         if remember:
+            if self.pages[index].jobs and not self.active_page.jobs:
+                self.pages[index].origin = self.project
             self.remember_page()
         self.hide_shell(refocus=False)
         self.page = index
@@ -274,13 +292,18 @@ class Workspace:
         with field.prevent(Input.Changed):
             field.value = tab.query
             field.cursor_position = len(tab.query)
-        if tab.free:
+        if tab.free or tab.jobs:
             self.project = self.agent = None
             self.key, self.items, self.listed = "", [], []
             self.view = "main"
             self.reset_git()
             self.show(git_note=False)
+            if tab.jobs:
+                self.change("crumb", "")
+                self.w("job-search").value = tab.key
             self.poll()
+            if tab.jobs:
+                self.w("job-search").focus()
             return
         if not tab.path or not tab.path.is_dir():
             tab.path, tab.session = None, ""
@@ -312,7 +335,7 @@ class Workspace:
     def action_home(self):
         if len(self.screen_stack) > 1:
             return
-        blank = next((i for i, t in enumerate(self.pages) if not t.path and not t.free), None)
+        blank = next((i for i, t in enumerate(self.pages) if not t.path and not t.free and not t.jobs), None)
         if blank is None:
             self.action_new_tab()
         else:
@@ -339,7 +362,7 @@ class Workspace:
                 self.notify(self.tr(str(exc)), severity="error")
                 return
             self.next_history = 0
-        if tab.free:
+        if tab.free or tab.jobs:
             self.store.set_free_tab(tab.session, False)
         self.pages.pop(index)
         if not self.pages:
@@ -358,13 +381,13 @@ class Workspace:
         self.remember_page()
         index = next((i for i, t in enumerate(self.pages) if t.path == path), None)
         if index is None:
-            if self.active_page.path or self.active_page.free:
+            if not self.at_home:
                 self.pages.append(ProjectTab())
                 self.page = len(self.pages) - 1
             self.active_page.path = path
             self.active_page.query = ""
             index = self.page
-        elif not self.active_page.path and not self.active_page.free:
+        elif self.at_home:
             self.pages.pop(self.page)
             index -= int(self.page < index)
         if agent:
@@ -507,7 +530,7 @@ class Workspace:
         self.layout_panels()
         if (prefs.font, prefs.font_size) != old_font:
             self.remember_page()
-            state = [[str(t.path) if t.path else "", t.key, t.session] for t in self.pages]
+            state = [[str(t.path) if t.path else "", t.key, t.session, t.jobs] for t in self.pages]
             try:
                 if open_font(prefs.font, prefs.font_size, (state, self.page)):
                     self.notify(self.tr("Fuente aplicada en una ventana nueva."))
@@ -522,10 +545,66 @@ class Workspace:
             return
         try:
             state, index = json.loads(raw)
-            tabs = [ProjectTab(Path(p) if p else None, key, session=session) for p, key, session in state]
+            tabs = [ProjectTab(Path(p) if p else None, key, session=session, jobs=bool(extra and extra[0]))
+                    for p, key, session, *extra in state]
             if not isinstance(index, int) or not 0 <= index < len(tabs):
                 return
         except (TypeError, ValueError):
             return
         self.pages = tabs
         self.switch_tab(index, remember=False)
+
+    def on_input_changed(self, event):
+        if event.input.id == "job-search" and self.active_page.jobs:
+            self.render_jobs()
+
+    def render_jobs(self):
+        tr = self.tr
+        search = self.w("job-search")
+        search.placeholder = tr("Nombre o ID")
+        self.change("job-title", "Tareas programadas")
+        self.w("schedule").label = tr("Programar tarea")
+        self.change("job-list", job_list(self.store, search.value, tr, self.tones))
+
+
+def job_list(store, query, tr, tones):
+    from datetime import datetime
+    from .jobs import rows
+
+    jobs = rows(store, """SELECT j.id, j.name, j.directory, j.interval_seconds, j.next_run,
+                          a.finished, a.error, active.pid
+                          FROM jobs j LEFT JOIN job_attempts active
+                          ON active.job_id=j.id AND active.finished IS NULL
+                          LEFT JOIN job_attempts a ON a.rowid=(
+                              SELECT rowid FROM job_attempts WHERE job_id=j.id AND finished IS NOT NULL
+                              ORDER BY due DESC LIMIT 1)
+                          ORDER BY j.rowid DESC""").fetchall()
+    result = Text()
+    needle = query.casefold()
+    for job in jobs:
+        if needle not in job["name"].casefold() and needle not in job["id"].casefold():
+            continue
+        if result:
+            result.append("\n\n")
+        error = job["error"]
+        last = tr("Fallida" if error else "Completada") if job["finished"] else "—"
+        if error:
+            reason = {"agent": "Agente no disponible", "directory": "Carpeta no disponible",
+                      "interrupted": "Interrupción"}.get(error)
+            last += " · " + (tr(reason) if reason else tr("Código de salida") + " " + error.split()[-1])
+        status = tr("En ejecución") if job["pid"] else tr("Programada") if job["next_run"] else last
+        interval = job["interval_seconds"]
+        mode = tr("Única")
+        if interval:
+            length = f"{interval // 60} min" if interval % 60 == 0 else f"{interval} s"
+            mode = tr("Periódica") + " · " + length
+        stamp = job["next_run"]
+        date = datetime.fromisoformat(stamp).astimezone().isoformat(" ") if stamp else "—"
+        result.append(job["name"], "bold " + tones["accent"])
+        result.append("  ·  " + status + "\n")
+        result.append(job["id"] + "  ·  " + mode + "\n", tones["muted"])
+        result.append(job["directory"] + "\n")
+        result.append(tr("Próxima ejecución") + "  " + date)
+        if interval:
+            result.append("\n" + tr("Último resultado") + "  " + last)
+    return result or Text(tr("Sin coincidencias" if jobs else "No hay tareas programadas"))

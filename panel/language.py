@@ -1,5 +1,20 @@
 """Trama interface copy. Project documents and terminal output are never translated."""
 EN = {
+    ("Ayuda a programar una tarea en Trama. Espera a que la persona explique el encargo. "
+     "No lo ejecutes. Pregunta solo por lo que falte para concretar instrucciones, "
+     "directorio, fecha futura y zona horaria. Para repetir, concreta el primer inicio "
+     "y el intervalo. Solo con todos los datos sigue la skill indicada una vez y comunica "
+     "el identificador y el próximo inicio devueltos."):
+        ("Help schedule a task in Trama. Wait for the user to describe the task. Do not execute it. "
+         "Ask only for missing instructions, directory, future date, time and time zone. "
+         "For recurring tasks obtain the first start and interval. Only once complete, "
+         "follow the indicated skill once and report the returned ID and next run."),
+    "Tareas programadas": "Scheduled tasks", "Programar tarea": "Schedule task",
+    "Nombre o ID": "Name or ID", "No hay tareas programadas": "No scheduled tasks",
+    "Sin coincidencias": "No matches", "En ejecución": "Running", "Programada": "Scheduled",
+    "Completada": "Completed", "Fallida": "Failed", "Último resultado": "Last result",
+    "Próxima ejecución": "Next run", "Única": "Once", "Periódica": "Periodic",
+    "Agente no disponible": "Agent unavailable", "Interrupción": "Interrupted", "Código de salida": "Exit code",
     "Sigue la trama":"Follow the trama", "Especificación creada":"Specification created",
     "desde":"from", "Origen desconocido":"Unknown origin", "Desarrollar especificación":"Develop specification",
     "Remoto sin comprobar":"Remote unchecked", "Remoto con cambios locales":"Remote with local changes",

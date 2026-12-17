@@ -260,3 +260,18 @@ Para ver las paletas completas usa una terminal con color de 24 bits. La interfa
 En terminales compatibles, Trama usa la secuencia OSC 11 para igualar el fondo del margen al color de las barras y OSC 111 para restablecer el color predeterminado al salir. Si tu terminal ya usa un color temporal personalizado y quieres conservarlo, inicia la aplicación con `TRAMA_TERMINAL_BG=0 ./trama`. Las ventanas nuevas que abre Trama al elegir una fuente solicitan un margen interior de cero. El borde exterior del gestor de ventanas se conserva.
 
 Consulta [OpenSpec](https://github.com/Fission-AI/OpenSpec) para el flujo de cambios y [las skills de Codex](https://developers.openai.com/codex/skills/) para personalizar las instrucciones de cada proyecto.
+
+## Tareas programadas con el panel cerrado
+
+F10 cierra el panel. El planificador de ese directorio de datos continúa en una sesión local de tmux mientras sigan activos tmux y tu sesión del sistema. Con el equipo apagado no se ejecutan encargos. Abre Trama para recuperar los pendientes si el planificador se detuvo.
+
+Si se interrumpe de 09:59 a 10:37 UTC, una tarea única de las 10:00 se inicia al volver. De una periódica cada 15 minutos desde las 10:00 solo se recupera el turno de las 10:30. Si acaba a las 10:40, incluso con fallo, la próxima ejecución sigue siendo a las 10:45. El último resultado describe el intento anterior. Los turnos que coinciden con otro intento activo se omiten. Un intento reservado cuyo proceso desapareció sin dejar resultado figura como interrumpido y no se repite.
+
+Los intervalos miden segundos transcurridos incluso al cambiar la hora local. Trama muestra la hora local con su desplazamiento UTC. Las ejecuciones usan el agente y la carpeta guardados, sin los permisos totales de las sesiones interactivas de F9.
+
+### Desde Inicio hasta el próximo turno
+
+1. Pulsa **Alt+J** o haz clic en **Tareas Alt+J** (**Tasks Alt+J**). En una ventana estrecha el botón muestra solo **Alt+J**.
+2. Desde el campo **Nombre o ID** (**Name or ID**), pulsa **Tab** y **Enter** o haz clic en **Programar tarea** (**Schedule task**). Se abre el agente de F9 en una conversación separada.
+3. Pide «Genera un informe de pruebas cada 15 minutos desde mañana a las 10:00 UTC en /ruta/absoluta». Sustituye la ruta por tu carpeta y responde a las preguntas del agente. Espera el identificador y la primera fecha antes de cerrar la conversación con **Ctrl+W** o la cruz de su pestaña.
+4. Vuelve con **Alt+J** o el botón de tareas. Escribe parte del nombre o pega el identificador. En la fila **Periódica** (**Periodic**) comprueba **Próxima ejecución** (**Next run**) y **Último resultado** (**Last result**). Borra el filtro para ver todas las tareas. Cerrar la conversación conserva la programación.

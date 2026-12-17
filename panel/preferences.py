@@ -74,7 +74,7 @@ class Preferences:
         }[mode]
 
     @classmethod
-    def load(cls, home):
+    def load(cls, home, *, fallback=True):
         config = cls()
         try:
             values = json.loads((home / "settings.json").read_text())
@@ -96,12 +96,14 @@ class Preferences:
         if config.shell_layout not in ("center", "bottom"):
             config.shell_layout = "center"
         tools = installed()
-        fallback = next((key for key in TOOLS if tools.get(key)), "codex")
+        default_tool = next((key for key in TOOLS if tools.get(key)), "codex")
         for key in TOOL_FIELDS:
             # Only absent fields inherit the single choice from older settings.
             choice = values.get(key, config.tool)
+            if key == "tool" and not fallback and isinstance(values.get(key), str):
+                continue
             if not isinstance(choice, str) or not tools.get(choice):
-                choice = fallback
+                choice = default_tool
             setattr(config, key, choice)
         return config
 

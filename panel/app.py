@@ -16,7 +16,7 @@ from textual.css.scalar import Scalar
 from textual.containers import Vertical, Horizontal, Grid, VerticalScroll, Center
 from textual.widgets import Button, Input, Link, Static
 
-from . import specs, repository as git
+from . import jobs, specs, repository as git
 from .git_ui import GitPanel
 from .spec_table import SpecList
 from .agents import Store, Tmux
@@ -71,7 +71,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             ("f5", "shell", "Terminal"), ("f6", "expand", "Ampliar"), ("f10", "quit", "Salir"),
             ("f7", "files", "Archivos"), ("f8", "diff", "Diff"), ("f9", "settings", "Ajustes"),
             ("f11", "alert", "Abrir aviso"), ("f12", "services", "Servicios"), ("ctrl+n", "free", "Sesión libre"),
-            ("alt+c", "connections", "Conexiones"),
+            ("alt+j", "jobs", "Tareas programadas"), ("alt+c", "connections", "Conexiones"),
             ("ctrl+t", "new_tab", "Nueva pestaña"), ("ctrl+w", "close_tab", "Cerrar pestaña"),
             ("ctrl+pageup", "cycle(-1)", "Anterior"), ("ctrl+pagedown", "cycle(1)", "Siguiente"),
         ]
@@ -131,8 +131,16 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             yield TabStrip("", id="tabstrip")
             yield Button("›", id="next-tab")
             yield Button("＋", id="new-tab", tooltip="Ctrl+T")
+            yield Button("Alt+J", id="jobs")
             yield Button("", id="agent-alert")
         yield Static("", id="git-note", markup=False)
+        with Vertical(id="job-panel"):
+            yield Static("Tareas programadas", id="job-title", classes="heading")
+            with Horizontal(id="job-controls"):
+                yield Input(id="job-search")
+                yield Button("Programar tarea", id="schedule", classes="cta")
+            with VerticalScroll(id="job-scroll"):
+                yield Static("", id="job-list", markup=False)
         with Center(id="dashboard"):
             self.scenery = Scenery(id="scenery")
             yield self.scenery
@@ -267,6 +275,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
 
     def on_mount(self):
         self.terminal = self.w("terminal")
+        try:
+            jobs.recover(self.store)
+        except ERRORS as exc:
+            self.notify(str(exc), severity="error")
         self.bottom = self.w("shell-terminal")
         self.w("scenery").start_playback()
         self.labels = {}
@@ -339,7 +351,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         free = self.active_page.free
         width = self.size.width
         independent = self.agent and self.agent.independent
-        self.show(dashboard=home, work=not home, show_specs=bool(self.project), progress=bool(self.project),
+        scheduled = self.active_page.jobs
+        self.w("jobs").tooltip = self.tr("Tareas programadas") + "  Alt+J"
+        self.w("jobs").label = self.tr("Tareas") + " Alt+J" if width >= 80 else "Alt+J"
+        self.show(dashboard=home, job_panel=scheduled, work=not home and not scheduled, show_specs=bool(self.project), progress=bool(self.project),
                   shell=bool(self.project), free=True, issue=bool(self.project), leave=not free, expand=not free,
                   detail=not self.agent and bool(self.current),
                   session=bool(self.agent), welcome=not self.agent and not self.current,
@@ -349,7 +364,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.show(show_files=bool(self.project), show_services=bool(self.project), credit=home)
         self.w("footer").set_class(home, "home")
         self.w("bar").set_class(home and self.size.height < 21, "low")
-        if home or free:
+        if home or free or scheduled:
             self.show(files=False, services=False, split_left=False, split_right=False,
                       split_files=False, split_services=False)
         else:
@@ -382,8 +397,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             hint = "N · M · D" if width < 96 else "N Crear  M Modificar  D Desarrollar"
         if not home and not self.agent and not self.current and not any(s.kind == "specs" for s in self.items):
             hint = "R Revisar   N Crear"
-        if not home and not self.agent and specs.read_only(self.project, self.items):
+        if self.project and not self.agent and specs.read_only(self.project, self.items):
             hint = "Git · Solo lectura"
+        if scheduled:
+            hint = "Tab · Enter"
         if free:
             hint = "Ctrl+N Nueva sesión"
         self.layout_footer(reading, hint if self.view in ("main", "full") else "Esc Volver")
@@ -628,6 +645,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.hide_shell()
         self.update_activity()
         self.poll_bases()
+        if self.active_page.jobs:
+            self.render_jobs()
+            self.layout_panels()
+            return
         if self.active_page.free:
             self.poll_free_tab()
             return
@@ -1125,7 +1146,23 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         message = self.tr("No se pudieron verificar los permisos totales. {agent} usará sus permisos habituales.")
         self.notify(message.format(agent=name), severity="warning", timeout=8)
 
-    def open_independent(self, mode, folder, tool):
+    def schedule_conversation(self):
+        if not self.active_page.jobs:
+            return
+        folder = self.active_page.origin or self.free_root
+        message = self.tr("Ayuda a programar una tarea en Trama. Espera a que la persona explique el encargo. "
+                          "No lo ejecutes. Pregunta solo por lo que falte para concretar instrucciones, "
+                          "directorio, fecha futura y zona horaria. Para repetir, concreta el primer inicio "
+                          "y el intervalo. Solo con todos los datos sigue la skill indicada una vez y comunica "
+                          "el identificador y el próximo inicio devueltos.")
+        skill = self.free_root / ".agents/skills/trama-schedule/SKILL.md"
+        message += f"\nSkill: {skill}\nCLI: {self.free_root / 'trama'} jobs create"
+        tool = self.prefs.tool
+        if (self.store.home / "settings.json").exists():
+            tool = Preferences.load(self.store.home, fallback=False).tool
+        self.open_independent("free", folder, tool, initial=message)
+
+    def open_independent(self, mode, folder, tool, *, initial=""):
         if folder is None or len(self.screen_stack) != 1:
             return
         try:
@@ -1137,12 +1174,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                               if a.project == folder and a.mode == mode), None)
             if not agent:
                 name = self.mux.start(folder, mode, "", tool=tool, language=self.prefs.language,
-                                      full_permissions=mode == "free" and self.prefs.full_permissions)
+                                      full_permissions=mode == "free" and self.prefs.full_permissions,
+                                      **({"description": initial} if initial else {}))
                 self.store.remember(name, folder, mode, "", [], tool)
                 agent = self.store.active({name})[0]
             if mode == "free":
                 self.open_free_tab(agent)
-                if self.agent != agent:
+                if initial or self.agent != agent:
                     return
                 self.prefs.free_tool = tool
                 try:
@@ -1341,6 +1379,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 await self.action_system_paste()
             case "agent-alert":
                 self.action_alert()
+            case "schedule":
+                self.schedule_conversation()
+            case "jobs":
+                self.action_jobs()
             case "new-tab":
                 self.action_new_tab()
             case "connections":
