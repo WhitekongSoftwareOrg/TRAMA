@@ -10,7 +10,7 @@ from unittest.mock import patch
 from rich.cells import cell_len
 from textual import events
 
-from panel import repository as git, specs
+from panel import completion, repository as git, specs
 from panel.repository import Branch
 from panel.agents import Agent, Store
 from panel.app import Trama
@@ -30,11 +30,85 @@ def write_change(root, name="exportar"):
     return folder
 
 
+def imported_change(root):
+    folder = write_change(root)
+    (folder / "tasks.md").write_text("- [x] A\n- [x] B\n- [x] C")
+    original = """### Requirement: Exportar
+
+El sistema SHALL exportar en CSV.
+
+#### Scenario: Archivo
+- **WHEN** se exporta
+- **THEN** se obtiene CSV.
+"""
+    purpose = "## Purpose\n\nPermitir la descarga de informes desde el catálogo.\n\n"
+    current = root / "openspec/specs/informes/spec.md"
+    current.parent.mkdir(parents=True)
+    current.write_text("# Informes\n\n" + purpose + "## Requirements\n\n" + original + "\n"
+                       + original.replace("Exportar", "Conservar").replace("Archivo", "Histórico"))
+    for capability, delta in (
+        ("informes", "## MODIFIED Requirements\n\n" + original.replace("CSV", "JSON")),
+        ("datos/lista", purpose + "## ADDED Requirements\n\n" + original),
+    ):
+        path = folder / "specs" / capability / "spec.md"
+        path.parent.mkdir(parents=True)
+        path.write_text(delta)
+    return folder, current
+
+
 class ProjectTests(unittest.TestCase):
     def setUp(self):
         dirs = tempfile.TemporaryDirectory()
         self.addCleanup(dirs.cleanup)
         self.root = Path(dirs.name)
+
+    def test_complete_guards(self):
+        folder, current = imported_change(self.root)
+        prior = current.read_text()
+        delta = folder / "specs/informes/spec.md"
+        valid = delta.read_text()
+        delta.write_text(valid.replace("Exportar", "Ausente"))
+        with patch.object(completion, "_merge", wraps=completion._merge) as merge:
+            with self.assertRaisesRegex(RuntimeError, "Ausente"):
+                completion.complete(self.root, folder.name)
+            self.assertEqual(merge.call_count, 1)
+            self.assertFalse(merge.call_args.args[0].exists())
+        self.assertEqual(current.read_text(), prior)
+        self.assertFalse((current.parents[1] / "datos").exists())
+        delta.write_text(valid)
+        original = completion._merge
+
+        def edit(root, name):
+            self.assertNotEqual(root, self.root)
+            original(root, name)
+            current.write_text(prior + "Edición externa")
+
+        with patch.object(completion, "_merge", side_effect=edit) as merge:
+            with self.assertRaisesRegex(ValueError, "cambiaron"):
+                completion.complete(self.root, folder.name)
+            self.assertFalse(merge.call_args.args[0].exists())
+        self.assertEqual(current.read_text(), prior + "Edición externa")
+        (folder / "specs").rename(folder / "sin-deltas")
+        with self.assertRaisesRegex(ValueError, "Faltan"):
+            completion.complete(self.root, folder.name)
+        self.assertTrue(folder.exists())
+
+    def test_complete_plan(self):
+        path = write_change(self.root) / "tasks.md"
+        path.unlink()
+        self.assertFalse(specs.scan(self.root)[0].plan_complete)
+        for plan, expected in [
+            (b"", False), (b"- [x] invalid\xff", False),
+            (b"```md\n- [x] example\n```", False),
+            (b"- [X] done\n~~~\n- [ ] example\n~~~", True),
+            (b"- [x] done\n- [ ] pending", False),
+            (b"- [x] done\n" + b" " * 500000 + b"\n- [ ] pending", False),
+        ]:
+            with self.subTest(plan=plan[:25]):
+                path.write_bytes(plan)
+                self.assertEqual(specs.scan(self.root)[0].plan_complete, expected)
+        with patch.object(Path, "read_text", side_effect=PermissionError):
+            self.assertFalse(specs.scan(self.root)[0].plan_complete)
 
     def test_scan(self):
         folder = write_change(self.root)
@@ -274,6 +348,130 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(app.store.db.close)
         app.start = self.project
         return app
+
+    async def test_complete_imported_change(self):
+        folder, current = imported_change(self.project)
+        other = write_change(self.project, "otro")
+        untouched = (other / "tasks.md").read_bytes()
+        preserved = current.read_text().split("### Requirement: Conservar")[1]
+
+        def check_catalog(app):
+            self.assertEqual(app.current.state(), "Hecha")
+            self.assertEqual(app.current.done, 3)
+            self.assertFalse(app.w("complete").display)
+            self.assertEqual([s.name for s in app.items if s.kind == "changes"], ["otro"])
+            self.assertEqual([s.name for s in app.items if s.kind == "specs"], ["datos/lista", "informes"])
+            self.assertEqual((other / "tasks.md").read_bytes(), untouched)
+            self.assertIn("### Requirement: Conservar" + preserved, current.read_text())
+            self.assertEqual(current.read_text().count("### Requirement: Exportar"), 1)
+            self.assertIn("en JSON", current.read_text())
+            self.assertIn("en CSV", (current.parents[1] / "datos/lista/spec.md").read_text())
+            self.assertFalse(folder.exists())
+            self.assertFalse(app.branches)
+            self.assertFalse(app.local_agents)
+            self.assertFalse((self.project / ".git").exists())
+
+        app = self.app()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.click("#changes")
+            app.select("changes/exportar")
+            self.assertEqual(app.current.state(), "En revisión")
+            with patch.object(app, "notify") as notify:
+                self.assertTrue(await pilot.click("#complete"))
+                await app.workers.wait_for_complete()
+                self.assertIn("Cambio archivado.", notify.call_args.args[0])
+            check_catalog(app)
+            key = app.current.key
+            await pilot.click("#base")
+            self.assertEqual([s.name for s in app.listed], ["datos/lista", "informes"])
+
+        again = self.app()
+        async with again.run_test(size=(120, 34)):
+            again.open_project(self.project)
+            again.select(key)
+            check_catalog(again)
+
+    async def test_complete_failure(self):
+        folder, current = imported_change(self.project)
+        app = self.app()
+        original = completion._merge
+
+        def fail(root, name):
+            if root == self.project:
+                (folder / "tasks.md").write_text("- [ ] Revisar")
+                raise RuntimeError("Fallo al archivar")
+            return original(root, name)
+
+        async with app.run_test(size=(120, 34)):
+            app.open_project(self.project)
+            app.prefs.language = "en"
+            with patch.object(specs, "BIN", self.home / "missing"), patch.object(app, "notify") as notify:
+                app.complete_change()
+                await app.workers.wait_for_complete()
+                notify.assert_called_once()
+                self.assertIn("OpenSpec CLI not found", notify.call_args.args[0])
+                self.assertEqual(notify.call_args.kwargs["severity"], "error")
+                self.assertFalse(app.w("complete").disabled)
+            app.prefs.language = "es"
+            with patch.object(completion, "_merge", side_effect=fail), patch.object(app, "notify") as notify:
+                app.complete_change()
+                await app.workers.wait_for_complete()
+                notify.assert_called_once()
+                self.assertIn("Fallo al archivar", notify.call_args.args[0])
+                self.assertEqual(notify.call_args.kwargs["severity"], "error")
+                self.assertFalse(app.w("complete").display)
+                self.assertEqual(app.current.done, 0)
+                self.assertNotIn("JSON", current.read_text())
+
+    async def test_complete_target(self):
+        plan = write_change(self.project) / "tasks.md"
+        write_change(self.project, "otro")
+        plan.write_text("- [x] A")
+        app = self.app()
+        async with app.run_test(size=(120, 34)):
+            archive = self.enterContext(patch("panel.completion._archive"))
+            app.open_project(self.project)
+            plan.write_text("- [ ] A")
+            app.complete_change()
+            await app.workers.wait_for_complete()
+            archive.assert_not_called()
+            self.assertFalse(app.w("complete").display)
+            self.assertEqual(app.current.done, 0)
+            plan.write_text("- [x] A")
+            app.poll()
+            app.complete_change()
+            app.complete_change()
+            app.select("changes/otro")
+            await app.workers.wait_for_complete()
+            archive.assert_called_once_with(self.project, "exportar")
+            self.assertEqual(app.current.name, "otro")
+
+    async def test_complete_button(self):
+        plan = write_change(self.project) / "tasks.md"
+        app = self.app()
+        async with app.run_test(size=(120, 34)):
+            app.open_project(self.project)
+            button = app.w("complete")
+            for language, label in (("es", "Marcar como completada"), ("en", "Mark as completed")):
+                app.prefs.language = language
+                app.localize()
+                self.assertEqual(str(button.label), label)
+                for checked in (False, True, False):
+                    plan.write_text("- [x] A\n- [x] B\n- [%s] C" % ("x" if checked else " "))
+                    app.poll()
+                    self.assertEqual(button.display, checked)
+                    if checked:
+                        item = app.current
+                        for kind in ("archive", "draft", "specs"):
+                            app.items = app.listed = [replace(item, kind=kind)]
+                            app.render_specs(app.items[0])
+                            self.assertFalse(button.display)
+                            app.poll()
+                            self.assertTrue(button.display)
+                        with patch.object(specs, "read_only", return_value=True):
+                            app.render_specs(item)
+                            self.assertFalse(button.display)
 
     async def test_trail_selection_language_and_narrow_view(self):
         write_change(self.project, "a")

@@ -78,12 +78,16 @@ class Spec:
             return "Tareas no disponibles en el clon local."
         return "Sin tareas definidas."
 
+    @property
+    def plan_complete(self):
+        return bool(self.tasks) and self.done == len(self.tasks)
+
     def state(self, developing=False):
         if self.kind == "archive":
             return "Hecha"
         if self.kind == "specs":
             return "Vigente"
-        if self.tasks and self.done == len(self.tasks):
+        if self.plan_complete:
             return "En revisión"
         if developing or self.done:
             return "En curso"
@@ -236,7 +240,11 @@ def read(path):
 
 def tasks(path, source=None):
     fence = None
-    text = source.read(path) if source else read(path)
+    # A truncated preview might omit a pending task at the end of the plan.
+    try:
+        text = source.read(path) if source else path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return
     for line in text.splitlines():
         if line.lstrip().startswith(("```", "~~~")):
             marker = line.lstrip()[:3]
