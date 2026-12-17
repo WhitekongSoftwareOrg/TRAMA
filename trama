@@ -3,6 +3,11 @@ set -eu
 root="$(dirname "$(realpath "$0")")"
 export TRAMA_START_DIR="$PWD"
 cd "$root"
+if [[ ${1:-} == agent ]]; then
+    python=.venv/bin/python
+    [[ -x "$python" ]] || python=python3
+    exec "$python" -m panel "$@"
+fi
 if [[ ! -x node_modules/.bin/openspec ]]; then
     npm ci --no-fund --no-audit --ignore-scripts
 fi

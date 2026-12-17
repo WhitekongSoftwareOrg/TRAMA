@@ -1,5 +1,6 @@
 """Trama interface copy. Project documents and terminal output are never translated."""
 EN = {
+    "No se pudieron guardar los ajustes.": "Could not save settings.",
     "Sigue la trama":"Follow the trama", "Especificación creada":"Specification created",
     "desde":"from", "Origen desconocido":"Unknown origin", "Desarrollar especificación":"Develop specification",
     "Remoto sin comprobar":"Remote unchecked", "Remoto con cambios locales":"Remote with local changes",

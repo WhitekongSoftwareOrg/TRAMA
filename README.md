@@ -70,6 +70,12 @@ En Linux necesitas el servicio del sistema `tailscaled`, la CLI y permisos de us
 
 Trama comprueba las opciones en la ayuda de la operación o, para Pi, la versión indicada. Si no puede verificarlas, avisa y usa el arranque habitual. Las políticas del cliente siguen vigentes. Si rechaza la solicitud, la terminal conserva el diagnóstico sin reintentar. **R** mantiene la revisión de solo lectura y **F5** abre la shell habitual.
 
+### Control local desde los agentes
+
+Desde una conversación compatible, usa `"$TRAMA_CLI" agent help` para leer la guía incluida con el clon y la instalación. También está en `$TRAMA_AGENT_GUIDE`. Consulta `context` y `actions` antes de enviar JSON por la entrada estándar. El [manual](docs/manual.md#control-local-desde-una-sesión-de-agente) muestra cómo elegir un documento, cerrar Archivos, guardar un tema y comprobar resultados.
+
+**Ctrl+G** permite revisar, revocar o renovar los vínculos de esta instancia. Las solicitudes sensibles requieren tu decisión en la terminal. Las acciones programadas solo se ejecutan mientras Trama siga abierta. Al salir con F10, las terminales supervivientes necesitan renovar el vínculo y las tareas pendientes quedan canceladas. Este canal usa un socket Unix privado y es independiente de Tailscale. Si el cliente lo bloquea, conserva sus permisos actuales.
+
 ### Ejecutar desde el código fuente
 
 ```bash

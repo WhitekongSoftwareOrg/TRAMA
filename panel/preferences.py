@@ -285,6 +285,9 @@ class Settings(ModalScreen[Preferences]):
         if event.button.id == "cancel":
             self.action_cancel()
             return
+        self.dismiss(self.values())
+
+    def values(self):
         values = asdict(self.app.prefs)
         values["accent"] = self.accent
         values["full_permissions"] = self.query_one("#full-permissions", Checkbox).value
@@ -292,4 +295,4 @@ class Settings(ModalScreen[Preferences]):
         values["shell_layout"] = self.query_one("#pick-shell-layout", Select).value
         for key in ("theme", "tool", "language", "font"):
             values[key] = self.query_one("#pick-" + key, Select).value
-        self.dismiss(Preferences(**values))
+        return Preferences(**values)

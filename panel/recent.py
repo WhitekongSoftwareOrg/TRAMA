@@ -205,9 +205,11 @@ class RecentPanel:
             if not saved.cwd.is_dir():
                 saved = replace(saved, cwd=self.free_root)
                 project, key = saved.cwd, ""
+            phase = self.store.resume_phase(saved, project, key)
             name = self.mux.resume(saved, openspec=bool(key), full_permissions=self.prefs.full_permissions)
             mode = "resume" if key else "free"
             self.store.remember(name, project, mode, key, [], saved.tool, saved.key)
+            self.control.associate(name, phase, saved.cwd)
             self.open_project(project, self.store.active({name})[0])
         except (OSError, RuntimeError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as exc:
             self.notify(str(exc), title=self.tr("No se pudo abrir la sesión"), severity="error")

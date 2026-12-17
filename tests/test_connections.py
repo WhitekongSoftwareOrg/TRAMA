@@ -284,7 +284,8 @@ class Channels(Clients, unittest.IsolatedAsyncioTestCase):
         self.addCleanup(setattr, client_logger, "disabled", False)
         with self.assertLogs(level="DEBUG") as logs:
             logging.debug("capture")
-            for operation in ("files", "history", "credentials", "attachments", "sessions", "exec"):
+            for operation in ("files", "history", "credentials", "attachments", "sessions", "exec",
+                              "context", "actions", "run", "status", "schedule.create"):
                 if not self.service.invitation.code:
                     await self.generate()
                 secret = self.secret

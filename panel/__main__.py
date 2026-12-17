@@ -2,6 +2,10 @@ import os
 import sys
 from pathlib import Path
 
+if sys.argv[1:2] == ["agent"]:
+    from .agent_cli import main
+    raise SystemExit(main(sys.argv[2:]))
+
 from .preferences import Preferences, open_font
 from .app import Trama
 from .dot_art import detect

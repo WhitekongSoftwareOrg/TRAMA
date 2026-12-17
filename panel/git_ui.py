@@ -326,7 +326,7 @@ class GitPanel:
             return
         tab.checking_base = tab.updating_base = True
         self.render_base(self.size.width)
-        self.sync_base(tab, self.base_ref, apply=True, checkout=self.checkout)
+        return self.sync_base(tab, self.base_ref, apply=True, checkout=self.checkout)
 
     @work
     async def sync_base(self, tab, selected, apply=False, checkout=None):
@@ -358,6 +358,13 @@ class GitPanel:
             else:
                 self.render_base(self.size.width)
 
+    def choose_base(self, ref):
+        self.store.set_base_ref(self.project, ref)
+        self.base_ref = ref
+        self.active_page.base_due = 0
+        self.active_page.base_status = None
+        self.poll()
+
     def action_choose_base(self):
         if not self.project or self.busy or self.active_page.updating_base or specs.read_only(self.project, self.items):
             return
@@ -365,11 +372,7 @@ class GitPanel:
 
         def choose(ref):
             if ref is not None and self.project == project:
-                self.store.set_base_ref(project, ref)
-                self.base_ref = ref
-                self.active_page.base_due = 0
-                self.active_page.base_status = None
-                self.poll()
+                self.choose_base(ref)
 
         try:
             self.checkout = git.current_branch(project)
@@ -719,7 +722,7 @@ class GitPanel:
                 self.render_review(branch)
                 self.render_trail(self.current)
 
-    async def action_pull_request(self):
+    async def action_pull_request(self, *, review=None):
         item = self.current
         if not item or specs.read_only(self.project, self.items) or item.kind == "draft" or self.busy:
             return
@@ -751,13 +754,15 @@ class GitPanel:
                 self.render_review(item.branch)
                 self.notify(self.tr("Ya existe una solicitud para esta rama."))
                 return
-            self.push_screen(dialog, lambda _: self.poll())
+            if review:
+                dialog.control_review = review
+            return self.push_screen(dialog, lambda _: self.poll())
         except (git.GitError, OSError, ValueError) as exc:
             self.notify(self.tr(str(exc)), severity="warning", timeout=8)
         finally:
             self.busy = False
 
-    async def action_upload(self):
+    async def action_upload(self, *, review=None):
         item = self.current
         if (not item or self.busy or item.source or item.kind == "draft"
                 or (item.kind == "archive" and not item.branch)):
@@ -770,10 +775,20 @@ class GitPanel:
             if not all(git.identity(self.project)):
                 self.setup_git(git.identity(self.project), required=True)
                 return
+            project, remote = self.project, self.access.remote
             branch = await self.workspace(item)
-            self.select(branch.key)
-            plan = await asyncio.to_thread(git.preview, branch, self.access.remote)
-            self.push_screen(ReviewPush(plan), lambda ok: self.send_branch(plan) if ok else None)
+            if self.project != project or self.key != item.key:
+                return
+            self.select(branch.key, resume=False)
+            plan = await asyncio.to_thread(git.preview, branch, remote)
+            if self.project != project or self.key != branch.key or remote != self.access.remote:
+                return
+            def confirmed(ok):
+                if ok:
+                    self.send_branch(plan, review=review)
+                elif review:
+                    review.complete("cancelled")
+            return self.push_screen(ReviewPush(plan), confirmed)
         except (git.GitError, OSError, ValueError) as exc:
             self.notify(self.tr(str(exc)), severity="warning", timeout=8)
         finally:
@@ -793,18 +808,25 @@ class GitPanel:
                 self.status_cache[(self.git_epoch, name, head), review] = (monotonic() + REVIEW_TTL, True)
 
     @work(exclusive=True, group="publish")
-    async def send_branch(self, plan):
+    async def send_branch(self, plan, *, review=None):
         project = self.project
         self.busy = True
         self.git_warning = self.tr("Subiendo") + " " + plan.branch.name + "…"
         self.update_git()
         try:
+            if review and not review.valid():
+                review.complete("failed")
+                return
             head = await asyncio.to_thread(git.publish, plan)
         except (git.GitError, OSError, ValueError) as exc:
+            if review:
+                review.complete("failed")
             self.notify(self.tr(str(exc)), severity="warning", title=self.tr("No se pudo subir la rama"), timeout=10)
             if self.project == project:
                 self.git_warning = "⚠ Falló la subida. Revisa los permisos y el estado del remoto · F9"
         else:
+            if review:
+                review.complete("succeeded")
             self.notify(self.tr("Rama subida") + " · " + plan.branch.name)
             if self.project == project:
                 self.git_warning = ""

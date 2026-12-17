@@ -284,6 +284,21 @@ KEYS = {"enter": "Enter", "escape": "Escape", "backspace": "BSpace", "delete": "
         "insert": "IC", "shift+enter": "C-j"}
 
 
+def terminal_key(key):
+    if key in KEYS:
+        return KEYS[key]
+    parts = key.split("+")
+    # tmux types unknown key names literally. Standalone modifiers from
+    # the extended keyboard protocol must never become prompt text.
+    base = parts[-1]
+    name = KEYS.get(base) or key_to_character(base)
+    if base.startswith("f") and base[1:].isdigit() and 1 <= int(base[1:]) <= 12:
+        name = base.upper()
+    modifiers = {"ctrl": "C-", "shift": "S-", "alt": "M-"}
+    if name and all(p in modifiers for p in parts[:-1]):
+        prefix = "".join(modifiers[p] for p in parts[:-1])
+        return prefix + ("Space" if name == " " else name)
+
 class Document(Static):
     """Render Markdown into selectable text, including links, lists and code."""
     source = None
@@ -408,17 +423,8 @@ class Console(Static, can_focus=True):
         elif event.is_printable and event.character:
             self.send(event.character, True)
         else:
-            parts = key.split("+")
-            # tmux types unknown key names literally. Standalone modifiers from
-            # the extended keyboard protocol must never become prompt text.
-            base = parts[-1]
-            name = KEYS.get(base) or key_to_character(base)
-            if base.startswith("f") and base[1:].isdigit() and 1 <= int(base[1:]) <= 12:
-                name = base.upper()
-            modifiers = {"ctrl": "C-", "shift": "S-", "alt": "M-"}
-            if name and all(p in modifiers for p in parts[:-1]):
-                prefix = "".join(modifiers[p] for p in parts[:-1])
-                self.send(prefix + ("Space" if name == " " else name))
+            if mapped := terminal_key(key):
+                self.send(mapped)
 
     def on_paste(self, event: events.Paste):
         event.stop()

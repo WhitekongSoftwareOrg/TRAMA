@@ -354,3 +354,44 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(viewer.comparison.files)
                 await pilot.press('escape')
                 self.assertEqual(len(app.screen_stack), 1)
+
+
+class ExplicitSections(LocalProject, unittest.IsolatedAsyncioTestCase):
+    async def test_sections(self):
+        from panel.agent_protocol import Rejected
+        for width in (60, 140):
+            app = Trama(self.data / str(width))
+            with patch("panel.services.containers", return_value=[]), patch("panel.services.listening_ports", return_value=[]):
+                async with app.run_test(size=(width, 33)) as pilot:
+                    await app.set_section("sessions", True)
+                    await pilot.pause()
+                    await app.set_section("sessions", False)
+                    await pilot.pause()
+                    self.assertTrue(app.at_home)
+                    app.open_project(self.project)
+                    await pilot.pause()
+                    before = app.key, app.doc, app.w("reader").scroll_y, app.active_page.id
+                    for panel in ("services", "files", "progress", "specs", "expanded"):
+                        for visible in (True, True, False, False):
+                            await app.set_section(panel, visible)
+                            self.assertEqual(app.section_states()[panel], visible)
+                        self.assertEqual((app.key, app.doc, app.w("reader").scroll_y, app.active_page.id), before)
+                    await app.set_section("settings", True)
+                    await pilot.pause()
+                    screen = app.screen
+                    screen.query_one("#full-permissions").value = True
+                    focus = app.focused
+                    for panel, opened in (("settings", False), ("files", True)):
+                        with self.assertRaises(Rejected):
+                            await app.set_section(panel, opened)
+                        self.assertIs(screen, app.screen)
+                        self.assertIs(app.focused, focus)
+                    await pilot.press("escape")
+                    app.prefs.shell_layout = "bottom"
+                    with patch.object(app.mux, "sessions", return_value={"shell"}), \
+                            patch.object(app.mux, "frame", return_value="0 0 0 0 0\n"), patch.object(app.mux, "close") as close:
+                        app.store.remember("shell", self.project, "shell", "", [], "shell")
+                        for opened in (True, False, True):
+                            await app.set_section("terminal", opened)
+                            self.assertEqual(app.bottom.name_id, "shell" if opened else "")
+                        close.assert_not_called()

@@ -60,6 +60,26 @@ class Spec:
             return "En curso"
         return "Pendiente"
 
+    def origin(self, root):
+        return "HEAD@" + self.source.revision if self.source else str(root)
+
+    def available(self, root):
+        """Keep the original reader indices, even if a sibling is unsafe."""
+        for index, (_, path) in enumerate(self.documents()):
+            if self.source:
+                if self.source.files.get(path) is None:
+                    continue
+            else:
+                try:
+                    actual = path.resolve(strict=True)
+                    if not actual.is_relative_to(root.resolve() / "openspec") or not actual.is_file():
+                        continue
+                    if not actual.is_relative_to(self.path.resolve()) or not os.access(actual, os.R_OK):
+                        continue
+                except (OSError, RuntimeError):
+                    continue
+            yield str(path.relative_to(self.path)), index
+
     def documents(self):
         if self.kind == "draft":
             return []

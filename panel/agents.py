@@ -49,6 +49,14 @@ class Store:
         self.db = sqlite3.connect(home / "trama.db", isolation_level=None)
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS projects(path TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS scheduled_actions(
+                id TEXT PRIMARY KEY, instance TEXT NOT NULL, pid INTEGER NOT NULL, stamp TEXT NOT NULL,
+                owner TEXT NOT NULL, scope TEXT NOT NULL, generation TEXT NOT NULL,
+                dedup TEXT NOT NULL, due TEXT NOT NULL, action TEXT NOT NULL, args TEXT NOT NULL,
+                destination TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', result TEXT,
+                UNIQUE(owner,scope,dedup)
+            );
+            CREATE INDEX IF NOT EXISTS scheduled_due ON scheduled_actions(instance,state,due);
             CREATE TABLE IF NOT EXISTS project_bases(project TEXT PRIMARY KEY, ref TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS pull_requests(
                 host TEXT, repo TEXT, branch TEXT, url TEXT NOT NULL, PRIMARY KEY(host, repo, branch)
@@ -56,6 +64,9 @@ class Store:
             CREATE TABLE IF NOT EXISTS free_tabs(name TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS agents(
                 name TEXT PRIMARY KEY, project TEXT, mode TEXT, spec TEXT, initial TEXT
+            );
+            CREATE TABLE IF NOT EXISTS agent_origins(
+                name TEXT PRIMARY KEY, phase TEXT, folder TEXT, pid INTEGER, stamp TEXT
             );
             CREATE TABLE IF NOT EXISTS developments(
                 name TEXT PRIMARY KEY, folder TEXT NOT NULL, spec TEXT NOT NULL, prior TEXT NOT NULL, finished TEXT
@@ -182,6 +193,16 @@ class Store:
 
         self.db.execute("INSERT INTO agent_runs VALUES (?, ?, ?)", (name, time.time(), native))
 
+    def origin(self, name):
+        return self.db.execute("SELECT phase,folder,pid,stamp FROM agent_origins WHERE name=?", (name,)).fetchone()
+
+    def resume_phase(self, saved, project, key):
+        rows = self.db.execute("""SELECT DISTINCT o.phase FROM agents a
+            JOIN agent_runs r USING(name) JOIN agent_origins o USING(name)
+            WHERE r.native=? AND a.project=? AND a.spec=? AND o.folder=? AND a.tool=?""",
+            (saved.key, str(project), key, str(saved.cwd), saved.tool)).fetchall()
+        return rows[0][0] if len(rows) == 1 else ""
+
     def track_development(self, name, folder, key, prior):
         self.db.execute("INSERT OR IGNORE INTO developments(name,folder,spec,prior) VALUES(?,?,?,?)",
                         (name, str(folder), key, json.dumps(sorted(prior))))
@@ -266,9 +287,11 @@ def supports_full_permissions(executable, tool, resume):
 class Tmux:
     def __init__(self, server, on_unsupported=None):
         self.on_unsupported = on_unsupported
+        self.control = None
+        self.interactive = False
         self.cmd = ["tmux", "-L", server, "-f", "/dev/null"]
         self.env = {k: v for k, v in os.environ.items()
-                    if k not in ("TMUX", "TMUX_PANE", "CODEX_THREAD_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE")}
+                    if not k.startswith("TRAMA_AGENT_") and k != "TRAMA_CLI" and k not in ("TMUX", "TMUX_PANE", "CODEX_THREAD_ID", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE")}
 
     def run(self, *args, data=None, optional=False):
         result = subprocess.run([*self.cmd, *args], input=data, capture_output=True,
@@ -315,8 +338,13 @@ class Tmux:
             raise FileNotFoundError(f"{TOOLS.get(tool, tool)} · {message}")
         args = self.agent_args(executable, tool, project, full_permissions)
         if mode == "free":
-            return self.spawn(project, [executable, *args])
+            return self.launch_client(project, [executable, *args])
         message = prompt(mode, key, description, language)
+        if self.control:
+            hint = ('Local Trama guide: read "$TRAMA_AGENT_GUIDE" or run "$TRAMA_CLI" agent help.'
+                    if language == "en" else
+                    'Guía local de Trama disponible en "$TRAMA_AGENT_GUIDE" o con "$TRAMA_CLI" agent help.')
+            message = hint + "\n" + message
         if tool != "codex":
             # Use explicit paths, including for agents with a different skill invocation syntax.
             message = re.sub(r"\$(openspec-[a-z-]+)", r".agents/skills/\1/SKILL.md", message)
@@ -325,18 +353,30 @@ class Tmux:
             args.append("--")
         if tool == "opencode":
             args.append("--prompt")
-        return self.spawn(project, [executable, *args, message], openspec=True)
+        return self.launch_client(project, [executable, *args, message], openspec=True)
 
     def resume(self, conversation, openspec=False, *, full_permissions=False):
         executable = shutil.which(conversation.tool) if conversation.tool in TOOLS else None
         if not executable:
             raise FileNotFoundError(conversation.tool)
         args = self.agent_args(executable, conversation.tool, conversation.cwd, full_permissions, resume=True)
-        return self.spawn(conversation.cwd, [executable, *args, *conversation.arguments], openspec=openspec)
+        return self.launch_client(conversation.cwd, [executable, *args, *conversation.arguments], openspec=openspec)
+
+    def launch_client(self, *args, **kwargs):
+        self.interactive = True
+        try:
+            return self.spawn(*args, **kwargs)
+        finally:
+            self.interactive = False
+
+    def pane_pid(self, session):
+        return int(self.run("display-message", "-p", "-t", session, "#{pane_pid}").strip())
 
     def spawn(self, project, argv, openspec=False, *, keep_failed=True):
         env = [f"PATH={BIN}:{os.environ['PATH']}", "OPENSPEC_TELEMETRY=0"] if openspec else []
         name = "cx-" + uuid.uuid4().hex[:16]
+        if self.interactive and self.control:
+            env.extend(self.control.environment(name))
         # tmux's exit banner can push a one-line rejection into scrollback.
         options = []
         if any(flag in argv for flag in FULL_PERMISSION_FLAGS.values()):
