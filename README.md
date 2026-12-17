@@ -190,7 +190,11 @@ La lista de especificaciones distingue el estado de subida, la integración en `
 
 ## Agentes en paralelo
 
-Cada pestaña conserva su contexto. Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independiente. Desde un proyecto, elige cada vez entre **Proyecto actual** (la raíz del proyecto, incluso si la propuesta tiene su propia copia de trabajo) y **Carpeta de Trama** (la raíz de la instalación). Revisa las rutas y elige con un clic o con las flechas e **Intro**. **Esc** cancela la apertura. Desde Inicio u otra sesión libre, el agente arranca directamente en la carpeta de Trama.
+Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independiente. En **Agente** puedes elegir entre los clientes instalados. Por ejemplo, deja **Codex** en **F9** para las especificaciones y elige **Pi** para las sesiones libres. La primera vez se propone el agente de F9. Tras abrir la sesión, Trama recuerda tu elección para las siguientes, incluso al cambiar de proyecto o reiniciar.
+
+- Desde un proyecto, confirma con un clic o con las flechas e **Intro** en **Proyecto actual** (la raíz del proyecto, incluso si la propuesta tiene su propia copia de trabajo) o **Carpeta de Trama** (la raíz de la instalación).
+- Desde Inicio u otra sesión libre, revisa la ruta fija de la instalación y confirma con **Abrir** o **Intro**.
+- **Tab** alterna entre el agente y la confirmación. **Esc** cancela sin cambiar la preferencia.
 
 Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina su proceso. **F3** permite recuperar la conversación si el agente guardó el historial. Salir con **F10** conserva las pestañas libres abiertas.
 
@@ -219,7 +223,7 @@ La detección de preguntas y actividad depende del texto visible en cada termina
 | Claude Code espera tu decisión mientras lees otra propuesta | Usa **F11**, responde y vuelve con **F2**. Las demás sesiones siguen abiertas. |
 | Quieres pasar un requisito de reservas a la propuesta de lista de espera | Selecciona el fragmento y pulsa **Ctrl+C**. Abre el otro cambio, pulsa **M** y pégalo con **Ctrl+V** cuando el agente pregunte qué debe modificar. |
 | Cierras Trama y quieres recuperar el hilo | Pulsa **F3** y busca `reservar-butacas`. Si la sesión de tmux sigue activa, recuperarás la misma terminal. |
-| Necesitas probar una idea sin modificar una propuesta | Pulsa **Ctrl+N** y elige **Proyecto actual** para consultar sus archivos o **Carpeta de Trama** para empezar en la instalación. **Esc** cancela. Desde Inicio u otra sesión libre se abre directamente en la instalación. |
+| Necesitas probar una idea sin modificar una propuesta | Pulsa **Ctrl+N**, revisa el agente y confirma **Proyecto actual** o **Carpeta de Trama**. Desde Inicio u otra sesión libre, pulsa **Abrir** para usar la instalación. **Esc** cancela. |
 
 ## Git y revisión de código
 

@@ -126,7 +126,10 @@ ModalScreen { align: center middle; background: $ink 70%; }
 .dialog Input:focus { border: tall $accent; }
 #dirs > .option-list--option { padding: 0 1; }
 #free-folder { height: auto; }
-#free-folder OptionList { height: auto; max-height: 10; margin-top: 1; }
+#free-label { color: $primary; text-style: bold; margin-top: 1; }
+#free-folder #free-destination, #free-path { margin-top: 1; }
+#free-folder OptionList#free-destination { height: auto; max-height: 10; }
+#free-folder Button { width: 100%; }
 #free-folder .muted { margin-bottom: 0; }
 #session-history { width: 98; height: 90%; max-height: 46; padding: 1 2; }
 #session-head { height: 1; margin-bottom: 1; }
@@ -222,10 +225,11 @@ Divider:hover, Divider.drag { background: $accent; color: $ink; }
 #settings-scroll { height: 1fr; scrollbar-size: 1 1; }
 #settings-scroll .field { margin-top: 1; color: $primary; text-style: bold; }
 #settings-scroll Select { margin: 0; }
-#settings-scroll SelectOverlay {
+#settings-scroll SelectOverlay, #free-folder SelectOverlay {
     height: auto; max-height: 14; border: round $primary; background: $card;
 }
-#settings-scroll SelectOverlay > .option-list--option-highlighted {
+#settings-scroll SelectOverlay > .option-list--option-highlighted,
+#free-folder SelectOverlay > .option-list--option-highlighted {
     background: $selected-row; color: $accent; text-style: bold;
 }
 #full-permissions { margin-top: 1; }

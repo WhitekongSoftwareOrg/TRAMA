@@ -104,6 +104,11 @@ EN = {
     "Abrir formulario web":"Open web form",
     "＋ Sesión libre":"＋ Free session", "Sesión libre":"Free session", "F12 Servicios":"F12 Services",
     "Proyecto actual":"Current project", "Carpeta de Trama":"Trama folder",
+    "Agente":"Agent", "Abrir":"Open",
+    "No hay agentes disponibles.":"No agents available.",
+    "No se pudo guardar el agente de las sesiones libres.":"Could not save the agent for free sessions.",
+    "Tab para cambiar de control · Intro para abrir · Esc para cancelar":
+        "Tab to switch controls · Enter to open · Esc to cancel",
     "SERVICIOS":"SERVICES", "Puertos locales":"Local ports", "Sin puertos en escucha":"No listening ports",
     "No se pudieron leer los puertos con ss.":"Could not read local ports with ss.",
     "Docker no disponible. Revisa el servicio y los permisos.":"Docker unavailable. Check the service and permissions.",

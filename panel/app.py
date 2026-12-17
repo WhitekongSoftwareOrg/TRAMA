@@ -845,16 +845,17 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.push_screen(SessionHistory(), lambda entry: self.resume_recent(entry) if entry else None)
 
     def action_shell(self):
-        self.open_independent("shell", self.project)
+        self.open_independent("shell", self.project, "shell")
 
     def action_free(self):
         if len(self.screen_stack) != 1:
             return
-        if self.project is None:
-            self.open_independent("free", self.free_root)
+        choices, selected = self.prefs.free_tools()
+        if not choices:
+            self.notify(self.tr("No hay agentes disponibles."), severity="warning")
             return
-        self.push_screen(FreeSessionFolder(self.project, self.free_root),
-                         lambda path: self.open_independent("free", path) if path else None)
+        self.push_screen(FreeSessionFolder(self.project, self.free_root, choices, selected),
+                         lambda choice: self.open_independent("free", *choice) if choice else None)
 
     def action_baseline(self):
         if not self.project or self.agent or self.busy or len(self.screen_stack) != 1:
@@ -863,13 +864,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if (self.current or specs.read_only(self.project, self.items)
                 or any(s.kind == "specs" for s in self.items)):
             return
-        self.open_independent("baseline", self.project)
+        self.open_independent("baseline", self.project, "codex")
 
     def warn_permissions(self, name):
         message = self.tr("No se pudieron verificar los permisos totales. {agent} usará sus permisos habituales.")
         self.notify(message.format(agent=name), severity="warning", timeout=8)
 
-    def open_independent(self, mode, folder):
+    def open_independent(self, mode, folder, tool):
         if folder is None or len(self.screen_stack) != 1:
             return
         try:
@@ -881,13 +882,19 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 if current:
                     self.connect(current)
                     return
-            tool = {"shell": "shell", "baseline": "codex"}.get(mode, self.prefs.tool)
             name = self.mux.start(folder, mode, "", tool=tool, language=self.prefs.language,
                                   full_permissions=mode == "free" and self.prefs.full_permissions)
             self.store.remember(name, folder, mode, "", [], tool)
             agent = self.store.active({name})[0]
             if mode == "free":
                 self.open_free_tab(agent)
+                if self.agent != agent:
+                    return
+                self.prefs.free_tool = tool
+                try:
+                    self.prefs.save(self.store.home)
+                except OSError:
+                    self.notify(self.tr("No se pudo guardar el agente de las sesiones libres."), severity="warning")
             else:
                 self.connect(agent)
         except ERRORS as exc:
