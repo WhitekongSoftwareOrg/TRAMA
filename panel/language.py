@@ -178,7 +178,7 @@ EN = {
     "Sin rama propia":"No branch yet", "Rama local":"Local branch", "Solo local":"Local only", "Modificada · local":"Changed · local",
     "Sin publicar":"Unpublished", "Sin comprobar":"Unchecked", "Modificada":"Modified", "Sincronizada":"Synced",
     "Remoto distinto":"Remote differs", "⚠ Revisar rama":"⚠ Check branch", "Propuesta":"Proposal", "Diseño":"Design",
-    "Tareas":"Tasks", "Especificación":"Specification", "Nueva especificación":"New specification", "Crear":"Create",
+    "Estado":"Status", "Tareas":"Tasks", "Especificación":"Specification", "Nueva especificación":"New specification", "Crear":"Create",
     "No hay sesiones abiertas.":"No open sessions.", "La sesión ha terminado.":"Session ended.",
     "Añadir proyecto":"Add project", "Abre una carpeta o escribe su ruta y pulsa Intro.":"Open a folder or enter a path and press Enter.",
     "Ruta de la carpeta":"Folder path", "Ocultas":"Hidden", "Usar esta carpeta":"Use this folder",

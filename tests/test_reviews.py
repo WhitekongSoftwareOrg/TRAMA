@@ -10,7 +10,7 @@ import subprocess
 from panel.agents import Store
 from panel import repository as git, specs
 from panel.app import Trama
-from panel.conflicts import check, merge_preview
+from panel.conflicts import Comparison, check, merge_preview
 from panel.pulls import Forge, PullRequest, Review, push_for_review, remote_base
 from panel.pulls import ReviewStatus
 from panel.scenery import SCENES, load_scene, palette
@@ -403,6 +403,53 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(branch.summary(access)[1], "En main")
         self.assertEqual(git.git(p, "show-ref"), before)
         self.assertFalse((p/".git/FETCH_HEAD").exists())
+
+    async def test_conflict_stays_in_its_row(self):
+        app, p = self.app, self.project
+        branch = git.create_branch(p, app.store.home, specs.scan(p)[0])
+        app.store.save_branch(p, branch)
+        other = p / "openspec/changes/archive/2026-01-01-otra"
+        other.mkdir(parents=True)
+        (other / "proposal.md").write_text("# Otra")
+        changes = branch.tree / "openspec/changes"
+        (changes / "archive").mkdir()
+        with patch.object(app, "update_git"), patch.object(app, "poll_bases"):
+            async with app.run_test(size=(170, 42)) as pilot:
+                app.open_project(p)
+                app.forge = Forge.parse("git@github.com:org/demo.git")
+                review = Review("https://github.com/org/demo/pull/8", branch.name, "main", "abc", "open")
+                app.comparisons[branch.name] = Comparison(review.url, branch.name, "main", "abc", "def", ("file",), True)
+                app.store.remember_review(app.forge, branch.name, review.url)
+                app.reviews[branch.name] = review
+                app.git_states[branch.name] = "Sincronizada"
+                app.main_states[branch.name] = "Fuera de main"
+                table = app.w("specs")
+                for kind in ("changes", "archive"):
+                    if kind == "archive":
+                        (changes / "añadir-FILTROS").rename(changes / "archive/2026-02-01-añadir-FILTROS")
+                    for lang in ("es", "en"):
+                        app.prefs.language = lang
+                        app.poll()
+                        self.assertEqual(app.listed[0].kind, kind)
+                        for size in (22, 28, 79):
+                            app.resize_columns("left", size)
+                            await pilot.pause()
+                            lines = [table.render_line(y).text for y in range(table.virtual_size.height)]
+                            first, second = "\n".join(lines).split("─" * table.scrollable_content_region.width)
+                            for field in ("Sincronizada", "Fuera de main", "PR #8", "⚠ " + app.tr("Conflictos")):
+                                self.assertIn(app.tr(field), first)
+                                self.assertNotIn(app.tr(field), second)
+                            if size != 22 or lang == "en":
+                                self.assertIn("PR #8 ⚠ " + app.tr("Conflictos"), first)
+                            self.assertIn("otra", second)
+                            self.assertIn(app.tr("Sin rama propia"), second)
+                            self.assertNotIn(app.tr("Sin rama propia"), first)
+                            if lang == "es" and kind == "archive":
+                                await pilot.click("#map", offset=(2, 0))
+                                self.assertEqual(app.current.title, "otra")
+                                y = next(i for i, line in enumerate(lines) if "Conflictos" in line)
+                                await pilot.click("#specs", offset=(lines[y].index("Conflictos"), y))
+                                self.assertEqual(app.current.branch, branch.name)
 
     def test_real_merge_preview_preserves_both_worktrees_and_index(self):
         p = self.project

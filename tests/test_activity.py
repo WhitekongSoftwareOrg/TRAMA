@@ -68,6 +68,55 @@ class ActivityTests(unittest.TestCase):
 
 
 class AlertNavigationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_only_status_animates_across_resizes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = Trama(root / "data")
+            project = root / "sample"
+            changes = project / "openspec/changes"
+            names = ("alfa-会場-gestionar-reservas-entrada", "beta", "gamma")
+            for name in names:
+                folder = changes / name
+                folder.mkdir(parents=True)
+                (folder / "tasks.md").write_text("- [x] Lista\n" * 3 + "- [ ] Pendiente\n" * 2)
+            app.store.add(project)
+            app.store.remember("first", project, "edit", "changes/" + names[0], [], "claude")
+            with patch.object(app.mux, "sessions", return_value={"first"}), \
+                    patch("panel.activity.inspect_panes", return_value={}):
+                async with app.run_test(size=(170, 45)) as pilot:
+                    app.open_project(project)
+                    await pilot.pause()
+                    await pilot.click("#changes")
+                    app.observe(app.agents[0], "working")
+                    app.poll()
+                    await pilot.press("down")
+                    table = app.w("specs")
+
+                    def rendered():
+                        return "\n".join(table.render_line(y).text for y in range(table.virtual_size.height))
+
+                    for width in (79, 78, 28, 22, 79):
+                        app.resize_columns("left", width)
+                        await pilot.pause()
+                        self.assertEqual(app.category, "changes")
+                        self.assertEqual([s.title for s in app.listed], list(names))
+                        self.assertEqual(app.current.title, names[0])
+                        self.assertEqual(table.highlighted_option.id, "changes/beta")
+                        before = rendered()
+                        self.assertIn("entrada", before)
+                        self.assertIn("3/5", before)
+                        for _ in range(3):
+                            old = app.frames[app.spin_index] + " Trabajando"
+                            self.assertEqual(before.count(old), 1)
+                            app.animate_work()
+                            after = rendered()
+                            self.assertEqual(after, before.replace(old, app.frames[app.spin_index] + " Trabajando"))
+                            before = after
+                    (changes / "antes-de-beta").mkdir()
+                    app.poll()
+                    self.assertEqual(table.highlighted_option.id, "changes/beta")
+                    self.assertEqual(table.highlighted, 2)
+
     async def test_questions_before_completed_and_return_to_document(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -172,7 +221,8 @@ done
                 await pilot.pause(.3)
                 first = app.agent
                 self.assertEqual(app.current.title,'one')
-                second_row = app.last["specs"][0].plain.count("\n") + 1
+                table = app.w("specs")
+                second_row = next(y for y in range(table.size.height) if "two" in table.render_line(y).text)
                 await pilot.click("#specs", offset=(2, second_row))
                 self.assertEqual(app.current.title,'two')
                 await pilot.click("#develop")
