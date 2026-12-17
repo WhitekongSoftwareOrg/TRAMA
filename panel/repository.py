@@ -177,6 +177,15 @@ def probe(project, target):
         return Access(target, str(exc))
     except (GitError, ValueError):
         return Access(target, "⚠ Sin acceso al remoto. Revisa la red y las credenciales.")
+    # A branch can track a different base. Fetch just the missing main objects,
+    # leaving HEAD, FETCH_HEAD and every local and tracking ref where they are.
+    if heads.get("main"):
+        try:
+            if not git(project, "--no-lazy-fetch", "cat-file", "-t", heads["main"], optional=True):
+                git(project, "fetch", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+                    "--refmap=", "--", url, "refs/heads/main", timeout=30)
+        except GitError:
+            pass  # The list reports an unknown integration state if the objects are unavailable.
     try:
         if git(project, "rev-parse", "--verify", "HEAD", optional=True):
             check_push(project, target)
@@ -226,27 +235,52 @@ class Branch:
         return tuple(sorted(paths))
 
     def status(self, access):
+        return self.summary(access)[0]
+
+    def summary(self, access, review=None):
         try:
             self.check()
             dirty = bool(self.changes())
-            if not access.remote:
-                return "Modificada · local" if dirty else "Solo local"
-            if access.heads is None:
-                return "Modificada · local" if dirty else "Sin comprobar"
-            other = access.heads.get(self.name)
-            if not other:
-                return "Sin publicar"
             head = git(self.tree, "rev-parse", "HEAD")
-            if other == head:
-                return "Modificada" if dirty else "Sincronizada"
-            counts = git(self.tree, "--no-lazy-fetch", "rev-list", "--left-right", "--count",
-                         f"{head}...{other}", optional=True)
-            if not counts:
-                return "Remoto distinto"
-            ahead, behind = map(int, counts.split())
-            return ("Modif. " if dirty else "") + f"↑{ahead} ↓{behind}"
+            status = self.sync_label(access, dirty, head)
+            if status == "Sin publicar" and review:
+                status = "Sin rama remota"
+            main = ((access.heads or {}).get("main") if access.remote else
+                    git(self.tree, "rev-parse", "--verify", "refs/heads/main", optional=True))
+            if not main:
+                return status, "main sin comprobar" if access.remote and access.heads is None else "Sin rama main"
+            if dirty or head == self.base:
+                return status, "Pendiente en main"
+            ancestor = git(self.tree, "--no-lazy-fetch", "merge-base", head, main, optional=True)
+            if ancestor == head:
+                return status, "En main"
+            # Squash and rebase change the original hashes. Only trust the merge
+            # commit for the exact submitted revision, never for later local changes.
+            if (review and review.state == "merged" and review.head == head
+                    and re.fullmatch(r"[a-f0-9]{40,64}", review.merge_commit)):
+                merged = git(self.tree, "--no-lazy-fetch", "merge-base", review.merge_commit, main, optional=True)
+                if merged == review.merge_commit:
+                    return status, "En main"
+            return status, "Fuera de main" if ancestor else "main sin comprobar"
         except (GitError, OSError):
-            return "⚠ Revisar rama"
+            return "⚠ Revisar rama", "main sin comprobar"
+
+    def sync_label(self, access, dirty, head):
+        if not access.remote:
+            return "Modificada · local" if dirty else "Solo local"
+        if access.heads is None:
+            return "Modificada · local" if dirty else "Sin comprobar"
+        other = access.heads.get(self.name)
+        if not other:
+            return "Sin publicar"
+        if other == head:
+            return "Modificada" if dirty else "Sincronizada"
+        counts = git(self.tree, "--no-lazy-fetch", "rev-list", "--left-right", "--count",
+                     f"{head}...{other}", optional=True)
+        if not counts:
+            return "Remoto distinto"
+        ahead, behind = map(int, counts.split())
+        return ("Modif. " if dirty else "") + f"↑{ahead} ↓{behind}"
 
 
 def private_file(path):

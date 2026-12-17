@@ -222,6 +222,7 @@ class HistoryUI(SampleHistory,unittest.IsolatedAsyncioTestCase):
                 await pilot.pause(.3)
                 self.assertEqual(len(app.recent),4)
                 self.assertEqual(app.recent[0].live.name,'tx')
+                self.assertFalse(any(t.free for t in app.pages))  # No tab record from older versions.
                 self.assertGreater(app.w('recent').region.y,app.w('projects').region.bottom)
                 self.assertLessEqual(abs(app.w('library').region.center[0] - app.size.width/2), 1)
                 await pilot.click('#history-filter')
@@ -236,6 +237,7 @@ class HistoryUI(SampleHistory,unittest.IsolatedAsyncioTestCase):
                 await pilot.click('#recent',offset=(2,1))
                 await pilot.pause()
                 self.assertEqual(app.agent.name,'tx')
+                self.assertEqual(app.store.free_tabs(), {"tx"})
                 app.prefs.full_permissions = False
                 app.resume_recent(Entry(None, next(item for item in app.saved if item.tool == "pi")))
                 self.assertEqual(app.agent.name, "tx")
@@ -266,6 +268,15 @@ class HistoryUI(SampleHistory,unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(app.recent),1)
                 await pilot.press("s","enter")
                 self.assertEqual(len(app.mux.sessions()),1)
+                name = app.agent.name
+                await pilot.press("ctrl+w", "f3")
+                await pilot.pause(.3)
+                found = next(e for e in app.screen.entries if e.saved and e.saved.key == "codex:codex123")
+                self.assertIsNone(found.live)
+                await pilot.press("escape")
+                app.resume_recent(found)
+                self.assertNotEqual(app.agent.name, name)
+                self.assertEqual(app.agent.native, "codex:codex123")
 
 
 class SearchHistoryTests(SampleHistory, unittest.IsolatedAsyncioTestCase):

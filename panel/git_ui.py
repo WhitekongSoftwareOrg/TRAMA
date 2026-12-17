@@ -1,5 +1,6 @@
 """Git configuration, branch indicators and the explicit publication action."""
 import asyncio
+import json
 from time import monotonic
 import re
 
@@ -210,6 +211,9 @@ class GitPanel:
         self.next_checkout = 0
         self.branches = {}
         self.git_states = {}
+        self.main_states = {}
+        self.reviews = {}
+        self.review_cache = getattr(self, "review_cache", {})
         self.access = git.Access()
         self.forge = None
         self.review_due = {}
@@ -381,9 +385,13 @@ class GitPanel:
                 if target != self.access.remote:
                     self.access = git.Access(target)
                 try:
-                    self.forge = Forge.parse(git.destination(self.project, target)) if target else None
+                    forge = Forge.parse(git.destination(self.project, target)) if target else None
                 except (git.GitError, ValueError):
-                    self.forge = None
+                    forge = None
+                if forge != self.forge:
+                    self.forge = forge
+                    self.reviews = {}
+                    self.main_states = {}
                 if target:
                     self.checking = True
                     self.probe_access(self.git_epoch, self.project, target)
@@ -410,13 +418,40 @@ class GitPanel:
             self.checking = False
             self.next_status = 0
             self.update_git()
+            if self.branches and self.forge and self.forge.cli:
+                self.refresh_reviews(epoch, self.forge, set(self.branches), access.heads)
+
+    @work(exclusive=True, group="git-reviews")
+    async def refresh_reviews(self, epoch, forge, names, heads):
+        cached = self.review_cache.get(forge)
+        revision = {name: (heads or {}).get(name) for name in names | {"main"}}
+        if cached and monotonic() < cached[0] and revision == cached[1]:
+            due, _, reviews = cached
+        else:
+            try:
+                reviews = await asyncio.to_thread(forge.reviews, names)
+            except git.GitError:
+                return
+            due = monotonic() + 240
+            self.review_cache[forge] = due, revision, reviews
+        if epoch != self.git_epoch or self.forge != forge:
+            return
+        self.reviews = reviews
+        for name, review in reviews.items():
+            if self.store.review(forge, name) != review.url:
+                self.store.remember_review(forge, name, review.url)
+        for name in names:
+            self.review_due[forge, name] = due
+        self.next_status = 0
 
     @work(exclusive=True, group="git-status", exit_on_error=False)
     async def branch_states(self, epoch, branches, access):
+        reviews = self.reviews.copy()
         states = await asyncio.to_thread(
-            lambda: {name: b.status(access) for name, b in branches.items()})
+            lambda: {name: b.summary(access, reviews.get(name)) for name, b in branches.items()})
         if epoch == self.git_epoch:
-            self.git_states = states
+            self.git_states = {name: status for name, (status, _) in states.items()}
+            self.main_states = {name: state for name, (_, state) in states.items()}
             self.reading_status = False
 
     def git_label(self, item):
@@ -425,6 +460,44 @@ class GitPanel:
         if not item.branch:
             return "Sin rama propia"
         return self.git_states.get(item.branch, "Rama local")
+
+    def conflict(self, item):
+        review = self.reviews.get(item.branch) if item else None
+        return review if review and review.state == "open" and review.conflict else None
+
+    def integration_label(self, item):
+        main = self.main_states.get(item.branch, "main sin comprobar")
+        label = Text("✓ " if main == "En main" else "· ")
+        label.append(self.tr(main), self.tones["finished" if main == "En main" else "muted"])
+        review = self.reviews.get(item.branch)
+        url = self.store.review(self.forge, item.branch) if self.forge else ""
+        if url:
+            state = {"open": "Abierta", "closed": "Cerrada", "merged": "Fusionada"}.get(
+                review.state if review else "", "")
+            label.append("\nPR #" + url.rsplit("/", 1)[-1], self.tones["primary"])
+            if self.conflict(item):
+                label.append(" ⚠ " + self.tr("Conflictos"), "bold " + self.tones["error"])
+            elif state:
+                label.append(" · " + self.tr(state), self.tones["muted"])
+        return label
+
+    async def resolution_context(self, branch, expected):
+        remote = self.access.remote
+        plan = await asyncio.to_thread(git.preview, branch, remote)
+        forge = Forge.parse(plan.url)
+        if forge != self.forge or branch.name != expected.source:
+            raise git.GitError("La solicitud ha cambiado. Vuelve a comprobarla.")
+        current = await asyncio.to_thread(forge.detail, expected.number, branch.name)
+        self.review_cache.pop(forge, None)
+        self.next_probe = 0
+        if (current.url != expected.url or current.state != "open" or not current.conflict
+                or current.target != expected.target or not current.target):
+            self.reviews[branch.name] = current
+            raise git.GitError("La solicitud ha cambiado. Vuelve a comprobarla.")
+        if plan.files or plan.head != current.head:
+            raise git.GitError("Sincroniza la rama de la PR antes de resolver los conflictos.")
+        return json.dumps(dict(pr=current.url, remote=remote, source=branch.name,
+                               target=current.target, head=current.head), ensure_ascii=False)
 
     async def workspace(self, item):
         if item and item.branch:

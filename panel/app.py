@@ -160,6 +160,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     with Horizontal(id="controls"):
                         yield Button("Modificar", id="edit", classes="secondary", tooltip="Modificar especificación  M")
                         yield Button("Desarrollar", classes="cta", id="develop", tooltip="Desarrollar especificación  D")
+                        yield Button("Resolver conflictos", classes="cta", id="resolve")
                         yield Button("Retomar", id="resume", classes="secondary")
                     with Horizontal(classes="tabs", id="docs"):
                         yield Button("‹", id="prev")
@@ -238,8 +239,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.localize()
         self.show_dashboard()
         self.restore_pages()
+        # Legacy tmux sessions have no record of an open tab. They remain available in F3.
+        opened = self.store.free_tabs()
         for agent in reversed(self.agents):
-            if agent.mode == "free" and not any(t.session == agent.name for t in self.pages):
+            if agent.mode == "free" and agent.name in opened and not any(t.session == agent.name for t in self.pages):
                 self.pages.append(ProjectTab(session=agent.name))
         self.w("tabstrip").draw()
         self.set_interval(1, self.poll)
@@ -365,6 +368,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             hint = "R Revisar   N Crear"
         if not home and not self.agent and specs.read_only(self.project, self.items):
             hint = "Git · Solo lectura"
+        if not self.agent and self.conflict(self.current):
+            hint = "Resolver conflictos"
         if free:
             hint = "Ctrl+N Nueva sesión"
         self.change("keys", hint if self.view in ("main", "full") else "Esc Volver")
@@ -498,6 +503,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         tab = self.active_page
         agent = next((a for a in self.agents if a.name == tab.session), None)
         if not agent:
+            self.store.set_free_tab(tab.session, False)
             tab.session = ""
             self.notify(self.tr("La sesión ha terminado."))
             self.show_dashboard()
@@ -611,8 +617,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             elif agent and agent.name in self.failed:
                 mark, color, status = "!", self.tones["error"], "Error"
             label = self.tr(status) + (f"  {s.done}/{len(s.tasks)}" if s.tasks else "")
-            rows.append(Text.assemble((s.title, "bold"), ("\n" + mark + " ", color), (label, color if agent else self.tones["muted"]),
-                                      ("\n⑂ " + self.tr(self.git_label(s)) + "\n ", self.tones["primary"] if s.branch else self.tones["muted"])))
+            row = Text.assemble((s.title, "bold"), ("\n" + mark + " ", color),
+                                (label, color if agent else self.tones["muted"]),
+                                ("\n⑂ " + self.tr(self.git_label(s)), self.tones["primary"] if s.branch else self.tones["muted"]))
+            if s.branch:
+                row.append("\n").append(self.integration_label(s))
+            row.append("\n ")
+            rows.append(row)
         index = self.listed.index(item) if item else None
         self.options("specs", rows, index if self.w("specs") != self.focused or self.agent else None)
         self.show(specs=bool(rows), empty_list=not rows)
@@ -691,9 +702,18 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.w("branch").tooltip = Text(label + "\n" + str(path))
         for button in ("upload", "make-branch", "pull-request"):
             self.w(button).disabled = self.busy
-        self.show(controls=editable or linked, edit=editable, develop=editable and not self.development(item),
-                  resume=linked)
-        self.w("controls").set_class(linked and editable, "linked")
+        conflict = self.conflict(item) if ready else None
+        self.show(controls=editable or linked or bool(conflict), edit=editable,
+                  develop=editable and not conflict and not self.development(item),
+                  resolve=bool(conflict), resume=linked)
+        self.w("controls").set_class(linked and editable and not conflict, "linked")
+        self.w("controls").set_class(bool(conflict), "conflict")
+        if conflict:
+            button = self.w("resolve")
+            button.label = self.tr("Resolver conflictos")
+            button.disabled = self.busy
+            button.tooltip = Text(self.tr("El agente resolverá los conflictos, hará commit y actualizará la PR.")
+                                  + f"\n#{conflict.number} · {conflict.source} → {conflict.target}")
         docs = item.documents()
         self.show(docs=bool(docs), prev=len(docs) > 1, next=len(docs) > 1)
         if docs:
@@ -734,7 +754,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.poll()
         if resume and key and self.current and self.current.kind != "archive":
             agent = self.preferred_agent(self.current)
-            if agent and (agent.name in self.waiting or agent.mode == "develop" and agent.name not in self.failed):
+            if (agent and not self.conflict(self.current)
+                    and (agent.name in self.waiting or agent.mode == "develop" and agent.name not in self.failed)):
                 self.connect(agent)
                 return
         if self.current and self.w("left").display:
@@ -866,9 +887,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         self.terminal.focus()
 
     def paint(self):
-        if self.terminal.is_attached and self.at_home and self.history_scan and self.history_scan.done():
+        if not self.is_running or not self.terminal.is_attached:
+            return
+        if self.at_home and self.history_scan and self.history_scan.done():
             self.finish_history()
-        if self.terminal.is_attached and self.agent and self.w("center").display and len(self.screen_stack) == 1:
+        if self.agent and self.w("center").display and len(self.screen_stack) == 1:
             self.terminal.paint()
             if self.terminal.dead:
                 self.show(close_dead=True)
@@ -882,7 +905,12 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if mode == "create" and not description and not attachments:
             self.push_screen(NewSpec(), self.submit_spec)
             return
-        if mode != "create" and (not self.current or self.current.kind in ("archive", "draft")):
+        conflict = self.conflict(self.current)
+        if mode == "resolve":
+            if not conflict or self.current.kind == "draft" or self.agent or len(self.screen_stack) != 1:
+                return
+        elif mode != "create" and (not self.current or self.current.kind in ("archive", "draft")
+                                   or (mode == "develop" and conflict)):
             return
         if mode == "develop" and (running := self.development(self.current)):
             self.connect(running)
@@ -906,7 +934,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 return
             item = self.current if mode != "create" else None
             branch = await self.workspace(item)
-            generated = await asyncio.to_thread(specs.prepare, branch.folder, self.prefs.tool, self.prefs.language)
+            if mode == "resolve":
+                description = await self.resolution_context(branch, conflict)
+                generated = ()
+            else:
+                generated = await asyncio.to_thread(specs.prepare, branch.folder, self.prefs.tool, self.prefs.language)
             exclude = tuple(str(path.relative_to(branch.tree)) for path in generated
                             if ".agents" in path.relative_to(branch.folder).parts or path.name == ".gitkeep")
             if exclude:
@@ -1018,7 +1050,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                     self.action_specs()
             case "baseline":
                 self.action_baseline()
-            case "begin" | "create" | "edit" | "develop":
+            case "begin" | "create" | "edit" | "develop" | "resolve":
                 await self.launch("create" if id == "begin" else id)
             case "home" | "clone" | "add" | "expand" | "progress" | "quit" | "free" | "shell" | "upload":
                 await self.run_action(id)

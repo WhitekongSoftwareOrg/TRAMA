@@ -19,6 +19,21 @@ from . import repository as git
 
 
 @dataclass(frozen=True)
+class Review:
+    url: str
+    source: str
+    target: str
+    head: str
+    state: str
+    conflict: bool = False
+    merge_commit: str = ""
+
+    @property
+    def number(self):
+        return self.url.rsplit("/", 1)[-1]
+
+
+@dataclass(frozen=True)
 class Forge:
     host: str
     repo: str
@@ -92,43 +107,92 @@ class Forge:
             raise git.GitError("Respuesta inesperada del proveedor.")
         return url
 
-    def find(self, source):
-        """A Trama branch identifies one change, even after a merge or a target change."""
-        if not self.cli:
-            return ""
-        if self.github:
-            filters = dict(state="all", head=self.repo.split("/")[0] + ":" + source)
-        else:
-            filters = dict(state="all", scope="all", source_branch=source)
-        query = self.endpoint + "?" + urlencode(filters)
+    def read(self, query):
         try:
-            rows = self.api(query)
+            return self.api(query)
         except git.GitError:
             # Public repositories also work without a configured gh/glab session.
             root = "https://api.github.com/" if self.github else "https://gitlab.com/api/v4/"
             try:
                 with urlopen(root + query, timeout=8) as response:
-                    rows = json.load(response)
+                    return json.load(response)
             except (OSError, ValueError, HTTPException):
                 raise git.GitError("No se pudo comprobar si ya existe una PR.") from None
+
+    def parse_review(self, row):
+        if not isinstance(row, dict):
+            raise git.GitError("Respuesta inesperada del proveedor.")
+        state = row.get("state")
+        if self.github:
+            head, base = row.get("head"), row.get("base", {})
+            if not isinstance(head, dict) or not isinstance(base, dict):
+                raise git.GitError("Respuesta inesperada del proveedor.")
+            repo = head.get("repo")
+            if not isinstance(repo, dict) or str(repo.get("full_name")).casefold() != self.repo.casefold():
+                return None
+            source, target, oid = head.get("ref"), base.get("ref"), head.get("sha")
+            if row.get("merged") or row.get("merged_at"):
+                state = "merged"
+            conflict = row.get("mergeable") is False or row.get("mergeable_state") == "dirty"
+        else:
+            if not row.get("source_project_id") or row["source_project_id"] != row.get("target_project_id"):
+                return None
+            source, target, oid = row.get("source_branch"), row.get("target_branch"), row.get("sha")
+            if state == "opened":
+                state = "open"
+            conflict = row.get("has_conflicts") is True or row.get("detailed_merge_status") == "conflict"
+        if not isinstance(source, str):
+            raise git.GitError("Respuesta inesperada del proveedor.")
+        return Review(self.review_url(row), source, target or "", oid or "", state or "",
+                      state == "open" and conflict, row.get("merge_commit_sha") or row.get("squash_commit_sha") or "")
+
+    def detail(self, number, source):
+        if not self.cli or not re.fullmatch(r"[0-9]+", number):
+            raise git.GitError("Respuesta inesperada del proveedor.")
+        review = self.parse_review(self.read(f"{self.endpoint}/{number}"))
+        if not review or review.source != source or review.number != number:
+            raise git.GitError("La solicitud ha cambiado. Vuelve a comprobarla.")
+        return review
+
+    def list_reviews(self, **filters):
+        if not self.github:
+            filters["scope"] = "all"
+        rows = self.read(self.endpoint + "?" + urlencode(dict(state="all", **filters)))
         if not isinstance(rows, list):
             raise git.GitError("Respuesta inesperada del proveedor.")
-        for row in rows:
-            if not isinstance(row, dict):
-                raise git.GitError("Respuesta inesperada del proveedor.")
-            if self.github:
-                head = row.get("head")
-                if not isinstance(head, dict):
-                    raise git.GitError("Respuesta inesperada del proveedor.")
-                repo = head.get("repo")
-                if (head.get("ref") != source or not isinstance(repo, dict)
-                        or str(repo.get("full_name")).casefold() != self.repo.casefold()):
-                    continue
-            elif (row.get("source_branch") != source or not row.get("source_project_id")
-                  or row["source_project_id"] != row.get("target_project_id")):
-                continue
-            return self.review_url(row)
-        return ""
+        return [self.parse_review(row) for row in rows]
+
+    def reviews(self, sources):
+        """Batch recent requests and only query missing branches on large repositories."""
+        result = {}
+        rows = self.list_reviews(per_page=100)
+        for review in rows:
+            if review and review.source in sources and review.source not in result:
+                result[review.source] = review
+        if len(rows) == 100:
+            for source in sources - result.keys():
+                if review := self.by_source(source):
+                    result[source] = review
+        # GitHub only reports mergeability in the detail endpoint.
+        for source, review in result.items():
+            if review.state == "open" and self.github:
+                try:
+                    result[source] = self.detail(review.number, source)
+                except git.GitError:
+                    pass  # Still show the PR, without claiming a conflict.
+        return result
+
+    def by_source(self, source):
+        if self.github:
+            filters = dict(head=self.repo.split("/")[0] + ":" + source)
+        else:
+            filters = dict(source_branch=source)
+        return next((r for r in self.list_reviews(**filters) if r and r.source == source), None)
+
+    def find(self, source):
+        """A Trama branch identifies one change, even after a merge or a target change."""
+        review = self.by_source(source) if self.cli else None
+        return review.url if review else ""
 
     def request(self, source, base, title, body):
         existing = self.find(source)
@@ -219,6 +283,7 @@ class PullRequest(ModalScreen):
 
     def action_cancel(self):
         if not self.submitting:
+            self.app.review_cache.pop(self.forge, None)
             self.app.review_due.pop((self.forge, self.plan.branch.name), None)
             self.dismiss()
 

@@ -182,9 +182,11 @@ Con **F4** revisas el avance. Si el agente pide una decisión, **F11** te lleva 
 3. **P · Pull request.** Revisa los archivos, el título y la rama de destino. El destino sugerido puede ser la rama predeterminada del remoto. En el ejemplo, selecciona `develop`. Confirma **Subir y crear PR** o usa el formulario web disponible. Si Trama ya conoce una solicitud de esa rama en GitHub.com o GitLab.com, verás su enlace **PR #…** y se desactivará **P**. Con **U** puedes publicar solo la rama.
 4. **Merge en GitHub.** Abre la solicitud, revisa las comprobaciones y consigue las aprobaciones requeridas. Selecciona **Merge pull request** y confirma con **Confirm merge** si el repositorio admite ese método. Consulta las [opciones de fusión de GitHub](https://docs.github.com/es/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request). Si otra propuesta cambió las mismas reglas, actualiza la rama y repite las pruebas antes de fusionar.
 
+La lista de especificaciones distingue el estado de subida, la integración en `main` y la PR. **Sincronizada** indica que la rama coincide con su copia remota. **En main** indica que sus cambios ya están integrados. Si una PR abierta tiene conflictos, pulsa **Resolver conflictos** para pedir al agente que integre su destino en la rama de trabajo, resuelva los conflictos, pruebe los cambios, haga el commit y actualice esa misma PR.
+
 ## Agentes en paralelo
 
-Cada pestaña conserva su contexto. **Ctrl+N** crea una sesión libre independiente en la raíz de la instalación de Trama. **F5** abre una shell en el proyecto. Cerrar una pestaña o salir con **F10** deja las sesiones en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
+Cada pestaña conserva su contexto. **Ctrl+N** crea una sesión libre independiente en la raíz de la instalación de Trama. **F5** abre una shell en el proyecto. Cerrar una pestaña libre con **×** o **Ctrl+W** termina su proceso. **F3** permite recuperar la conversación si el agente guardó el historial. Salir con **F10** conserva las pestañas libres abiertas. Cerrar la pestaña de un proyecto mantiene sus agentes en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
 
 ![Un agente trabaja en las reservas mientras otro solicita una decisión sobre la lista de espera](docs/avisos.png)
 

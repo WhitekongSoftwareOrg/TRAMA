@@ -370,4 +370,14 @@ cat
                 self.assertEqual(again.agent.name,first)
                 self.assertEqual(again.focused,again.terminal)
                 await pilot.press("ctrl+w")
-                self.assertIn(first,again.mux.sessions())
+                self.assertEqual(again.mux.sessions(), {shell, second})
+                await pilot.press("f10")
+            restored = Trama(app.store.home)
+            async with restored.run_test(size=(128,32)) as pilot:
+                self.assertEqual([t.session for t in restored.pages if t.free], [second])
+                await pilot.pause()
+                restored.poll()
+                _, right, _ = restored.w("tabstrip").hits[1]
+                await pilot.click("#tabstrip", offset=(right-2,0))
+                self.assertEqual(restored.mux.sessions(), {shell})
+                self.assertTrue(restored.at_home)

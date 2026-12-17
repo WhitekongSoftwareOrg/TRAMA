@@ -83,6 +83,9 @@ OptionList:focus > .option-list--option-highlighted { background: $selected-row;
 #spec-title { height: auto; max-height: 3; }
 #controls { height: 3; }
 #controls Button { width: 1fr; max-width: 22; margin-right: 1; }
+#controls.conflict #resolve { width: 22; }
+#center.narrow #controls.conflict { height: auto; layout: vertical; }
+#center.narrow #controls.conflict Button { width: 100%; max-width: 100%; margin: 0; }
 #git-row Button { width: 16; }
 #center.tight #git-row Button { width: 10; }
 #center.narrow #git-row Button { width: 9; }

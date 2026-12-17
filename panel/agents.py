@@ -17,7 +17,7 @@ from .specs import BIN, prompt
 from .repository import Branch
 from .preferences import TOOLS
 
-MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre", "create": "Crear", "edit": "Modificar", "develop": "Desarrollar"}
+MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre", "create": "Crear", "edit": "Modificar", "develop": "Desarrollar", "resolve": "Resolver conflictos"}
 
 
 @dataclass(frozen=True)
@@ -53,6 +53,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS pull_requests(
                 host TEXT, repo TEXT, branch TEXT, url TEXT NOT NULL, PRIMARY KEY(host, repo, branch)
             );
+            CREATE TABLE IF NOT EXISTS free_tabs(name TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS agents(
                 name TEXT PRIMARY KEY, project TEXT, mode TEXT, spec TEXT, initial TEXT
             );
@@ -138,6 +139,15 @@ class Store:
                                   branch.folder / "openspec")
             managed.append(replace(item, branch=branch.name))
         return managed + [item for item in base if item.key not in hidden]
+
+    def free_tabs(self):
+        return {name for name, in self.db.execute("SELECT name FROM free_tabs")}
+
+    def set_free_tab(self, name, opened):
+        if opened:
+            self.db.execute("INSERT OR IGNORE INTO free_tabs VALUES (?)", (name,))
+        else:
+            self.db.execute("DELETE FROM free_tabs WHERE name=?", (name,))
 
     def remember(self, name, project, mode, key, specs, tool="codex", native=""):
         initial = json.dumps([s.key for s in specs if s.kind == "changes"])
@@ -335,4 +345,4 @@ class Tmux:
                  "-b", name, "-t", name, data=text.encode())
 
     def close(self, name):
-        self.run("kill-session", "-t", name, optional=True)
+        self.run("kill-session", "-t", "=" + name, optional=True)

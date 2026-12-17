@@ -172,7 +172,8 @@ done
                 await pilot.pause(.3)
                 first = app.agent
                 self.assertEqual(app.current.title,'one')
-                await pilot.click("#specs",offset=(2,4))
+                second_row = app.last["specs"][0].plain.count("\n") + 1
+                await pilot.click("#specs", offset=(2, second_row))
                 self.assertEqual(app.current.title,'two')
                 await pilot.click("#develop")
                 await pilot.pause(.3)
