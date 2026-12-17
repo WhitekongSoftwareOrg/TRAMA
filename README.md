@@ -251,6 +251,13 @@ Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina su proce
 | En revisión | Todas las tareas están marcadas y el cambio sigue sin archivar. |
 | ✓ Hecha | El cambio está archivado en OpenSpec. |
 
+**Borrar una entrada local.** Abre la entrada y pulsa **Borrar** en su detalle, con un clic o con **Intro** sobre el botón. Comprueba el nombre, la copia de trabajo y la ruta del diálogo. El destino depende de la entrada abierta, aunque el cursor de la lista esté en otra fila.
+
+- En un **cambio activo**, se elimina toda la carpeta `openspec/changes/<cambio>/`, incluidos los deltas, los archivos ocultos y los archivos sin seguimiento en Git, aunque queden tareas pendientes.
+- En **Vigentes**, solo se elimina `openspec/specs/<capacidad>/spec.md`. Se conservan los demás archivos, las capacidades hijas y los cambios que la mencionan.
+
+**Cancelar** tiene el foco inicial. Pulsa **Esc** o elige **Cancelar** para salir sin borrar nada. Si confirmas con **Borrar**, Trama no puede deshacer la operación. Las demás copias, las ramas, las sesiones y el histórico se conservan.
+
 **Cerrar un cambio importado.** Si sincronizas una propuesta con 3/3 tareas marcadas, en **Cambios** aparecerá **En revisión**. Abre su detalle en una copia editable y pulsa **Marcar como completada**. Trama vuelve a leer las tareas, valida el cambio y ensaya la sincronización. Si todo encaja, OpenSpec incorpora los requisitos a **Vigentes** y archiva la propuesta, que pasa a **Hecha**. No hace falta una rama propia ni una sesión de agente. Si hay un conflicto, corrige el delta y vuelve a intentarlo.
 
 La detección de preguntas y actividad depende del texto visible en cada terminal. Los avisos de escritorio y sonido requieren las herramientas opcionales. El archivado se comprueba por separado y puede generar un sonido incluso después de salir de Trama.

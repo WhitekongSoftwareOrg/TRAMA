@@ -274,6 +274,42 @@ class NewSpec(ModalScreen[tuple]):
                 self.action_cancel()
 
 
+class DeleteSpec(ModalScreen[bool]):
+    BINDINGS = [("escape", "cancel", "Cancelar")]
+
+    def __init__(self, request):
+        super().__init__()
+        self.request = request
+
+    def compose(self):
+        tr = self.app.tr
+        item = self.request.item
+        change = item.kind == "changes"
+        title = tr("Borrar cambio activo" if change else "Borrar especificación vigente")
+        warning = tr("Se eliminará toda la carpeta, incluidos los archivos sin seguimiento." if change
+                     else "Solo se eliminará este archivo spec.md. Se conservarán las capacidades hijas.")
+        with Vertical(classes="dialog", id="delete-dialog"):
+            with VerticalScroll():
+                yield Static(f"{title} · {item.name}", markup=False, classes="heading")
+                yield Static(f"{tr('Copia de trabajo')}\n{self.request.root}\n\n"
+                             f"{tr('Destino')}\n{self.request.target}\n\n"
+                             f"{warning} {tr('Trama no puede deshacer esta acción.')}", markup=False,
+                             id="delete-message")
+            with Horizontal(classes="row"):
+                yield Button(tr("Cancelar"), id="cancel")
+                yield Button(tr("Borrar"), id="confirm-delete", variant="error")
+
+    def on_mount(self):
+        self.query_one("#cancel").focus()
+
+    def action_cancel(self):
+        self.dismiss(False)
+
+    def on_button_pressed(self, event):
+        event.stop()
+        self.dismiss(event.button.id == "confirm-delete")
+
+
 class MarkdownEditor(ModalScreen):
     BINDINGS = [
         Binding("escape,ctrl+w,ctrl+q,f10", "cancel", "Cancelar", priority=True),

@@ -1,4 +1,6 @@
 """Read the OpenSpec catalog and safely edit local Markdown documents."""
+from contextlib import contextmanager, ExitStack
+import hashlib
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -15,6 +17,17 @@ BIN = Path(__file__).resolve().parents[1] / "node_modules" / ".bin"
 CHECK = re.compile(r"^\s*[-+*]\s+\[([ xX])\]\s+(.+?)\s*$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}-")
 PREVIEW_LIMIT = 500_000
+
+
+def writable(path, directory):
+    mode = path.lstat().st_mode
+    if directory:
+        if not stat.S_ISDIR(mode) or not mode & 0o111:
+            return False
+    elif not stat.S_ISREG(mode):
+        return False
+    return bool(mode & 0o222 and mode & 0o444) and os.access(
+        path, os.R_OK | os.W_OK | (os.X_OK if directory else 0))
 
 
 @dataclass(frozen=True)
@@ -130,6 +143,34 @@ class Spec:
             docs.append((str(file.parent.relative_to(base)), file))
         return docs
 
+    def deletion_target(self, root):
+        if self.source or self.kind not in ("changes", "specs") or bare(root):
+            return None
+        name = Path(self.name)
+        if not name.parts or name.is_absolute() or ".." in name.parts:
+            return None
+        if self.kind == "changes" and (len(name.parts) != 1 or name.name == "archive"
+                                       or self.name.startswith(".")):
+            return None
+        if self.path != root / "openspec" / self.kind / name:
+            return None
+        target = self.path if self.kind == "changes" else self.path / "spec.md"
+        try:
+            if target.resolve(strict=True) != target or root.is_symlink():
+                return None
+            if not writable(target.parent, True):
+                return None
+            pending = [(target, self.kind == "changes")]
+            while pending:
+                path, directory = pending.pop()
+                if not writable(path, directory):
+                    return None
+                if directory:
+                    pending.extend((child, stat.S_ISDIR(child.lstat().st_mode)) for child in path.iterdir())
+            return target
+        except (OSError, RuntimeError):
+            return None
+
     def editable(self, root, path, *, documents=None):
         if not path or self.source or self.kind not in ("changes", "specs") or bare(root):
             return False
@@ -228,6 +269,112 @@ class MarkdownFile:
 
 class DocumentConflict(Exception):
     """The selected copy no longer matches the original snapshot."""
+
+
+@contextmanager
+def open_at(parent, name, directory):
+    flags = os.O_RDONLY | os.O_NOFOLLOW | (os.O_DIRECTORY if directory else os.O_NONBLOCK)
+    fd = os.open(name, flags, dir_fd=parent)
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def identity(info):
+    return info.st_dev, info.st_ino, info.st_mode
+
+
+@contextmanager
+def deletion_parent(root, target):
+    with ExitStack() as stack:
+        parent = stack.enter_context(open_at(None, root, True))
+        chain = [identity(os.fstat(parent))]
+        for part in target.parent.relative_to(root).parts:
+            parent = stack.enter_context(open_at(parent, part, True))
+            chain.append(identity(os.fstat(parent)))
+        yield parent, tuple(chain)
+
+
+@dataclass(frozen=True)
+class DeleteNode:
+    version: tuple
+    digest: bytes
+    children: tuple
+
+    @classmethod
+    def capture(cls, parent, name):
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        directory = stat.S_ISDIR(info.st_mode)
+        if not directory and not stat.S_ISREG(info.st_mode):
+            raise DocumentConflict()
+        with open_at(parent, name, directory) as fd:
+            if identity(os.fstat(fd)) != identity(info):
+                raise DocumentConflict()
+            children, digest = (), b""
+            if directory:
+                children = tuple((child, cls.capture(fd, child)) for child in sorted(os.listdir(fd)))
+            else:
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    digest = hashlib.file_digest(stream, "sha256").digest()
+            if os.fstat(fd).st_ctime_ns != info.st_ctime_ns:
+                raise DocumentConflict()
+            return cls((*identity(info), info.st_ctime_ns), digest, children)
+
+    def remove(self, parent, path):
+        try:
+            self._remove(parent, path)
+        except OSError as error:
+            if not error.filename or not os.path.isabs(error.filename):
+                error.filename = str(path)
+            raise
+
+    def _remove(self, parent, path):
+        name = path.name
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if (*identity(info), info.st_ctime_ns) != self.version:
+            raise DocumentConflict()
+        if stat.S_ISDIR(info.st_mode):
+            with open_at(parent, name, True) as fd:
+                if identity(os.fstat(fd)) != identity(info):
+                    raise DocumentConflict()
+                for child, node in self.children:
+                    node.remove(fd, path / child)
+            if identity(os.stat(name, dir_fd=parent, follow_symlinks=False)) != identity(info):
+                raise DocumentConflict()
+            os.rmdir(name, dir_fd=parent)
+        else:
+            os.unlink(name, dir_fd=parent)
+
+
+@dataclass(frozen=True)
+class Deletion:
+    item: Spec
+    root: Path
+    target: Path
+    chain: tuple
+    tree: DeleteNode
+
+    @classmethod
+    def prepare(cls, item, root):
+        target = item.deletion_target(root)
+        if target is None:
+            raise DocumentConflict()
+        with deletion_parent(root, target) as (parent, chain):
+            return cls(item, root, target, chain, DeleteNode.capture(parent, target.name))
+
+    @contextmanager
+    def verified_parent(self):
+        if self.item.deletion_target(self.root) != self.target:
+            raise DocumentConflict()
+        with deletion_parent(self.root, self.target) as (parent, chain):
+            if chain != self.chain or DeleteNode.capture(parent, self.target.name) != self.tree:
+                raise DocumentConflict()
+            yield parent
+
+    def delete(self):
+        with self.verified_parent() as parent:
+            self.tree.remove(parent, self.target)
 
 
 def search(items, query, cache=None):

@@ -22,6 +22,7 @@ class ProjectTab:
     key: str = ""
     category: str = "all"
     query: str = ""
+    deleted_search: tuple[str, str] | None = None
     doc: int = 0
     session: str = ""
     view: str = "main"

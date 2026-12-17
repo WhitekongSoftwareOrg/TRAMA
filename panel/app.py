@@ -21,7 +21,7 @@ from .git_ui import GitPanel
 from .spec_table import SpecList
 from .agents import Store, Tmux
 from .attachments import prepare_inputs
-from .widgets import Folder, FreeSessionFolder, IssueButton, NewSpec, Map, MapScroll, Console, Document, MarkdownEditor, short
+from .widgets import Folder, FreeSessionFolder, IssueButton, NewSpec, Map, MapScroll, Console, Document, MarkdownEditor, DeleteSpec, short
 from .clipboard import Clipboard
 from .workspace import Workspace, ProjectTab, TabStrip, Divider, FileTree
 from .preferences import Preferences, TOOLS
@@ -109,6 +109,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.agents = []
         self.catalogs = {}
         self.closing_roots = set()
+        self.pending_delete = None
         self.projects = []
         self.recent = []
         self.saved = []
@@ -204,7 +205,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                         yield Button("Desarrollar", classes="cta", id="develop", tooltip="Desarrollar especificación  D")
                         yield Button("Comprobar conflictos", classes="secondary", id="check-conflicts")
                         yield Button("Retomar", id="resume", classes="secondary")
-                    yield Button("Marcar como completada", id="complete", classes="secondary")
+                    with Horizontal(id="entry-actions"):
+                        yield Button("Marcar como completada", id="complete", classes="secondary")
+                        yield Button("Borrar", id="delete-spec", classes="secondary")
                     with Horizontal(classes="tabs", id="docs"):
                         yield Button("‹", id="prev")
                         yield Static("", id="document", markup=False)
@@ -294,7 +297,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.bottom = self.w("shell-terminal")
         self.w("scenery").start_playback()
         self.labels = {}
-        for id in ("home", "settings", "quit", "add", "first", "create", "edit", "develop", "resume", "complete",
+        for id in ("home", "settings", "quit", "add", "first", "create", "edit", "develop", "resume", "complete", "delete-spec",
                    "close-dead", "upload", "begin", "projects-label",
                    "all", "changes", "base", "pending", "first-copy", "hint", "specs-label", "activity-label", "progress-head",
                    "copy-shell", "paste-shell", "hide-shell",
@@ -743,7 +746,12 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         filtered = self.category == "changes" and self.change_filter != "all"
         if filtered:
             self.listed = [s for s in self.listed if self.matches_change(s, self.change_filter)]
-        self.no_matches = (filtered or bool(category)) and not self.listed
+        # Keep an emptied search visible after deletion, but preserve the
+        # welcome actions when searching a project that was already empty.
+        page = self.active_page
+        if self.listed or page.deleted_search != (self.category, page.query):
+            page.deleted_search = None
+        self.no_matches = bool(filtered or category or page.deleted_search) and not self.listed
         self.selected_index = next((i for i, s in enumerate(self.listed) if s.key == self.key), None)
         keep_document = filtered and item and not self.active_page.query.strip()
         if self.selected_index is None and not self.agent and not keep_document:
@@ -870,7 +878,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.render_trail(item)
         self.render_tasks(item)
         can_close = bool(item and not locked and item.kind == "changes" and item.plan_complete)
-        self.show(complete=can_close)
+        can_delete = bool(item and not locked and not self.agent
+                          and item.deletion_target(self.document_root(item)))
+        self.show(entry_actions=can_close or can_delete, complete=can_close, delete_spec=can_delete)
         if can_close:
             self.w("complete").disabled = item.path.parents[2].resolve() in self.closing_roots
         if not item:
@@ -954,7 +964,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
 
     def check_action(self, action, parameters):
         # Priority bindings run before Textual's modal key handling.
-        if self.screen_stack and isinstance(self.screen, MarkdownEditor):
+        if self.screen_stack and isinstance(self.screen, (MarkdownEditor, DeleteSpec)):
             return action in ("copy_selection", "select_field", "system_paste", "focus_next", "focus_previous")
         return super().check_action(action, parameters)
 
@@ -1429,6 +1439,103 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
     def on_map_selected(self, event):
         self.select(event.key)
 
+    def delete_blocker(self, item, root):
+        if root in self.closing_roots:
+            return "Hay un cierre en curso en esta copia."
+        # Editors are modal across all project tabs. Match by path even when
+        # another tab opened the worktree directly instead of via its branch.
+        for screen in self.screen_stack:
+            if isinstance(screen, MarkdownEditor) and screen.document.root == root:
+                path = screen.document.path
+                if (path.is_relative_to(item.path) if item.kind == "changes" else path == item.path / "spec.md"):
+                    if screen.query_one("#markdown-source").text != screen.document.text:
+                        return "Hay una edición sin guardar."
+        for agent in self.agents:
+            if not self.is_working(agent):
+                continue
+            if agent.key == item.native_key and agent.project == root:
+                return "Hay un agente trabajando en esta entrada."
+            if agent.key.startswith("branch/"):
+                branch = self.store.branches(agent.project).get(agent.key.partition("/")[2])
+                if branch and branch.folder == root:
+                    linked = self.store.branch_item(branch)
+                    if linked and linked.path == item.path:
+                        return "Hay un agente trabajando en esta entrada."
+        return ""
+
+    def delete_spec(self):
+        item = self.current
+        if not item or self.agent or self.pending_delete or specs.read_only(self.project, self.items):
+            return
+        reason = self.delete_blocker(item, self.document_root(item))
+        if reason:
+            self.notify(self.tr(reason), severity="error")
+            return
+        if len(self.screen_stack) != 1:
+            return
+        try:
+            request = specs.Deletion.prepare(item, self.document_root(item))
+        except (OSError, specs.DocumentConflict):
+            self.notify(self.tr("Revisa de nuevo el destino."), severity="error")
+            self.poll()
+            return
+
+        self.pending_delete = request
+
+        def confirmed(answer):
+            if answer:
+                self.confirm_delete(request)
+            elif self.pending_delete is request:
+                self.pending_delete = None
+
+        self.push_screen(DeleteSpec(request), confirmed)
+
+    def confirm_delete(self, request):
+        if self.pending_delete is not request:
+            return
+        self.pending_delete = None
+        reason = self.delete_blocker(request.item, request.root)
+        if reason:
+            self.notify(self.tr(reason), severity="error")
+            return
+        # Consume the confirmation and perform the operation in the same
+        # event-loop turn, sharing the worktree lock with complete_change.
+        self.closing_roots.add(request.root)
+        try:
+            request.delete()
+        except specs.DocumentConflict:
+            self.notify(f"{request.target} · {self.tr('El destino ha cambiado o ya no es editable.')} "
+                        + self.tr("Revisa de nuevo el destino."), severity="error")
+        except OSError as error:
+            path = error.filename or request.target
+            reason = ("No se puede escribir en esta ruta. Comprueba los permisos."
+                      if isinstance(error, PermissionError) else "Error de entrada/salida.")
+            self.notify(f"{path} · {self.tr(reason)} {error.strerror or error} "
+                        + self.tr("Revisa de nuevo el destino."), severity="error")
+        else:
+            self.notify(f"{request.target} · {self.tr('Borrado completado.')}")
+            # Avoid locate's normal archive fallback for a deleted change.
+            for page in self.pages:
+                if page.path is None or page.jobs:
+                    continue
+                key = self.key if page is self.active_page else page.key
+                if key.startswith("branch/"):
+                    branch = self.store.branches(page.path).get(key.partition("/")[2])
+                    if not branch or branch.folder != request.root:
+                        continue
+                elif page.path != request.root or key != request.item.native_key:
+                    continue
+                if page.query.strip():
+                    category = self.category if page is self.active_page else page.category
+                    page.deleted_search = (category, page.query)
+                page.key, page.doc, page.scroll = "", 0, (0, 0)
+                if page is self.active_page:
+                    self.key, self.doc = "", 0
+        finally:
+            self.closing_roots.discard(request.root)
+        self.search_cache.clear()
+        self.poll()
+
     def complete_change(self):
         item = self.current
         if (not item or item.kind != "changes" or not item.plan_complete or self.agent
@@ -1458,6 +1565,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         match id:
             case "prev-tab" | "next-tab":
                 self.action_cycle(-1 if id == "prev-tab" else 1)
+            case "delete-spec":
+                self.delete_spec()
             case "complete":
                 self.complete_change()
             case "history-filter":
