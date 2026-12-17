@@ -112,6 +112,31 @@ class Folder(ModalScreen[Path]):
                 self.refresh_dirs()
 
 
+class FreeSessionFolder(ModalScreen[Path]):
+    BINDINGS = [("escape", "cancel", "Cancelar")]
+
+    def __init__(self, project: Path, installation: Path):
+        super().__init__()
+        self.paths = (project, installation)
+
+    def compose(self) -> ComposeResult:
+        tr = self.app.tr
+        with Vertical(classes="dialog", id="free-folder"):
+            yield Static(tr("Sesión libre"), classes="heading")
+            yield OptionList(
+                Text.assemble((tr("Proyecto actual"), "bold"), "\n", str(self.paths[0])),
+                Text.assemble((tr("Carpeta de Trama"), "bold"), "\n", str(self.paths[1])),
+            )
+            yield Static(tr("Intro para elegir · Esc para cancelar"), classes="muted")
+
+    def on_option_list_option_selected(self, event):
+        event.stop()
+        self.dismiss(self.paths[event.option_index])
+
+    def action_cancel(self):
+        self.dismiss()
+
+
 class NewSpec(ModalScreen[tuple]):
     BINDINGS = [
         Binding("escape", "cancel", "Cancelar", priority=True),

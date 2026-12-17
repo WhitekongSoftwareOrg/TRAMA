@@ -62,6 +62,7 @@ EN = {
     "Rama subida. Completa la solicitud en el navegador.":"Branch pushed. Finish the request in your browser.",
     "Abrir formulario web":"Open web form",
     "＋ Sesión libre":"＋ Free session", "Sesión libre":"Free session", "F12 Servicios":"F12 Services",
+    "Proyecto actual":"Current project", "Carpeta de Trama":"Trama folder",
     "SERVICIOS":"SERVICES", "Puertos locales":"Local ports", "Sin puertos en escucha":"No listening ports",
     "No se pudieron leer los puertos con ss.":"Could not read local ports with ss.",
     "Docker no disponible. Revisa el servicio y los permisos.":"Docker unavailable. Check the service and permissions.",
