@@ -250,7 +250,7 @@ class Branch:
 
     def changes(self):
         # Disable rename detection so each path can be staged literally, including deletions.
-        records = git(self.tree, "status", "--porcelain=v1", "--no-renames", "-z", "-uall")
+        records = git(self.tree, "--no-lazy-fetch", "status", "--porcelain=v1", "--no-renames", "-z", "-uall")
         paths = []
         seed = dict(self.seed)
         for record in records.split("\0"):
@@ -544,3 +544,103 @@ def publish(plan):
     git(branch.tree, "push", "--no-follow-tags", "--recurse-submodules=no", "-u", "--",
         plan.remote, f"refs/heads/{branch.name}:refs/heads/{branch.name}", timeout=120)
     return git(branch.tree, "rev-parse", "HEAD")
+
+
+@dataclass(frozen=True)
+class GitTree:
+    base: str
+    revision: str
+    heads: dict[str, str]
+    parents: dict[str, list[str]]
+    linked: dict[str, list[specs.Spec]]
+    unassigned: list[specs.Spec]
+    integrated: dict[str, bool | None]
+    complete: bool
+
+
+def compact_history(project, tips, cancelled):
+    """Collapse linear runs while walking children before parents."""
+    edges, pending = {}, {}
+    command = ["git", "-C", project, "--no-lazy-fetch", "rev-list", "--topo-order", "--parents", *sorted(tips)]
+    with subprocess.Popen(command, env=git_env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+        try:
+            for line in proc.stdout:
+                if cancelled():
+                    return {}
+                oid, *parents = line.decode("ascii").split()
+                children = pending.pop(oid, [])
+                if oid in tips or len(children) != 1 or len(parents) != 1:
+                    edges[oid] = []
+                    for child in children:
+                        edges[child].append(oid)
+                    children = [oid]
+                for parent in parents:
+                    pending.setdefault(parent, []).extend(children)
+            if proc.wait():
+                raise GitError("Historial incompleto")
+            return edges
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+def git_tree(project, selected="", items=(), branches=None, reviews=None, *, previous=None,
+             cancelled=lambda: False):
+    if not git(project, "rev-parse", "--git-dir", optional=True):
+        return None
+    ref = selected or git(project, "symbolic-ref", "-q", "HEAD", optional=True) or "HEAD"
+    revision = git(project, "--no-lazy-fetch", "rev-parse", "--verify", "--end-of-options",
+                   ref + "^{commit}", optional=True)
+    lines = git(project, "--no-lazy-fetch", "for-each-ref", "--format=%(refname:strip=2) %(objectname)",
+                "refs/heads")
+    heads = dict(line.split(" ", 1) for line in lines.splitlines())
+    tips = set(heads.values())
+    if revision:
+        tips.add(revision)
+    shallow = git(project, "rev-parse", "--is-shallow-repository") == "true"
+    missing = set()
+    try:
+        # Commits are immutable. Recheck worktrees and reviews on every poll,
+        # but walk a complete history only when its tips change.
+        if (previous and previous.complete and not shallow and
+                previous.revision == revision and previous.heads == heads):
+            edges = previous.parents
+        else:
+            edges = compact_history(project, tips, cancelled) if tips else {}
+    except GitError:
+        # Keep the verifiable components even if one branch lacks objects.
+        valid = {oid for oid in tips if not cancelled() and
+                 git(project, "--no-lazy-fetch", "rev-list", "--count", oid, optional=True)}
+        edges = compact_history(project, valid, cancelled) if valid else {}
+        missing = tips - valid
+        for oid in missing:
+            edges[oid] = []
+    linked = {name: [] for name in heads}
+    unassigned = []
+    for item in items:
+        linked.get(item.branch, unassigned).append(item)
+    reachable = set()
+    stack = [revision] if revision else []
+    while stack:
+        oid = stack.pop()
+        if oid not in reachable:
+            reachable.add(oid)
+            stack.extend(edges.get(oid, ()))
+    integrated = {}
+    for name, head in heads.items():
+        if cancelled():
+            break
+        result = None
+        branch = (branches or {}).get(name)
+        if revision and revision not in missing and head not in missing:
+            if branch:
+                state = branch.inspect(Access())
+                if state.head == head:
+                    result = branch.integrated_into(revision, head, state.dirty, (reviews or {}).get(name))
+            elif head in reachable:
+                result = True
+            elif not shallow:
+                result = False
+        integrated[name] = result
+    return GitTree(base_name(ref), revision, heads, edges, linked, unassigned, integrated,
+                   not shallow and not missing)

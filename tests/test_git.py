@@ -330,3 +330,117 @@ class GitUITests(Repo, unittest.IsolatedAsyncioTestCase):
             await pilot.pause(0.5)
             self.assertIn('Sin acceso', app.access.warning)
             self.assertTrue(app.w('git-note').display)
+
+
+class GitTreeTests(Repo, unittest.TestCase):
+    def test_fork_and_merge(self):
+        self.configured()
+
+        def run(*args):
+            return git.git(self.project, *args)
+
+        origin = run("rev-parse", "HEAD")
+        for name in ("left", "right"):
+            tip = run("commit-tree", "HEAD^{tree}", "-p", origin, "-m", name)
+            run("branch", name, tip)
+        run("commit", "--allow-empty", "-qm", "linear")
+        run("merge", "--no-ff", "-qm", "join", "left")
+        graph = git.git_tree(self.project)
+        left, right = graph.heads["left"], graph.heads["right"]
+        self.assertCountEqual(graph.parents.pop(graph.revision), [left, origin])
+        self.assertEqual(graph.parents, {left: [origin], right: [origin], origin: []})
+
+    def test_remote_base_and_refresh(self):
+        self.configured()
+        branch = git.create_branch(self.project, self.state)
+        ref = "refs/remotes/origin/develop"
+        git.git(self.project, "update-ref", ref, "HEAD")
+        branches = {branch.name: branch}
+        tree = git.git_tree(self.project, ref, branches=branches)
+        self.assertEqual(tree.base, "origin/develop")
+        self.assertIs(tree.integrated[branch.name], True)
+        (branch.tree / "archivo").write_text("pending")
+        refreshed = git.git_tree(self.project, ref, branches=branches, previous=tree)
+        self.assertIs(refreshed.parents, tree.parents)
+        self.assertIs(refreshed.integrated[branch.name], False)
+        git.git(branch.tree, "commit", "-qam", "new tip")
+        refreshed = git.git_tree(self.project, ref, branches=branches, previous=tree)
+        self.assertNotEqual(refreshed.parents, tree.parents)
+
+    def test_links_use_catalog_identity(self):
+        self.configured()
+        git.git(self.project, "branch", "topic")
+        archived = specs.Spec("archive", "2026-01-01-same", self.project, branch="topic")
+        current = specs.Spec("specs", "same", self.project)
+        graph = git.git_tree(self.project, items=[archived, current])
+        self.assertEqual(len(graph.parents), 1)
+        self.assertEqual(graph.linked, {graph.base: [], "topic": [archived]})
+        self.assertEqual(graph.unassigned, [current])
+
+    def test_integration_and_missing_objects(self):
+        from panel.pulls import Review
+        self.configured()
+        branch = git.create_branch(self.project, self.state)
+        git.git(self.project, "branch", "old")
+        git.git(branch.tree, "commit", "--allow-empty", "-qm", "topic")
+        head = git.git(branch.tree, "rev-parse", "HEAD")
+        git.git(self.project, "commit", "--allow-empty", "-qm", "squash")
+        merge = git.git(self.project, "rev-parse", "HEAD")
+
+        def compare(state, oid=""):
+            review = Review("https://example.org/1", branch.name, "main", head, state, oid)
+            return git.git_tree(self.project, branches={branch.name: branch},
+                                reviews={branch.name: review}).integrated
+
+        self.assertIs(compare("open")[branch.name], False)
+        self.assertIsNone(compare("merged", "b" * 40)[branch.name])
+        self.assertIs(compare("merged", merge)[branch.name], True)
+        (branch.tree / "archivo").write_text("pending")
+        self.assertIs(compare("merged", merge)[branch.name], False)
+        git.git(branch.tree, "commit", "-qam", "later")
+        self.assertIs(compare("merged", merge)[branch.name], False)
+        (self.project / ".git/refs/heads/broken").write_text("a" * 40 + "\n")
+        states = compare("merged", merge)
+        self.assertIsNone(states["broken"])
+        self.assertIs(states["old"], True)
+
+
+class TreeWorkerTests(Repo, unittest.IsolatedAsyncioTestCase):
+    async def test_late_main(self):
+        import asyncio
+        import threading
+        self.configured()
+        git.git(self.project, "branch", "develop")
+        git.git(self.project, "commit", "--allow-empty", "-qm", "later")
+        git.git(self.project, "branch", "topic")
+        git.git(self.project, "branch", "-M", "main")
+        app = Trama(self.state)
+        self.addCleanup(app.store.db.close)
+        started, release = threading.Event(), threading.Event()
+        read = git.git_tree
+
+        def delayed(project, selected, *args, **kwargs):
+            result = read(project, selected, *args, **kwargs)
+            if result.base == "main":
+                started.set()
+                release.wait(5)
+            return result
+
+        with patch.object(git, "git_tree", delayed), \
+                patch.object(app, "draw_git_tree") as draw:
+            async with app.run_test():
+                app.open_project(self.project)
+                app.base_ref = "refs/heads/main"
+                app.refresh_git_tree()
+                self.assertTrue(await asyncio.to_thread(started.wait, 3))
+                app.base_ref = "refs/heads/develop"
+                app.refresh_git_tree()
+                for _ in range(100):
+                    if app.tree_result:
+                        break
+                    await asyncio.sleep(.01)
+                release.set()
+                await app.workers.wait_for_complete()
+                self.assertEqual(app.tree_result.base, "develop")
+                self.assertIs(app.tree_result.integrated["topic"], False)
+                draw.assert_called_once()

@@ -659,14 +659,15 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(str(app.free_root), app.screen.query_one("#free-path").content.plain)
                 self.assertEqual(str(app.focused.label), label)
                 if language == "es":
-                    await pilot.press("tab", "enter", "down", "enter", "tab", "enter")
+                    self.assertEqual(app.screen.query_one(Select).value, "pi")
+                    await pilot.press("tab", "enter", "up", "down", "enter", "tab", "enter")
                 else:
                     await pilot.click("#free-destination")
                 self.assertEqual(len(app.screen_stack), 1)
                 self.assertEqual(app.agent.name, name)
                 self.assertIsNone(app.project)
                 self.assertEqual(len(app.pages), count + 1)
-            self.assertEqual(mux.start.call_args_list[0].kwargs["tool"], "claude")
+            self.assertEqual(app.prefs.planning_tool, "claude")
             self.assertEqual(app.pages[0].path, self.project)
             self.assertEqual([call.args[0] for call in mux.start.call_args_list],
                              [app.free_root, app.free_root])
@@ -717,7 +718,7 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(app.pages), count + 1)
                     self.assertTrue(app.active_page.free)
                     self.assertEqual(app.agent.tool, "pi")
-                    self.assertEqual(app.prefs.tool, "codex")
+                    self.assertEqual((app.prefs.tool, app.prefs.planning_tool), ("pi", "claude"))
                     agent, = app.store.active({app.active_page.session})
                     self.assertEqual((agent.project, agent.mode, agent.key, agent.tool),
                                      (destination, "free", "", "pi"))
@@ -1279,9 +1280,9 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
 
     async def test_port_tabs(self):
         app = self.app
-        ports = [(port, "TCP", "localhost", "") for port in (22, 3000, 5173)]
+        ports = [Listener(Endpoint(port, "TCP", "localhost")) for port in (22, 3000, 5173)]
         with patch("panel.services.listening_ports", return_value=ports), \
-                patch("panel.services.containers", return_value=[("web", "nginx", "Up", "8080->80")]):
+                patch("panel.services.containers", return_value=[Container("a"*64, "web", "nginx", "Up", "8080->80")]):
             async with app.run_test(size=(148, 38)) as pilot:
                 app.open_project(self.project)
                 await pilot.press("f12")
@@ -1293,11 +1294,11 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(app.w("services").display)
                     self.assertEqual(app.w("all-ports").has_class("selected"), show_all)
                     self.assertEqual(app.w("dev-ports").has_class("selected"), not show_all)
-                    listing = str(app.w("port-data").content)
+                    listing = "\n".join(row.content.plain for row in app.w("port-rows").query(ServiceRow))
                     self.assertEqual("22 TCP" in listing, show_all)
                     self.assertIn("3000 TCP", listing)
                     self.assertIn("5173 TCP", listing)
-                    self.assertIn("web", str(app.w("docker-data").content))
+                    self.assertIn("web", app.w("docker-rows").query_one(ServiceRow).content.plain)
 
     async def test_settings_and_services(self):
         app = self.app
@@ -1393,7 +1394,8 @@ cat
                 for enabled in (True, True, False):
                     if app.prefs.full_permissions != enabled:
                         await pilot.press("f9")
-                        await pilot.click("#full-permissions")
+                        app.screen.query_one("#full-permissions").focus()
+                        await pilot.press("space")
                         await pilot.click("#save-settings")
                     await pilot.press("ctrl+n", "enter")
                     await pilot.pause(.2)
@@ -1488,7 +1490,7 @@ cat
                 self.assertEqual([t.session for t in restored.pages if t.free], [second])
                 await pilot.pause()
                 restored.poll()
-                _, right, _ = restored.w("tabstrip").hits[1]
-                await pilot.click("#tabstrip", offset=(right-2,0))
+                _, _, close = restored.w("tabstrip").hits[1]
+                await pilot.click("#tabstrip", offset=(close.x + 1, close.y))
                 self.assertEqual(restored.mux.sessions(), {shell})
                 self.assertTrue(restored.at_home)

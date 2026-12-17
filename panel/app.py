@@ -165,18 +165,22 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 yield GlassLabel("Las sesiones siguen abiertas al salir de Trama.", classes="muted", id="hint")
         with Horizontal(id="work"):
             with Vertical(id="left"):
-                yield Static("ESPECIFICACIONES", id="specs-label", classes="section")
-                yield Button("Nueva especificación", id="create", classes="cta")
-                yield Static("", id="source", markup=False)
-                with Grid(classes="tabs", id="filters"):
-                    yield Button("Todas", id="all")
-                    yield Button("Cambios", id="changes")
-                    yield Button("Vigentes", id="base")
-                    yield Button("Pendientes", id="pending")
-                yield Input(id="spec-search")
-                yield Static("", id="spec-header")
-                yield SpecList(id="specs")
-                yield Static("", classes="muted", id="empty-list")
+                yield Button("Árbol Git", id="toggle-git-tree", classes="secondary")
+                with VerticalScroll(id="git-scroll"):
+                    yield Static("", id="git-history", markup=False)
+                with Vertical(id="catalog"):
+                    yield Static("ESPECIFICACIONES", id="specs-label", classes="section")
+                    yield Button("Nueva especificación", id="create", classes="cta")
+                    yield Static("", id="source", markup=False)
+                    with Grid(classes="view-tabs", id="filters"):
+                        yield Button("Todas", id="all")
+                        yield Button("Cambios", id="changes")
+                        yield Button("Vigentes", id="base")
+                        yield Button("Pendientes", id="pending")
+                    yield Input(id="spec-search")
+                    yield Static("", id="spec-header")
+                    yield SpecList(id="specs")
+                    yield Static("", classes="muted", id="empty-list")
             yield Divider("┃", name="left", id="split-left")
             with Vertical(id="center"):
                 with Vertical(id="detail"):
@@ -512,8 +516,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         return item.state(any(a.name in self.working for a in self.linked(item)))
 
     def catalog_order(self, item):
-        # Use OpenSpec progress before transient agent badges or translation.
-        progress = item.state()
+        progress = self.state(item)
         state = self.git_states.get(item.branch)
         if progress == "Pendiente":
             priority = 0
@@ -658,6 +661,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.branches = self.store.branches(self.project)
         self.items = self.store.catalog(self.project, self.branches)
         self.update_git()
+        if self.active_page.git_tree:
+            self.refresh_git_tree()
         self.store.associate(self.local_agents, self.items)
         self.agents = self.store.active(sessions)
         if self.agent:
@@ -689,7 +694,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
 
     @on(Input.Changed, "#spec-search")
     def search_changed(self, event):
-        if self.project and event.value == event.input.value:
+        if self.project and not self.active_page.git_tree and event.value == event.input.value:
             self.active_page.query = event.value
             self.agent = None
             self.filter_specs()
@@ -712,7 +717,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.listed = specs.search(category, self.active_page.query, self.search_cache)
         self.no_matches = bool(category) and not self.listed
         self.selected_index = next((i for i, s in enumerate(self.listed) if s.key == self.key), None)
-        if self.selected_index is None:
+        if self.selected_index is None and not (self.agent and item):
             if self.listed and not self.agent:
                 self.selected_index = 0
                 item = self.listed[0]
@@ -736,7 +741,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         rows, keys = [], []
         if start:
             keys.append("page:" + self.listed[start - 1].key)
-            rows.append(Text("‹ " + self.tr("Anterior"), self.tones["accent"]))
+            rows.append(Text("  ‹ " + self.tr("Anterior"), self.tones["accent"]))
         for i, s in enumerate(page, start):
             keys.append(s.key)
             state = states[i]
@@ -759,7 +764,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         end = start + len(page)
         if end < len(self.listed):
             keys.append("page:" + self.listed[end].key)
-            rows.append(Text(self.tr("Siguiente") + " ›", self.tones["accent"]))
+            rows.append(Text("  " + self.tr("Siguiente") + " ›", self.tones["accent"]))
         opened = item.key if item else None
         if widget.opened != opened or index != self.w("map").selected:
             self.call_after_refresh(self.w("map").reveal_selection)
@@ -773,11 +778,34 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.show(specs=bool(rows), empty_list=not rows)
         return states, index
 
+    def show_catalog_mode(self):
+        tree = self.active_page.git_tree
+        self.show(catalog=not tree, git_scroll=tree, map_scroll=not tree, legend=not tree,
+                  activity_label=not tree)
+        self.w("catalog").disabled = tree
+        self.w("toggle-git-tree").label = self.tr("Especificaciones" if tree else "Árbol Git")
+
+    def toggle_git_tree(self):
+        tab = self.active_page
+        if not tab.git_tree:
+            self.remember_catalog()
+        tab.git_tree = not tab.git_tree
+        self.show_catalog_mode()
+        self.w("toggle-git-tree").focus()
+        if tab.git_tree:
+            self.w("git-scroll").scroll_home(animate=False)
+            self.refresh_git_tree()
+        else:
+            self.tree_context = self.tree_request = self.tree_result = None
+            self.poll()
+            self.call_after_refresh(self.restore_catalog, tab)
+
     def render_specs(self, item):
+        self.show_catalog_mode()
         locked = specs.read_only(self.project, self.items)
         offer = not locked and not any(s.kind == "specs" for s in self.items)
         self.show(create=not locked, source=locked, welcome_action=not locked and not self.no_matches,
-                  baseline_action=offer and not self.no_matches, map=not self.no_matches)
+                  baseline_action=offer and not self.no_matches, map=not self.no_matches and not self.active_page.git_tree)
         title = "Sin especificaciones"
         description = "Describe tu idea y el agente preparará la propuesta y sus tareas."
         if locked:
@@ -828,7 +856,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if not item:
             self.w("edit-doc").display = False
             self.change("summary", Text(self.tr("Esperando especificación…" if self.agent else "Sin selección"), self.tones["muted"]))
-            self.change("tasks", "")
             self.change("spec-title", "")
             self.change("document", "")
             self.last.pop("markdown", None)
@@ -972,7 +999,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.focus_specs()
 
     def focus_specs(self):
-        if self.selected_index is not None and self.w("left").display:
+        if self.active_page.git_tree and self.w("left").display:
+            self.w("toggle-git-tree").focus()
+        elif self.selected_index is not None and self.w("left").display:
             self.w("specs").highlighted = self.w("specs").get_option_index(self.key)
             self.w("specs").focus()
         elif self.current:
@@ -1007,6 +1036,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             return
         if self.view == "left":
             self.action_back()
+        elif self.active_page.git_tree:
+            if not self.w("left").display:
+                self.view = "left"
+                self.layout_panels()
+            self.w("git-scroll").focus()
         elif self.view == "main" and self.w("left").display and self.current and not self.agent:
             widget = self.w("specs")
             widget.highlighted = widget.get_option_index(self.key)
@@ -1033,7 +1067,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
 
     def focus_progress(self):
         viewport = self.w("map-scroll")
-        (viewport if viewport.max_scroll_y else self.w("right")).focus()
+        (viewport if viewport.display and viewport.max_scroll_y else self.w("right")).focus()
 
     def action_expand(self):
         if self.project and len(self.screen_stack) == 1:
@@ -1045,7 +1079,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if self.view != "main":
             self.view = "main"
             self.layout_panels()
-            (self.terminal if self.agent else self.w("specs")).focus()
+            target = "toggle-git-tree" if self.active_page.git_tree else "specs"
+            (self.terminal if self.agent else self.w(target)).focus()
         elif self.agent:
             self.terminal.focus()
         else:
@@ -1341,18 +1376,21 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.resume_recent(self.recent[i])
         elif event.option_list.id == "projects":
             self.open_project(self.projects[i])
-        elif event.option_list.id == "specs":
+        elif event.option_list.id == "specs" and not self.active_page.git_tree:
             if event.option_id.startswith("page:"):
                 self.select(event.option_id.removeprefix("page:"), resume=False, keep_list=True)
             else:
                 self.select(event.option_id)
 
     def on_map_selected(self, event):
-        self.select(event.key)
+        if not self.active_page.git_tree:
+            self.select(event.key)
 
     async def on_button_pressed(self, event):
         id = event.button.id
         match id:
+            case "toggle-git-tree":
+                self.toggle_git_tree()
             case "prev-tab" | "next-tab":
                 self.action_cycle(-1 if id == "prev-tab" else 1)
             case "history-filter":
@@ -1420,8 +1458,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             case "all" | "base" | "changes" | "pending":
                 self.category = id
                 self.agent = None
-                if self.current and not self.in_category(self.current):
-                    self.key = ""
+                self.key = ""
                 self.poll()
                 self.focus_specs()
             case "baseline":

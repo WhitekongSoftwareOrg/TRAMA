@@ -11,6 +11,7 @@ from textual.widgets import Button
 from panel import repository as git, specs
 from panel.agents import Tmux
 from panel.app import Trama
+from panel.services import Endpoint, Listener
 from panel.diffs import Comparison, DiffViewer
 from panel.preferences import PALETTES, Preferences, TOOLS, font_command, installed, make_theme
 
@@ -267,6 +268,8 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                         await pilot.press("enter", "down", "enter")
                         self.assertEqual(app.screen.query_one("#" + name).value, "claude")
                     await pilot.press("tab")
+                    self.assertEqual(app.focused.id, "pick-shell-layout")
+                    await pilot.press("tab")
                     self.assertEqual(app.focused.id, "full-permissions")
                     await pilot.click("#save-settings")
                     for action in ("cancel", "escape"):
@@ -338,7 +341,9 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                         await pilot.press("f9")
                         control = app.screen.query_one("#full-permissions")
                         self.assertTrue(control.value)
-                        await pilot.click(control)
+                        control.scroll_visible(animate=False)
+                        await pilot.pause()
+                        self.assertTrue(await pilot.click(control))
                         self.assertFalse(control.value)
                         if action == "escape":
                             await pilot.press("escape")
@@ -382,7 +387,7 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                 self.assertEqual([b.id for b in buttons if b.has_class('selected')], [button.id])
                 self.assertEqual([p.path for p in app.pages], [self.project])
 
-        with patch.object(app, 'branch_states'), patch('panel.services.Services.check'):
+        with patch.object(app, 'branch_states'), patch('panel.service_ui.Services.check'):
             async with app.run_test(size=(148, 38), message_hook=record) as pilot:
                 app.open_project(self.project)
                 for language in ('es', 'en'):
@@ -396,8 +401,8 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                         await exercise('tree-branch', 'tree-project', lambda: app.w('tree').folder,
                                        (branch.folder, self.project))
                         await pilot.press('f7', 'f12')
-                        app.w('service-list').render_data([(22, 'TCP', '*', '')], [])
-                        await exercise('dev-ports', 'all-ports', lambda: '22 TCP' in str(app.w('port-data').content),
+                        app.w('service-list').render_data([Listener(Endpoint(22, 'TCP', '*'))], [])
+                        await exercise('dev-ports', 'all-ports', lambda: bool(app.w('service-list').rows),
                                        (False, True))
                         await pilot.press('f12', 'f8')
                         await exercise('since-base', 'since-head', lambda: len(app.screen.comparison.files), (2, 1))
@@ -454,7 +459,7 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
             ('files', 17, 'tree-actions', {'tree-branch': 'Rama', 'tree-project': 'Proyecto'}),
             ('services', 22, 'port-filter', {'dev-ports': 'Desarrollo', 'all-ports': 'Todos'}),
         )
-        with patch('panel.services.Services.check'):
+        with patch('panel.service_ui.Services.check'):
             async with app.run_test(size=(148, 38)) as pilot:
                 app.open_project(self.project)
                 await pilot.press('f7', 'f12')

@@ -330,6 +330,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
                 patch.object(Forge, "lookup", return_value=ReviewStatus("main",42,"open",head)) as lookup:
             async with app.run_test(size=(135,40)) as pilot:
                 app.open_project(p)
+                app.select(branch.key, resume=False)
                 await pilot.pause(.4)
                 self.assertIn("│ reservar-butacas", app.last["trail-start"].plain)
                 self.assertIn(f"│ {branch.name} · desde develop", app.last["trail-start"].plain)

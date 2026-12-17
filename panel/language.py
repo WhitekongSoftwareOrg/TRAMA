@@ -1,5 +1,11 @@
 """Trama interface copy. Project documents and terminal output are never translated."""
 EN = {
+    "Árbol Git": "Git tree", "Especificaciones": "Specifications",
+    "Integrada": "Integrated", "Sin integrar": "Not integrated", "Sin verificar": "Unverified",
+    "Bifurcación": "Fork", "Fusión": "Merge", "Sin especificación": "No specification",
+    "Leyendo historial…": "Reading history…", "Repositorio sin commits.": "Repository has no commits.",
+    "No se pudo leer el historial.": "Could not read history.",
+    "Esta carpeta no es un repositorio Git.": "This folder is not a Git repository.",
     ("Ayuda a programar una tarea en Trama. Espera a que la persona explique el encargo. "
      "No lo ejecutes. Pregunta solo por lo que falte para concretar instrucciones, "
      "directorio, fecha futura y zona horaria. Para repetir, concreta el primer inicio "
@@ -223,7 +229,7 @@ EN = {
     "Fuente guardada. Se necesita un terminal compatible.":"Font saved. A supported terminal is required.",
     "Proyecto":"Project", "Rama":"Branch", "No se pudo abrir el archivo.":"Could not open the file.",
     "Carpeta no disponible":"Folder unavailable", "＋ Nueva  N":"＋ New  N", "Todo":"All",
-    "Plan":"Plans", "Base":"Spec", "Proy.":"Proj.", "Des.":"Dev", "ARCH.":"FILES",
+    "Pd":"Pd", "Pend.":"Pend.", "Plan":"Plan", "Base":"Spec", "Proy.":"Proj.", "Des.":"Dev", "ARCH.":"FILES",
     "A Añadir   ↑↓ Elegir   Intro Abrir":"A Add   ↑↓ Select   Enter Open", "F6 Ampliar":"F6 Expand",
     "N Crear   M Modificar   D Desarrollar":"N New   M Modify   D Develop", "Git · Solo lectura":"Git · Read only",
     "Esc Volver":"Esc Back", "Solo lectura":"Read only", "sin copia local":"no checkout",
@@ -287,28 +293,33 @@ class Language:
         compact = left < 28 or self.size.width < 103
         narrow = files < 22
         short_ports = services < 24
-        layout = (compact, narrow, short_ports, self.prefs.language)
+        short, tiny = left < 40, left < 24
+        layout = (compact, narrow, short_ports, short, tiny, left < 27, self.prefs.language)
         if self.last.get("tab-labels") == layout:
             return
         self.last["tab-labels"] = layout
         self.w("work").set_class(compact, "compact")
+        self.w("filters").set_class(short, "short")
+        self.w("left").set_class(tiny, "tiny")
         self.w("create").label = self.tr("＋ Nueva  N" if compact else "Nueva especificación")
         self.w("files-label").update(self.tr("ARCH.") if narrow else "▸  " + self.tr("ARCHIVOS"))
-        for name, full, short in (
-            ("all", "Todas", None),
-            ("changes", "Cambios", None),
-            ("base", "Vigentes", None),
-            ("pending", "Pendientes", None),
+        for name, full, abbreviation in (
+            ("all", "Todas", "Todo" if short else None),
+            ("changes", "Cambios", "Plan" if short else None),
+            ("base", "Vigentes", "Base" if short else None),
+            ("pending", "Pendientes", "Pd" if left < 27 else "Pend." if short else None),
             ("tree-branch", "Rama", None),
             ("tree-project", "Proyecto", "Proy." if narrow else None),
             ("dev-ports", "Desarrollo", "Des." if short_ports else None),
             ("all-ports", "Todos", None),
         ):
             button = self.w(name)
-            button.label = self.tr(short or full)
+            button.label = self.tr(abbreviation or full)
             button.tooltip = self.tr(full)
 
     def localize(self):
+        if self.active_page.git_tree:
+            self.draw_git_tree()
         services = self.w("service-list")
         if services.snapshot is not None:
             services.render_data(*services.snapshot)
@@ -319,6 +330,9 @@ class Language:
                 widget.label = self.tr(text)
             else:
                 widget.update(self.tr(text))
+        if self.project:
+            self.last.pop("tab-labels", None)
+            self.resize_columns()
         for id, text in (("upload", "Revisar y subir esta rama  U"), ("edit", "Modificar especificación  M"),
                          ("develop", "Desarrollar especificación  D"), ("diff", "Revisar diferencias  F8"),
                          ("new-tab", "Nueva pestaña")):

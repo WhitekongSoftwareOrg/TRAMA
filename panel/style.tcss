@@ -224,10 +224,11 @@ MarkdownEditor.confirming #markdown-confirm { display: block; }
 #source { height: 3; color: $warning; content-align: left middle; }
 #spec-search { height: 1; border: none; padding: 0 1; margin-bottom: 1; background: $ink; }
 #spec-search:focus { background: $glow; color: $foreground; }
-#filters { height: 1; width: 100%; grid-size: 4 1; grid-columns: 7 9 10 12; grid-rows: 1; }
-#filters.stacked { height: 2; grid-size: 2 2; grid-columns: 9fr 11fr; }
-#filters Button { width: 100%; height: 1; padding: 0; border: none; min-width: 1; }
-#filters Button.selected { background: $selected-row; color: $accent; }
+#filters { width: 100%; grid-size: 4 1; grid-columns: 7 9 10 12; grid-rows: 3; }
+#filters.short { grid-columns: 6 6 6 1fr; }
+#left.tiny { padding: 1 0 0 0; }
+#left.tiny #specs, #left.tiny #git-scroll { margin: 0 1; }
+#filters Button { width: 100%; }
 #git-note { height: 1; background: $alert; padding: 0 2; text-wrap: nowrap; text-overflow: ellipsis; }
 #git-row { height: 3; margin: 0; }
 #branch { height: 3; content-align: left middle; width: 1fr; color: $primary; text-wrap: nowrap; text-overflow: ellipsis; }
@@ -412,3 +413,8 @@ ServiceRow:hover, ServiceRow:focus { background: $soft; border-left: solid $acce
 #job-search { width: 1fr; }
 #schedule { width: 19; margin-left: 1; }
 #job-scroll { height: 1fr; }
+
+#toggle-git-tree { width: 100%; height: 1; border: none; padding: 0; min-width: 1; }
+#specs-label { margin-bottom: 0; }
+#git-scroll { display: none; scrollbar-size: 1 1; overflow-x: hidden; }
+#git-history { height: auto; width: 100%; }

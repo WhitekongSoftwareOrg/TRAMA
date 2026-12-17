@@ -833,7 +833,8 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             await pilot.press("end", "enter")
             await pilot.click("#next")
             document = app.last["markdown"]
-            self.assertEqual(document[:2], ("changes/cambio-100", 1))
+            self.assertEqual((document[0], app.doc, document[1]),
+                             ("changes/cambio-100", 1, app.current.path / "tasks.md"))
             write_change(self.project, "cambio-000")
             app.poll()
             self.assertEqual(app.last["markdown"], document)
@@ -863,14 +864,15 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 await pilot.pause()
                 app.working.add("busy")
                 app.poll()
-                self.assertFalse(app.spinning_rows)
+                self.assertFalse(app.w("specs").spinners)
                 await pilot.press("end", "enter")
                 widget = app.w("specs")
                 self.assertIsNone(app.agent)
                 self.assertEqual(widget.highlighted, 1)
                 app.animate_work()
                 self.assertIn("Anterior", widget.options[0].prompt.plain)
-                self.assertIn(app.frames[app.spin_index], widget.options[1].prompt.plain)
+                self.assertIn(app.frames[app.spin_index], "".join(
+                    widget.render_line(y).text for y in range(widget.size.height)))
                 await pilot.press("down")
                 app.working.clear()
                 app.poll()
@@ -992,7 +994,8 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     await pilot.press("end", "up", "enter")
                     await pilot.click("#next")
                     document = app.last["markdown"]
-                    self.assertEqual(document[:2], ("changes/cambio-200", 1))
+                    self.assertEqual((document[0], app.doc, document[1]),
+                                     ("changes/cambio-200", 1, app.current.path / "tasks.md"))
                     await pilot.press("f4")
                     self.assertTrue(app.w("right").display)
                     viewport = app.w("map-scroll")
@@ -1174,7 +1177,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     cli.chmod(0o600)
                     with patch.dict(os.environ, PATH=str(self.home)):
                         if mode == "free":
-                            app.open_independent(mode, self.project)
+                            app.open_independent(mode, self.project, tool)
                         else:
                             await app.launch(mode, "Ejemplo")
                     cli.chmod(0o700)
@@ -1281,6 +1284,158 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(app.last["empty-list"], "No matches.")
             self.assertEqual(field.value, "ndmrbpu")
 
+    async def test_git_tree_read_only(self):
+        app = self.app()
+        root = self.project
+        git.configure(root, "A", "a@test")
+        path = write_change(root) / "proposal.md"
+        git.git(root, "add", ".")
+        git.git(root, "commit", "-qm", "root")
+        for i in range(12):
+            git.git(root, "branch", f"topic-{i}")
+        path.write_text("staged")
+        git.git(root, "add", ".")
+        path.write_text("unstaged")
+        (root / "untracked").write_text("local")
+
+        def snapshot():
+            return (git.git(root, "symbolic-ref", "HEAD"), git.git(root, "show-ref"),
+                    (root / ".git/index").read_bytes(), git.git(root, "worktree", "list", "--porcelain"),
+                    {p: p.read_bytes() for p in root.rglob("*")
+                     if ".git" not in p.relative_to(root).parts and p.is_file()})
+
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(root)
+            await pilot.pause()
+            before = snapshot()
+            await pilot.click("#toggle-git-tree")
+            await pilot.pause(.2)
+            viewport = app.w("git-scroll")
+            viewport.focus()
+            await pilot.press("end")
+            await pilot.pause(.3)
+            self.assertGreater(viewport.scroll_y, 0)
+            await pilot.click("#toggle-git-tree")
+            self.assertTrue(app.w("catalog").display)
+            self.assertEqual(snapshot(), before)
+
+    async def test_git_tree_compact_and_errors(self):
+        app = self.app()
+        long_name = "topic-" + "abcdefghij" * 6
+        write_change(self.project, long_name)
+        with patch.object(git, "identity", return_value=("A", "a@test")):
+            async with app.run_test(size=(120, 34)) as pilot:
+                app.open_project(self.project)
+                app.resize_columns("left", 22)
+                await pilot.pause()
+
+                async def check(message):
+                    await pilot.click("#toggle-git-tree")
+                    await pilot.pause(.2)
+                    self.assertEqual(app.last["git-history"], message)
+                    await pilot.press("enter")
+                    self.assertTrue(app.w("catalog").display)
+                    await pilot.pause(.2)
+
+                await check("Esta carpeta no es un repositorio Git.")
+                git.configure(self.project, "A", "a@test")
+                await check("Repositorio sin commits.")
+                with patch.object(git, "git_tree", side_effect=git.GitError("error")):
+                    await check("No se pudo leer el historial.")
+                git.git(self.project, "commit", "--allow-empty", "-qm", "root")
+                git.git(self.project, "branch", long_name)
+                app.w("spec-search").value = "imposible"
+                await pilot.pause()
+                self.assertFalse(app.listed)
+                for lang, show, back, status in (("es", "Árbol Git", "Especificaciones", "Integrada"),
+                                                 ("en", "Git tree", "Specifications", "Integrated")):
+                    app.prefs.language = lang
+                    app.poll()
+                    await pilot.pause(.2)
+                    button = app.w("toggle-git-tree")
+                    self.assertEqual(str(button.label), show)
+                    await pilot.click("#toggle-git-tree")
+                    await pilot.pause(.2)
+                    self.assertEqual(str(button.label), back)
+                    self.assertGreaterEqual(button.content_size.width, cell_len(back))
+                    history = app.w("git-history")
+                    self.assertLessEqual(history.size.width, 22)
+                    lines = [history.render_line(y).text for y in range(history.size.height)]
+                    self.assertIn(status, "".join(lines))
+                    self.assertEqual("".join(lines).replace(" ", "").count(long_name), 2)
+                    self.assertEqual(app.w("git-scroll").max_scroll_x, 0)
+                    await pilot.press("enter")
+                    self.assertTrue(app.w("catalog").display)
+
+    async def test_git_tree_tab_and_page(self):
+        import shutil
+        app = self.catalog_app(102)
+        write_change(self.other, "otro")
+        folder = self.project / "openspec/changes"
+        (folder / "cambio-101/design.md").write_text("# Diseño original")
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            await pilot.click("#changes")
+            app.w("spec-search").value = "cambio"
+            await pilot.pause()
+            app.select("changes/cambio-101")
+            await pilot.press("down")
+            await pilot.click("#next")
+            table = app.w("specs")
+            self.assertEqual(table.highlighted_option.id, "changes/cambio-102")
+            before = table.scroll_y, app.last["map"], app.last["markdown"]
+            self.assertEqual(before[2][1].name, "design.md")
+            await pilot.click("#toggle-git-tree")
+            app.open_project(self.other)
+            await pilot.pause()
+            self.assertTrue(app.w("catalog").display)
+            self.assertEqual(app.current.title, "otro")
+            await pilot.press("ctrl+pageup")
+            self.assertTrue(app.w("git-scroll").display)
+            self.assertEqual(app.last["markdown"], before[2])
+            await pilot.press("enter")
+            self.assertEqual((app.category, app.active_page.query), ("changes", "cambio"))
+            self.assertEqual(table.highlighted_option.id, "changes/cambio-102")
+            self.assertEqual((table.scroll_y, app.last["map"], app.last["markdown"]), before)
+            await pilot.pause(.2)
+            await pilot.click("#toggle-git-tree")
+            for n in (101, 102):
+                shutil.rmtree(folder / f"cambio-{n}")
+            app.poll()
+            await pilot.pause(.2)
+            await pilot.press("enter")
+            self.assertTrue(app.w("catalog").display)
+            self.assertEqual(table.option_count, 100)
+            self.assertEqual(app.w("map").selected, 0)
+            self.assertEqual(table.highlighted_option.id, app.key)
+            self.assertEqual(app.key, "changes/cambio-001")
+
+    async def test_git_tree_toggle_while_loading(self):
+        import threading
+        write_change(self.project)
+        app = self.app()
+        gate = threading.Event()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            with patch.object(git, "git_tree", side_effect=lambda *a, **kw: gate.wait(4) and None):
+                try:
+                    await pilot.click("#toggle-git-tree")
+                    self.assertTrue(app.w("git-scroll").display)
+                    self.assertFalse(app.w("catalog").display)
+                    self.assertFalse(app.w("map-scroll").display)
+                    for name in ("specs", "spec-search", "changes", "map-scroll"):
+                        self.assertNotIn(app.w(name), app.screen.focus_chain)
+                    self.assertIsNotNone(app.tree_request)
+                    await pilot.pause(.2)
+                    await pilot.press("enter")
+                    self.assertTrue(app.w("catalog").display)
+                    self.assertTrue(app.w("map-scroll").display)
+                    self.assertIsNone(app.tree_request)
+                finally:
+                    gate.set()
+
     async def test_search_categories_and_tabs(self):
         write_change(self.project, "entrega-rapida")
         archived = write_change(self.project, "archive/2026-03-01-pedidos")
@@ -1344,14 +1499,14 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             await pilot.click("#map", offset=(2, 0))
             self.assertEqual(app.key, "changes/cobros")
             self.assertEqual(app.w("specs").highlighted, 1)
-            self.assertEqual(app.last["map"][1], 1)
+            self.assertEqual(app.w("map").selected, 1)
             self.assertEqual(app.w("body").source, "Pago en efectivo")
             await pilot.click("#next")
             field.value = "pago en"
             await pilot.pause()
             self.assertEqual((app.key, app.doc), ("changes/cobros", 1))
             self.assertEqual(app.w("specs").highlighted, 0)
-            self.assertEqual(app.last["map"][1], 0)
+            self.assertEqual(app.w("map").selected, 0)
 
     async def test_search_empty_and_reset(self):
         write_change(self.project, "envios")
@@ -1371,13 +1526,13 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.last["welcome-title"], "Sin coincidencias.")
                 self.assertEqual(app.w("specs").option_count, 0)
                 self.assertFalse(app.w("map").display)
-                self.assertEqual(app.last["map"][:2], ([], None))
+                self.assertEqual((app.w("map").states, app.w("map").selected), ([], None))
                 self.assertIsNone(app.current)
                 self.assertEqual(app.key, "")
                 self.assertFalse(app.w("body").source)
                 self.assertNotIn("markdown", app.last)
                 self.assertFalse(app.w("detail").display)
-                self.assertEqual(app.last["tasks"], "")
+                self.assertFalse(app.w("tasks").children)
                 await pilot.press("n")
                 self.assertEqual(field.value, "xyzn")
                 await pilot.press("ctrl+a", *reset)
@@ -1634,7 +1789,8 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 widget.focus()
                 self.assertEqual(widget.highlighted, 0)
                 document = app.last["markdown"]
-                self.assertEqual(document, (branch.key, 1, "- [x] Finished work"))
+                self.assertEqual(app.doc, 1)
+                self.assertEqual(document, (branch.key, app.current.path / "tasks.md", "- [x] Finished work"))
                 probe.return_value = git.Access("origin", heads={branch.name: plan.head})
                 await app.send_branch(plan).wait()
                 await wait_for_status()
@@ -1645,7 +1801,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.listed[1].key, branch.key)
                 self.assertEqual(app.current.key, branch.key)
                 self.assertEqual(app.last["markdown"], document)
-                self.assertEqual(app.last["map"][1], 1)
+                self.assertEqual(app.w("map").selected, 1)
                 self.assertIn("Sincronizada", app.last["specs"][1].plain)
                 await pilot.click("#map", offset=(0, 0))
                 self.assertEqual(app.current.title, "active")
@@ -1701,7 +1857,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(app.w("spec-header").display)
                 self.assertTrue(app.w("empty-list").is_on_screen)
                 self.assertEqual(str(app.w("empty-list").content), message)
-                self.assertEqual(app.last["map"][:2], ([], None))
+                self.assertEqual((app.w("map").states, app.w("map").selected), ([], None))
                 with patch.object(app, "select") as select:
                     await pilot.click("#map", offset=(0, 0))
                     select.assert_not_called()
@@ -1731,9 +1887,10 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     await pilot.pause()
                     self.assertEqual(app.category, "pending")
                     self.assertTrue(app.w("pending").has_class("selected"))
-                    self.assertEqual(app.w("filters").size.height, 2 if width < 40 else 1)
+                    self.assertEqual(app.w("filters").size.height, 3)
                     for i, button in enumerate(buttons):
-                        self.assertIn(labels[i], button.render_line(0).text)
+                        self.assertIn(labels[i], str(button.tooltip))
+                        self.assertIn(str(button.label), button.render_lines(button.outer_size.region)[1].text)
                         self.assertTrue(app.w("filters").region.contains_region(button.region))
                         self.assertFalse(any(button.region.overlaps(b.region) for b in buttons[:i]))
                     await pilot.click("#changes")
@@ -1791,7 +1948,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             await pilot.pause()
             self.assertEqual(app.project, self.project)
             active, current, archived = "changes/exportar", "specs/user/login", "archive/2026-01-01-importar"
-            for width, labels in ((28, ("Todas", "Cambios", "Vigentes")), (22, ("Todo", "Plan", "Base"))):
+            for width, labels in ((40, ("Todas", "Cambios", "Vigentes")), (22, ("Todo", "Plan", "Base"))):
                 app.resize_columns("left", width)
                 await pilot.pause()
                 self.assertEqual(app.w("left").region.width, width)
@@ -1802,7 +1959,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual([s.key for s in app.listed], keys)
                     self.assertEqual(app.current.key, keys[0])
                     self.assertEqual(app.w("specs").option_count, len(keys))
-                    self.assertEqual(app.last["map"][0], [app.state(s) for s in app.listed])
+                    self.assertEqual(app.w("map").states, [app.state(s) for s in app.listed])
                     self.assertEqual(app.w("map").content.plain.strip(), "▣" + " ■" * (len(keys) - 1))
                     self.assertTrue(app.w(name).has_class("selected"))
                     if name == "base":

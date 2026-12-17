@@ -319,6 +319,4 @@ class Settings(ModalScreen[Preferences]):
         values["shell_layout"] = self.query_one("#pick-shell-layout", Select).value
         for key in ("theme", *TOOL_FIELDS, "language", "font"):
             values[key] = self.query_one("#pick-" + key.replace("_", "-"), Select).value
-        if values["tool"] != self.app.prefs.tool:
-            values["free_tool"] = values["tool"]
         self.dismiss(Preferences(**values))
