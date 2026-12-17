@@ -1,5 +1,11 @@
 """Trama interface copy. Project documents and terminal output are never translated."""
 EN = {
+    "Sigue la trama":"Follow the trama", "Especificación creada":"Specification created",
+    "desde":"from", "Origen desconocido":"Unknown origin", "Desarrollar especificación":"Develop specification",
+    "Remoto sin comprobar":"Remote unchecked", "Remoto con cambios locales":"Remote with local changes",
+    "PR abierta":"Open PR", "PR cerrada":"Closed PR", "PR fusionada":"Merged PR",
+    "Sin solicitud":"No pull request", "Crear pull request":"Create pull request",
+    "Último dato":"Last known", "En rama base":"In base branch",
     "Copiar":"Copy", "Copiar vista":"Copy screen", "Texto copiado":"Text copied",
     "F2 Volver a leer la especificación":"F2 Back to specification",
     "F2 Leer especificación":"F2 Read specification", "F2 Leer spec":"F2 Read spec",

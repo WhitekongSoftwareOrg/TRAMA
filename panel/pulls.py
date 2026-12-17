@@ -17,6 +17,14 @@ from . import repository as git
 
 
 @dataclass(frozen=True)
+class Review:
+    base: str = ""
+    number: int = 0
+    state: str = ""
+    head: str = ""
+
+
+@dataclass(frozen=True)
 class Forge:
     host: str
     repo: str
@@ -77,23 +85,95 @@ class Forge:
             pass
         raise git.GitError("Comprueba los permisos del repositorio y la sesión de la CLI.")
 
+    @property
+    def endpoint(self):
+        if self.github:
+            return f"repos/{self.repo}/pulls"
+        return f"projects/{quote(self.repo, safe='')}/merge_requests"
+
+    def link(self, number):
+        path = "pull" if self.github else "-/merge_requests"
+        return f"https://{self.host}/{self.repo}/{path}/{number}"
+
+    def number(self, url):
+        if isinstance(url, str):
+            tail = url.rsplit("/", 1)[-1]
+            if re.fullmatch("[1-9][0-9]{0,15}", tail) and url == self.link(tail):
+                return int(tail)
+        raise git.GitError("Respuesta inesperada del proveedor.")
+
+    def parse_review(self, data, source):
+        if self.github:
+            number = self.number(data["html_url"])
+            head, base = data["head"], data["base"]
+            if (number != data["number"] or head["ref"] != source
+                    or any(side["repo"]["full_name"].lower() != self.repo.lower()
+                           for side in (head, base))):
+                return None
+            target, sha = base["ref"], head["sha"]
+            state = "merged" if data.get("merged_at") or data.get("merged") else data["state"]
+        else:
+            number = self.number(data["web_url"])
+            if (number != data["iid"] or data["source_branch"] != source
+                    or not data["source_project_id"] or data["source_project_id"] != data["target_project_id"]):
+                return None
+            target, sha = data["target_branch"], data["sha"]
+            state = "open" if data["state"] == "opened" else data["state"]
+        if (state not in ("open", "closed", "merged") or not isinstance(target, str)
+                or not target or target == source or not isinstance(sha, str)):
+            return None
+        return Review(target, number, state, sha)
+
+    def lookup(self, source, known=Review()):
+        """GET only. None means unverified, an empty Review means no matching PR."""
+        if not self.cli or not shutil.which(self.cli):
+            return None
+        try:
+            if known.number:
+                review = self.parse_review(self.api(f"{self.endpoint}/{known.number}"), source)
+                if review and review.number == known.number and review.base == known.base:
+                    return review
+                return None
+            filters = dict(state="all", per_page=100)
+            if self.github:
+                filters["head"] = self.repo.split("/")[0] + ":" + source
+            else:
+                filters.update(source_branch=source, scope="all")
+            rows = self.api(self.endpoint + "?" + urlencode(filters))
+            if not isinstance(rows, list) or len(rows) >= 100:
+                return None
+            candidates = [self.parse_review(row, source) for row in rows]
+            if any(r is None for r in candidates):
+                return None
+            if known.base:
+                candidates = [r for r in candidates if r.base == known.base]
+            opened = [r for r in candidates if r.state == "open"]
+            choices = opened or candidates
+            if not choices:
+                return Review()
+            return choices[0] if len(choices) == 1 else None
+        except (git.GitError, KeyError, TypeError, AttributeError, ValueError):
+            return None
+
     def request(self, source, base, title, body):
         if self.github:
             url_key = "html_url"
-            endpoint = f"repos/{self.repo}/pulls"
             filters = dict(state="open", head=self.repo.split("/")[0] + ":" + source, base=base)
             payload = dict(head=source, base=base, title=title, body=body)
         else:
             url_key = "web_url"
-            endpoint = f"projects/{quote(self.repo, safe='')}/merge_requests"
             filters = dict(state="opened", source_branch=source, target_branch=base)
             payload = dict(source_branch=source, target_branch=base, title=title, description=body)
-        opened = self.api(endpoint + "?" + urlencode(filters))
+        opened = self.api(self.endpoint + "?" + urlencode(filters))
         if not isinstance(opened, list):
             raise git.GitError("Respuesta inesperada del proveedor.")
-        result = opened[0] if opened else self.api(endpoint, payload)
+        result = opened[0] if opened else self.api(self.endpoint, payload)
         url = result.get(url_key) if isinstance(result, dict) else None
-        if not isinstance(url, str) or not url.startswith(f"https://{self.host}/"):
+        try:
+            review = self.parse_review(result, source)
+        except (KeyError, TypeError, AttributeError):
+            review = None
+        if not review or review.base != base or review.state != "open" or len(opened) > 1:
             raise git.GitError("Respuesta inesperada del proveedor.")
         return ("Ya existe una solicitud abierta." if opened else "Solicitud creada."), url
 
@@ -158,6 +238,7 @@ class PullRequest(ModalScreen):
                 yield Button(tr("Subir y crear PR" if self.direct else "Subir y ver enlace"), id="pr-submit", classes="cta")
 
     def on_mount(self):
+        self.project = self.app.project
         self.query_one("#pr-link").display = False
         if not self.query_one("#pr-base", Input).value:
             self.find_base()
@@ -181,7 +262,7 @@ class PullRequest(ModalScreen):
         if event.button.id == "pr-cancel":
             self.action_cancel()
             return
-        if self.submitting:
+        if self.submitting or self.query_one("#pr-panel").has_class("submitted"):
             return
         base = self.query_one("#pr-base", Input).value.strip()
         title = self.query_one("#pr-title", Input).value.strip()
@@ -200,22 +281,26 @@ class PullRequest(ModalScreen):
         note = self.query_one("#pr-note")
         note.update(tr("Subiendo") + "…")
         try:
-            await asyncio.to_thread(push_for_review, self.plan, base)
+            head = await asyncio.to_thread(push_for_review, self.plan, base)
         except (git.GitError, OSError, ValueError) as exc:
             note.update(tr(str(exc)))
             for widget in self.query("Input, TextArea, Button"):
                 widget.disabled = False
         else:
             source = self.plan.branch.name
+            review = Review(base)
             url = self.forge.form(source, base, title, body)
             message = tr("Rama subida. Completa la solicitud en el navegador.")
             if self.direct:
                 note.update(tr("Rama subida") + " · " + self.forge.cli + "…")
                 try:
-                    status, url = await asyncio.to_thread(self.forge.request, source, base, title, body)
+                    status, link_url = await asyncio.to_thread(self.forge.request, source, base, title, body)
+                    review = Review(base, self.forge.number(link_url), "open")
+                    url = link_url
                     message = tr(status)
                 except git.GitError as exc:
                     message = tr("Rama subida") + ". " + tr(str(exc)) + " " + self.forge.cli + " auth login"
+            self.app.published(self.project, self.plan, head, self.forge, review)
             self.query_one("#pr-panel").add_class("submitted")
             self.query_one("#pr-source").update(Text("⑂ " + source + "  →  " + base, self.app.tones["primary"]))
             note.update(message)

@@ -102,6 +102,15 @@ OptionList:focus > .option-list--option-highlighted { background: $selected-row;
 #terminal { height: 1fr; padding: 0 1; }
 #terminal:focus { background: $ink; }
 #right { width: 31; padding: 1 2; background: $card;  scrollbar-size: 1 1; }
+#trail, #trail-tasks, #tasks { height: auto; overflow: hidden hidden; }
+#trail { margin-top: 1; }
+#trail-create, #trail-link { width: 100%; height: auto; border: none; color: $primary; content-align: left middle; text-wrap: wrap; }
+#trail-create:hover, #trail-create:focus, #trail-link:focus { background: $selected-row; color: $accent; }
+#trail-heading { color: $accent; }
+.task-detail { margin-bottom: 1; }
+.task-detail.done { color: $muted; }
+.task-detail:focus, .task-point:focus, .task-point:hover { background: $selected-row; color: $accent; text-style: bold; }
+.task-point { pointer: pointer; color: $primary; height: 1; text-wrap: nowrap; text-overflow: ellipsis; }
 #legend { margin-top: 1; color: $muted; }
 #progress-head { border-top: solid $line; height: 3; padding-top: 1; margin-top: 1; }
 #tasks { margin-top: 1; }

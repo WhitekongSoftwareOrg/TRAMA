@@ -94,6 +94,31 @@ Abre [**F9 Ajustes**](ajustes.png) para configurar Git, el aspecto y el agente p
 
 Mientras escribes en el agente, las letras se envían a su terminal. **F4** enfoca el progreso, **F6** amplía el panel central y **Esc** vuelve desde una barra lateral ampliada. Usa la rueda o Mayús + Re Pág/Av Pág para el historial disponible de tmux. La interfaz adapta sus columnas al ancho de la terminal.
 
+## Sigue la trama
+
+Elige un cambio en la lista o en el mapa de actividad y pulsa **F4**. Debajo de la leyenda, **Sigue la trama** muestra el recorrido del cambio. Desplázate con la rueda o con Re Pág y Av Pág. Haz clic en un título o selecciónalo con **Tab** y pulsa **Intro** para enfocar su texto completo en la lista inferior. El salto conserva las casillas, el documento y la sesión. En terminales estrechas, **Esc** vuelve al panel central.
+
+Por ejemplo, si `reservar-butacas` partió de `develop` y la solicitud apunta a `main`, puedes ver este recorrido tras editar un archivo ya publicado.
+
+```text
+Sigue la trama
+✓ Especificación creada
+│ reservar-butacas
+✓ Rama creada
+│ spec/reservas · desde develop
+● Desarrollo · En curso
+├ ✓ 1.1 Elegir butaca
+├ ○ 1.2 Confirmar reserva
+◐ Remoto con cambios locales
+✓ PR abierta #42 → main ↗
+○ En rama base · main
+```
+
+- **En revisión** indica que todas las tareas están marcadas. **Hecha** indica que OpenSpec archivó el cambio. Puede seguir solo en local.
+- **Sincronizada** indica que la rama remota coincide con la local y no quedan archivos pendientes de envío. **Crear pull request** abre la misma revisión que **P**. Puedes cancelarla con **Esc** antes de enviar. Abrir el formulario web deja la solicitud pendiente de comprobación. Cuando Trama la confirma, puedes abrir su enlace.
+- **En rama base** se marca cuando la versión actual está incluida en el destino o el proveedor confirma su fusión, incluso por *squash*, y no quedan cambios locales pendientes. Hasta confirmar la solicitud se muestra la rama de partida. Cambiar el selector o cancelar la revisión conserva ese origen.
+- **Sin comprobar** indica que faltan datos. Puedes seguir leyendo las tareas mientras Trama consulta el remoto y el proveedor en segundo plano.
+
 ## Copiar y pegar texto
 
 - Selecciona texto con el ratón en el documento o la terminal y pulsa **Ctrl+C**. Si no hay selección, **Ctrl+C** conserva su función de interrupción en la terminal.

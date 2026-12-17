@@ -188,6 +188,28 @@ def probe(project, target):
 
 
 @dataclass(frozen=True)
+class BranchState:
+    head: str = ""
+    dirty: bool = False
+    publication: str = "unknown"
+    counts: str = ""
+
+    @property
+    def label(self):
+        if not self.head:
+            return "⚠ Revisar rama"
+        if self.publication in ("local", "unknown"):
+            if self.dirty:
+                return "Modificada · local"
+            return "Solo local" if self.publication == "local" else "Sin comprobar"
+        if self.publication == "unpublished":
+            return "Sin publicar"
+        if self.publication == "different":
+            return ("Modif. " if self.dirty else "") + self.counts if self.counts else "Remoto distinto"
+        return "Modificada" if self.dirty else "Sincronizada"
+
+
+@dataclass(frozen=True)
 class Branch:
     name: str
     tree: Path
@@ -197,6 +219,7 @@ class Branch:
     generated: tuple[str, ...] = ()
     seed: tuple[tuple[str, tuple], ...] = ()
     base: str = ""
+    base_ref: str = ""
 
     @property
     def key(self):
@@ -226,27 +249,66 @@ class Branch:
         return tuple(sorted(paths))
 
     def status(self, access):
+        return self.inspect(access).label
+
+    def inspect(self, access):
         try:
             self.check()
             dirty = bool(self.changes())
+            head = git(self.tree, "rev-parse", "HEAD")
             if not access.remote:
-                return "Modificada · local" if dirty else "Solo local"
+                return BranchState(head, dirty, "local")
             if access.heads is None:
-                return "Modificada · local" if dirty else "Sin comprobar"
+                return BranchState(head, dirty)
             other = access.heads.get(self.name)
             if not other:
-                return "Sin publicar"
-            head = git(self.tree, "rev-parse", "HEAD")
+                return BranchState(head, dirty, "unpublished")
             if other == head:
-                return "Modificada" if dirty else "Sincronizada"
+                return BranchState(head, dirty, "matching")
             counts = git(self.tree, "--no-lazy-fetch", "rev-list", "--left-right", "--count",
                          f"{head}...{other}", optional=True)
-            if not counts:
-                return "Remoto distinto"
-            ahead, behind = map(int, counts.split())
-            return ("Modif. " if dirty else "") + f"↑{ahead} ↓{behind}"
+            if counts:
+                ahead, behind = map(int, counts.split())
+                counts = f"↑{ahead} ↓{behind}"
+            return BranchState(head, dirty, "different", counts)
         except (GitError, OSError):
-            return "⚠ Revisar rama"
+            return BranchState()
+
+
+def integration(branch, state, access, review, verified):
+    """Return the effective base and True, False or None (insufficient evidence)."""
+    ref = branch.base_ref
+    remote_ref = ref.startswith("refs/remotes/")
+    base = review.base if review.number else base_name(ref)
+    if not base or not state.head or not branch.base:
+        return base, None
+    if state.dirty or state.head == branch.base:
+        return base, False
+    try:
+        # A reset behind the starting point is not work on this change.
+        common = git(branch.tree, "--no-lazy-fetch", "merge-base", branch.base, state.head)
+        if common != branch.base:
+            return base, None
+        if verified and review.number and review.state == "merged" and review.head == state.head:
+            return base, True
+        if access.remote:
+            target = base
+            if remote_ref and not review.number:
+                prefix = access.remote + "/"
+                if not base.startswith(prefix):
+                    return base, None
+                target = base.removeprefix(prefix)
+            oid = (access.heads or {}).get(target)
+        elif not remote_ref and not review.number:
+            oid = git(branch.tree, "--no-lazy-fetch", "show-ref", "--verify", "--hash", "--", ref)
+        else:
+            oid = None
+        if not oid:
+            return base, None
+        common = git(branch.tree, "--no-lazy-fetch", "merge-base", state.head, oid)
+        return base, common == state.head
+    except (GitError, OSError):
+        return base, None
 
 
 def private_file(path):
@@ -309,6 +371,7 @@ def create_branch(project, home, item=None, base_ref=""):
     elif not git(repo, "rev-parse", "--verify", "HEAD", optional=True):
         # --only leaves the user's staged files out of the empty base commit.
         git(repo, "commit", "--allow-empty", "--only", "-m", "Inicializar proyecto")
+    initial_ref = base_ref or git(repo, "symbolic-ref", "-q", "HEAD", optional=True)
     token = uuid.uuid4().hex[:10]
     title = unicodedata.normalize("NFKD", item.title).encode("ascii", "ignore").decode() if item else ""
     slug = re.sub("[^a-z0-9]+", "-", title.lower()).strip("-")[:45].rstrip("-")
@@ -360,7 +423,8 @@ def create_branch(project, home, item=None, base_ref=""):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dest)
     initial = tuple(s.key for s in specs.scan(folder, include_tasks=False))
-    return Branch(name, tree, folder, item.key if item else "", initial, seed=seed, base=git(tree, "rev-parse", "HEAD"))
+    return Branch(name, tree, folder, item.key if item else "", initial, seed=seed,
+                  base=git(tree, "rev-parse", "HEAD"), base_ref=initial_ref)
 
 
 @dataclass(frozen=True)
