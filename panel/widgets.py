@@ -9,8 +9,9 @@ from rich.cells import cell_len
 from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
+from textual.geometry import Region
 from textual.screen import ModalScreen
-from textual.containers import Vertical, Horizontal
+from textual.containers import Vertical, Horizontal, VerticalScroll
 from textual.widgets import Static, Button, Input, OptionList, TextArea
 from textual.message import Message
 from textual.keys import key_to_character
@@ -242,26 +243,67 @@ class NewSpec(ModalScreen[tuple]):
                 self.action_cancel()
 
 
+class MapScroll(VerticalScroll):
+    def on_resize(self):
+        self.query_one(Map).resize_grid()
+
+    def on_mouse_scroll_down(self, event):
+        # Keep wheel events inside a scrollable map, even at either end.
+        if self.max_scroll_y:
+            event.stop()
+
+    def on_mouse_scroll_up(self, event):
+        if self.max_scroll_y:
+            event.stop()
+
+
 class Map(Static):
     class Selected(Message):
-        def __init__(self, index):
+        def __init__(self, key):
             super().__init__()
-            self.index = index
+            self.key = key
 
     columns = 12
+    states = ()
+    keys = ()
+    selected = None
 
-    def draw(self, states, selected):
-        grid = Text()
+    def grid_columns(self):
+        viewport = self.parent
+        width = viewport.content_size.width
+        if not width:
+            return self.columns
+        # Test the full width first so a wider panel can lose its scrollbar.
+        if len(self.states) > (width // 2) * viewport.styles.max_height.value:
+            width -= viewport.styles.scrollbar_size_vertical
+        return max(1, width // 2)
+
+    def resize_grid(self):
+        if self.columns != self.grid_columns():
+            self.draw(self.keys, self.states, self.selected)
+            self.call_after_refresh(self.reveal_selection)
+
+    def reveal_selection(self):
+        if self.selected is not None:
+            row = self.selected // self.columns
+            self.parent.scroll_to_region(Region(0, row, 1, 1), animate=False)
+
+    def draw(self, keys, states, selected):
+        self.keys, self.states, self.selected = keys, states, selected
+        self.columns = self.grid_columns()
+        grid = Text(no_wrap=True, overflow="crop")
         for i, state in enumerate(states):
-            if i and i % self.columns == 0:
-                grid.append("\n")
-            grid.append("▣ " if i == selected else "■ ", self.app.state_colors[state])
-        self.update(grid if states else Text("· " * self.columns, self.app.tones["muted"]))
+            if i:
+                grid.append(" " if i % self.columns else "\n")
+            grid.append("▣" if i == selected else "■", self.app.state_colors[state])
+        self.update(grid if states else Text(" ".join("·" * self.columns), self.app.tones["muted"]))
 
     def on_click(self, event):
+        # Textual gives coordinates relative to the full, scrolled child.
         x, y = event.offset
-        if 0 <= x < self.columns * 2:
-            self.post_message(self.Selected(y * self.columns + x // 2))
+        index = y * self.columns + x // 2
+        if 0 <= x < self.columns * 2 and 0 <= index < len(self.states):
+            self.post_message(self.Selected(self.keys[index]))
 
 
 KEYS = {"enter": "Enter", "escape": "Escape", "backspace": "BSpace", "delete": "DC",

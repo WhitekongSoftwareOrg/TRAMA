@@ -108,6 +108,7 @@ OptionList:focus > .option-list--option-highlighted { background: $selected-row;
 #terminal { height: 1fr; padding: 0 1; }
 #terminal:focus { background: $ink; }
 #right { width: 31; padding: 1 2; background: $card;  scrollbar-size: 1 1; }
+#map-scroll { height: auto; max-height: 5; scrollbar-size: 1 1; }
 #legend { margin-top: 1; color: $muted; }
 #progress-head { border-top: solid $line; height: 3; padding-top: 1; margin-top: 1; }
 #tasks { margin-top: 1; }

@@ -11,12 +11,13 @@ from textual.app import App
 from textual.binding import Binding
 from textual.containers import Vertical, Horizontal, VerticalScroll, Center
 from textual.widgets import Button, Link, OptionList, Static
+from textual.widgets.option_list import Option
 
 from . import specs, repository as git
 from .git_ui import GitPanel
 from .agents import Store, Tmux
 from .attachments import prepare_inputs
-from .widgets import Folder, FreeSessionFolder, NewSpec, Map, Console, Document, short
+from .widgets import Folder, FreeSessionFolder, NewSpec, Map, MapScroll, Console, Document, short
 from .clipboard import Clipboard
 from .workspace import Workspace, ProjectTab, TabStrip, Divider, FileTree
 from .preferences import Preferences, TOOLS
@@ -29,6 +30,7 @@ from .recent import RecentPanel, SessionHistory
 from .activity import Activity
 from .watch import archives
 
+SPEC_PAGE_SIZE = 100
 ERRORS = (OSError, RuntimeError, subprocess.TimeoutExpired, ValueError)
 
 
@@ -190,7 +192,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             yield Divider("┃", name="right", id="split-right")
             with VerticalScroll(id="right"):
                 yield Static("ACTIVIDAD", id="activity-label", classes="section")
-                yield Map(id="map")
+                with MapScroll(id="map-scroll"):
+                    yield Map(id="map")
                 yield Static("", id="legend")
                 yield Static("PROGRESO", classes="section", id="progress-head")
                 yield Static("", id="summary")
@@ -570,11 +573,69 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.listed = sorted(self.items, key=lambda s: s.kind == "archive")
         else:
             self.listed = [s for s in self.items if (s.kind == "specs") == (self.category == "base")]
-        if not item and self.listed and not self.agent:
-            item = self.listed[0]
-            self.key = item.key
+        if not item and not self.agent:
+            item = self.listed[0] if self.listed else None
+            self.key = item.key if item else ""
+            self.doc = 0
         self.layout_panels()
         self.render_specs(item)
+
+    def render_spec_list(self, states, index):
+        start = (index or 0) // SPEC_PAGE_SIZE * SPEC_PAGE_SIZE
+        page = self.listed[start:start + SPEC_PAGE_SIZE]
+        rows = []
+        keys = []
+        self.spinning_rows = []
+        if start:
+            keys.append("page:" + self.listed[start - 1].key)
+            rows.append(Text("‹ " + self.tr("Anterior"), self.tones["accent"]))
+        for i, s in enumerate(page, start):
+            keys.append(s.key)
+            state = states[i]
+            agent = self.preferred_agent(s)
+            status = state
+            mark = {"Hecha": "✓", "Espera respuesta": "?"}.get(state, "●" if agent else "▪")
+            color = self.state_colors[state]
+            if agent and agent.name in self.working:
+                self.spinning_rows.append((len(rows), len(s.title) + 1))
+                mark, color, status = self.frames[0], self.tones["accent"], "Trabajando"
+            elif agent and agent.name in self.completed and s.kind != "archive":
+                mark, color, status = "✓", self.tones["finished"], "Turno listo"
+            elif agent and agent.name in self.failed:
+                mark, color, status = "!", self.tones["error"], "Error"
+            label = self.tr(status) + (f"  {s.done}/{len(s.tasks)}" if s.tasks else "")
+            row = Text.assemble((s.title, "bold"), ("\n" + mark + " ", color),
+                                (label, color if agent else self.tones["muted"]),
+                                ("\n⑂ " + self.tr(self.git_label(s)), self.tones["primary"] if s.branch else self.tones["muted"]))
+            if s.branch:
+                row.append("\n").append(self.integration_label(s))
+            row.append("\n ")
+            rows.append(row)
+        end = start + len(page)
+        if end < len(self.listed):
+            keys.append("page:" + self.listed[end].key)
+            rows.append(Text(self.tr("Siguiente") + " ›", self.tones["accent"]))
+        widget = self.w("specs")
+        selection = (self.project, self.category, self.key, start)
+        changed = selection != self.last.get("spec-selection")
+        keep_cursor = widget == self.focused and not self.agent and not changed
+        cursor = widget.highlighted_option if keep_cursor else None
+        if keys != self.last.get("spec-keys"):
+            widget.set_options(Option(row, id=key) for key, row in zip(keys, rows))
+            self.last["spec-keys"] = keys
+        else:
+            for i, (old, new) in enumerate(zip(self.last["specs"], rows)):
+                if old != new:
+                    widget.replace_option_prompt_at_index(i, new)
+        self.last["specs"] = rows
+        self.last["spec-selection"] = selection
+        if cursor and cursor.id in keys:
+            widget.highlighted = widget.get_option_index(cursor.id)
+        elif index is not None:
+            widget.highlighted = widget.get_option_index(self.key)
+        if changed or index != self.w("map").selected:
+            self.call_after_refresh(self.w("map").reveal_selection)
+        self.show(specs=bool(rows), empty_list=not rows)
 
     def render_specs(self, item):
         locked = specs.read_only(self.project, self.items)
@@ -598,41 +659,16 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 description = "Instala Codex para generar las especificaciones del código existente."
         self.change("welcome-title", title)
         self.change("welcome-text", description)
-        rows, states = [], []
-        self.spinning_rows = []
-        for s in self.listed:
-            state = self.state(s)
-            states.append(state)
-            agent = self.preferred_agent(s)
-            status = state
-            mark = {"Hecha": "✓", "Espera respuesta": "?"}.get(state, "●" if agent else "▪")
-            color = self.state_colors[state]
-            if agent and agent.name in self.working:
-                self.spinning_rows.append((len(rows), len(s.title) + 1))
-                mark, color, status = self.frames[0], self.tones["accent"], "Trabajando"
-            elif agent and agent.name in self.completed and s.kind != "archive":
-                mark, color, status = "✓", self.tones["finished"], "Turno listo"
-            elif agent and agent.name in self.failed:
-                mark, color, status = "!", self.tones["error"], "Error"
-            label = self.tr(status) + (f"  {s.done}/{len(s.tasks)}" if s.tasks else "")
-            row = Text.assemble((s.title, "bold"), ("\n" + mark + " ", color),
-                                (label, color if agent else self.tones["muted"]),
-                                ("\n⑂ " + self.tr(self.git_label(s)), self.tones["primary"] if s.branch else self.tones["muted"]))
-            if s.branch:
-                row.append("\n").append(self.integration_label(s))
-            row.append("\n ")
-            rows.append(row)
+        states = [self.state(s) for s in self.listed]
         index = self.listed.index(item) if item else None
-        self.options("specs", rows, index if self.w("specs") != self.focused or self.agent else None)
-        self.show(specs=bool(rows), empty_list=not rows)
+        self.render_spec_list(states, index)
         self.change("empty-list", "Sin especificaciones vigentes." if self.category == "base" else "Aún no hay cambios.")
         for category in ("all", "base", "changes"):
             self.w(category).set_class(self.category == category, "selected")
-        columns = max(8, min(15, (int(self.w("right").styles.width.value) - 5) // 2))
-        if (states, index, columns) != self.last.get("map"):
-            self.w("map").columns = columns
-            self.w("map").draw(states, index)
-            self.last["map"] = (states, index, columns)
+        grid = ([s.key for s in self.listed], states, index)
+        if grid != self.last.get("map"):
+            self.w("map").draw(*grid)
+            self.last["map"] = grid
         legend = Text()
         labels = [("Pendiente","Pendiente"),("En curso","Curso"),("En revisión","Revisión"),("Hecha","Hecha")]
         if self.category == "base":
@@ -740,11 +776,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
         if self.project and self.current and len(self.screen_stack) == 1 and not specs.read_only(self.project, self.items):
             self.push_screen(DiffViewer(self.project, self.branches.get(self.current.branch), self.current.title))
 
-    def select(self, key, *, resume=True):
+    def select(self, key, *, resume=True, keep_list=False):
         self.agent = None
-        self.view = "main"
+        if not keep_list:
+            self.view = "main"
         self.key = key
         self.doc = 0
+        self.last.pop("spec-selection", None)
         self.w("reader").scroll_home(animate=False)
         self.w("right").scroll_home(animate=False)
         self.poll()
@@ -755,7 +793,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 self.connect(agent)
                 return
         if self.current and self.w("left").display:
-            self.w("specs").highlighted = self.listed.index(self.current)
             self.w("specs").focus()
         elif self.current:
             self.w("reader").focus()
@@ -787,6 +824,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             return
         if self.view == "left":
             self.action_back()
+        elif self.view == "main" and self.w("left").display and self.current and not self.agent:
+            widget = self.w("specs")
+            widget.highlighted = widget.get_option_index(self.key)
+            widget.scroll_to_highlight()
+            widget.focus()
         elif self.size.width >= 80 or (self.agent and not self.agent.independent and self.current):
             self.select(self.key, resume=False)
         else:
@@ -803,7 +845,11 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
                 if not self.w("right").display:
                     self.view = "right"
                 self.layout_panels()
-                self.w("right").focus()
+                self.call_after_refresh(self.focus_progress)
+
+    def focus_progress(self):
+        viewport = self.w("map-scroll")
+        (viewport if viewport.max_scroll_y else self.w("right")).focus()
 
     def action_expand(self):
         if self.project and len(self.screen_stack) == 1:
@@ -987,12 +1033,14 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, App
             self.resume_recent(self.recent[i])
         elif event.option_list.id == "projects":
             self.open_project(self.projects[i])
-        elif event.option_list.id == "specs" and i < len(self.listed):
-            self.select(self.listed[i].key)
+        elif event.option_list.id == "specs":
+            if event.option_id.startswith("page:"):
+                self.select(event.option_id.removeprefix("page:"), resume=False, keep_list=True)
+            else:
+                self.select(event.option_id)
 
     def on_map_selected(self, event):
-        if event.index < len(self.listed):
-            self.select(self.listed[event.index].key)
+        self.select(event.key)
 
     async def on_button_pressed(self, event):
         id = event.button.id
