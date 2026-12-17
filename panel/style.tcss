@@ -372,3 +372,11 @@ Folder .dialog, Clone .dialog { max-width: 86%; }
 #connection-status.error { color: $error; }
 #invitation { height: 6; background: $ink; border: round $line; scrollbar-size: 1 1; }
 #invitation:focus { border: round $accent; }
+
+#tab-line #jobs { width: auto; padding: 0 1; color: $accent; }
+#job-panel { height: 1fr; padding: 1 2; }
+#job-title { color: $accent; margin-bottom: 1; }
+#job-controls { height: 3; margin-bottom: 1; }
+#job-search { width: 1fr; }
+#schedule { width: 19; margin-left: 1; }
+#job-scroll { height: 1fr; }

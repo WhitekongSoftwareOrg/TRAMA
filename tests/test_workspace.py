@@ -354,3 +354,38 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(viewer.comparison.files)
                 await pilot.press('escape')
                 self.assertEqual(len(app.screen_stack), 1)
+
+
+class JobsNavigation(LocalProject, unittest.IsolatedAsyncioTestCase):
+    async def test_global_tab(self):
+        for width in (48, 120):
+            app = Trama(self.data / str(width))
+            with patch.object(app, "mux") as mux:
+                mux.sessions.return_value = {"cx-test"}
+                mux.frame.return_value = "0 0 0 0 0\nIdle"
+                mux.run.return_value = "0\nIdle"
+                async with app.run_test(size=(width, 30)) as pilot:
+                    await pilot.click("#jobs")
+                    tab = app.active_page
+                    self.assertTrue(tab.jobs)
+                    await pilot.press("ctrl+t")
+                    self.assertTrue(app.at_home)
+                    app.open_project(self.project)
+                    selection = app.key
+                    await pilot.press("alt+j")
+                    self.assertIs(app.active_page, tab)
+                    self.assertEqual(tab.origin, self.project)
+                    await pilot.press("ctrl+pagedown")
+                    self.assertEqual((app.project, app.key), (self.project, selection))
+                    app.store.remember("cx-test", self.project, "free", "", [])
+                    app.open_free_tab(app.store.active({"cx-test"})[0])
+                    await pilot.press("alt+j")
+                    self.assertIs(app.active_page, tab)
+                    self.assertIsNone(tab.origin)
+                    await pilot.press("ctrl+pageup", "ctrl+pageup")
+                    self.assertEqual(app.agent.name, "cx-test")
+                    for name in ("jobs", "connections"):
+                        self.assertTrue(app.screen.region.contains_region(app.w(name).region))
+                    with patch.object(app, "action_connections") as open_connections:
+                        await pilot.click("#connections")
+                        open_connections.assert_called_once()

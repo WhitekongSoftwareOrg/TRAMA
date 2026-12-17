@@ -3,11 +3,11 @@ set -eu
 root="$(dirname "$(realpath "$0")")"
 export TRAMA_START_DIR="$PWD"
 cd "$root"
-if [[ ! -x node_modules/.bin/openspec ]]; then
+if [[ ${1:-} != jobs && ${1:-} != mcp && ! -x node_modules/.bin/openspec ]]; then
     npm ci --no-fund --no-audit --ignore-scripts
 fi
 if [[ ! -x .venv/bin/python || ! -e .venv/.trama-ready || uv.lock -nt .venv/.trama-ready ]]; then
-    uv sync --frozen
+    uv sync --frozen >&2
     touch .venv/.trama-ready
 fi
 exec .venv/bin/python -m panel "$@"

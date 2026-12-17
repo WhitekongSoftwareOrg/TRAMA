@@ -37,6 +37,7 @@ fi
 install -m 644 "$src"/panel/{*.py,*.json,*.tcss} panel/
 install -m 644 "$src"/panel/scenes/{LICENSE,*.gz} panel/scenes/
 install -m 755 "$src/trama" .
+install -Dm644 "$src/.agents/skills/trama-schedule/SKILL.md" .agents/skills/trama-schedule/SKILL.md
 .venv/bin/python -c 'from panel.app import Trama'
 OPENSPEC_TELEMETRY=0 node_modules/.bin/openspec --version
 if [[ ! -L "$bin" ]]; then

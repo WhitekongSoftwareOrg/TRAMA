@@ -324,3 +324,17 @@ La segunda ejecución de las pruebas añade sesiones temporales de tmux y agente
 El [diagrama en formato vectorial](docs/flujo.svg) usa los iconos de [Claude](https://lobehub.com/icons/claude) y [Codex](https://lobehub.com/icons/codex) de LobeHub ([licencia MIT](docs/LICENSE-lobe-icons)) y el [logotipo de Pi](https://pi.dev/).
 
 Los paisajes se incluyen desde [bas3line/ascii](https://github.com/bas3line/ascii) bajo su [licencia MIT](panel/scenes/LICENSE). Las paletas proceden de [Terminal Colors](https://terminalcolors.com/). Trama utiliza [OpenSpec](https://github.com/Fission-AI/OpenSpec) para organizar los requisitos y el ciclo de los cambios.
+
+## Programar tareas locales
+
+Abre **Alt+J** y elige **Programar tarea** para conversar con el agente de F9. También puedes registrar el mismo encargo por una de estas tres vías. Usa una sola por encargo.
+
+- **Skill**. Indica al agente que lea [trama-schedule](.agents/skills/trama-schedule/SKILL.md) en el clon o en `~/.local/opt/trama/.agents/skills/trama-schedule/SKILL.md` tras instalar. Por ejemplo, «Programa Revisar pruebas en esta carpeta el 1 de enero de 2030 a las 10:00 UTC».
+- **CLI**. Ejecuta desde la carpeta de destino con `trama` en PATH (o usa la ruta absoluta al lanzador del clon).
+- **MCP**. Configura un servidor local de tipo stdio con el comando `trama` y el argumento `mcp`. Invoca `schedule_job` con el mismo objeto JSON que recibe la CLI, usando una ruta absoluta en `directory`.
+
+```bash
+python3 -c 'import json, os; print(json.dumps(dict(name="Revisar pruebas", instructions="Revisa las pruebas", directory=os.getcwd(), mode="once", start="2030-01-01T10:00:00Z")))' | trama jobs create
+```
+
+Elige una fecha futura con zona explícita. Para repetir cada 15 minutos cambia `mode` a `periodic` y añade `"interval_seconds": 900`. El campo opcional `agent` admite `codex`, `claude`, `pi` y `opencode`. Si lo omites se guarda el agente de F9. La respuesta incluye `id`, `mode` y `next_run` en UTC o un `error`. Consulta el [manual](docs/manual.md#tareas-programadas-con-el-panel-cerrado) antes de cerrar el panel.

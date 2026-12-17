@@ -58,10 +58,12 @@ class Preferences:
     free_tool: str = ""
 
     @classmethod
-    def load(cls, home):
+    def load(cls, home, *, fallback=True):
         config = cls()
+        configured = False
         try:
             values = json.loads((home / "settings.json").read_text())
+            configured = isinstance(values.get("tool"), str)
             for key, default in asdict(config).items():
                 if isinstance(values.get(key), type(default)):
                     setattr(config, key, values[key])
@@ -78,7 +80,7 @@ class Preferences:
         if config.shell_layout not in ("center", "bottom"):
             config.shell_layout = "center"
         tools = installed()
-        if not tools.get(config.tool):
+        if (fallback or not configured) and not tools.get(config.tool):
             config.tool = next((t for t, path in tools.items() if path), "codex")
         return config
 
