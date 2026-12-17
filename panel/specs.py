@@ -1,8 +1,11 @@
-"""Read the OpenSpec workspace as the single source of truth for progress."""
+"""Read the OpenSpec catalog and safely edit local Markdown documents."""
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from pathlib import Path
 import os
 import re
+import secrets
+import stat
 import subprocess
 import tempfile
 
@@ -11,6 +14,7 @@ from .git_specs import Snapshot, snapshot, bare
 BIN = Path(__file__).resolve().parents[1] / "node_modules" / ".bin"
 CHECK = re.compile(r"^\s*[-+*]\s+\[([ xX])\]\s+(.+?)\s*$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}-")
+PREVIEW_LIMIT = 500_000
 
 
 @dataclass(frozen=True)
@@ -24,6 +28,13 @@ class Spec:
 
     def content(self, path):
         return self.source.read(path) if self.source else read(path)
+
+    def copy_source(self, path, preview):
+        if self.source or len(preview) < PREVIEW_LIMIT:
+            return preview
+        # Only read beyond the preview limit on an explicit copy.
+        with path.open(encoding="utf-8", errors="replace", newline="") as stream:
+            return stream.read()
 
     @property
     def key(self):
@@ -77,11 +88,110 @@ class Spec:
             docs.append((str(file.parent.relative_to(base)), file))
         return docs
 
+    def editable(self, root, path, *, documents=None):
+        if not path or self.source or self.kind not in ("changes", "specs") or bare(root):
+            return False
+        if self.path != root / "openspec" / self.kind / self.name:
+            return False
+        try:
+            relative = path.relative_to(root)
+            if ".." in relative.parts or path.resolve(strict=True) != root.resolve(strict=True) / relative:
+                return False
+            if documents is None:
+                documents = self.documents()
+            mode = path.stat().st_mode
+            return (stat.S_ISREG(mode) and bool(mode & 0o222) and bool(mode & 0o444)
+                    and os.access(path, os.R_OK | os.W_OK)
+                    and bool(path.parent.stat().st_mode & 0o222)
+                    and os.access(path.parent, os.W_OK | os.X_OK)
+                    and any(file == path for _, file in documents))
+        except (OSError, RuntimeError, ValueError):
+            return False
+
+
+@dataclass(frozen=True)
+class MarkdownFile:
+    """Full, strict snapshot of one local document, independent of the preview."""
+    key: str
+    root: Path
+    path: Path
+    tree: tuple[int, int]
+    directory: tuple[int, int]
+    version: tuple[int, int, int, int]
+    source: str
+
+    @classmethod
+    def load(cls, item, root, path):
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        if not item.editable(root, path):
+            raise PermissionError(path)
+        tree = root.stat()
+        directory = path.parent.stat()
+        with path.open(encoding="utf-8", newline="") as stream:
+            info = os.fstat(stream.fileno())
+            source = stream.read()
+        return cls(item.key, root, path, (tree.st_dev, tree.st_ino),
+                   (directory.st_dev, directory.st_ino),
+                   (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_mode), source)
+
+    @property
+    def text(self):
+        return self.source.replace("\r\n", "\n").replace("\r", "\n")
+
+    def with_line_endings(self, text):
+        endings = re.findall(r"\r\n?|\n", self.source)
+        if not endings:
+            return text
+        if len(set(endings)) == 1:
+            return text.replace("\n", endings[0])
+        # TextArea normalizes newlines. Keep individual endings for mixed files.
+        original, edited = self.text.split("\n"), text.split("\n")
+        result = [endings[0]] * (len(edited) - 1) + [""]
+        for _, i, stop, j, end in SequenceMatcher(None, original, edited).get_opcodes():
+            count = min(stop - i, end - j, len(endings) - i, len(result) - 1 - j)
+            if count > 0:
+                result[j:j + count] = endings[i:i + count]
+        return "".join(line + ending for line, ending in zip(edited, result))
+
+    def save(self, item, root, text):
+        if not self.path.is_file():
+            raise FileNotFoundError(self.path)
+        if root != self.root or item is None or item.key != self.key:
+            raise DocumentConflict()
+        if not item.editable(root, self.path):
+            raise PermissionError(self.path)
+        # Pin the directory for creation, replacement and cleanup, even if renamed.
+        directory = os.open(self.path.parent, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            info = os.fstat(directory)
+            if (info.st_dev, info.st_ino) != self.directory:
+                raise DocumentConflict()
+            name = ".trama-" + secrets.token_hex(12)
+            fd = os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=directory)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8", newline="") as stream:
+                    stream.write(self.with_line_endings(text))
+                    stream.flush()
+                    os.fchmod(fd, stat.S_IMODE(self.version[3]))
+                if self.load(item, root, self.path) != self:
+                    raise DocumentConflict()
+                os.replace(name, self.path.name, src_dir_fd=directory, dst_dir_fd=directory)
+            except BaseException:
+                os.unlink(name, dir_fd=directory)
+                raise
+        finally:
+            os.close(directory)
+
+
+class DocumentConflict(Exception):
+    """The selected copy no longer matches the original snapshot."""
+
 
 def read(path):
     try:
-        with path.open(encoding="utf-8", errors="replace") as f:
-            return f.read(500_000)
+        with path.open(encoding="utf-8", errors="replace", newline="") as f:
+            return f.read(PREVIEW_LIMIT)
     except OSError:
         return ""
 

@@ -19,7 +19,7 @@ from .git_ui import GitPanel
 from .spec_table import SpecList
 from .agents import Store, Tmux
 from .attachments import prepare_inputs
-from .widgets import Folder, FreeSessionFolder, NewSpec, Map, Console, Document, short
+from .widgets import Folder, FreeSessionFolder, NewSpec, Map, Console, Document, MarkdownEditor, short
 from .clipboard import Clipboard
 from .workspace import Workspace, ProjectTab, TabStrip, Divider, FileTree
 from .preferences import Preferences, TOOLS
@@ -183,6 +183,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                         yield Static("", id="document", markup=False)
                         yield Button("›", id="next")
                         yield Button("Copiar", id="copy-doc")
+                        yield Button("Editar", id="edit-doc")
                     with VerticalScroll(id="reader"):
                         yield Document("", id="body", markup=False)
                 with Vertical(id="welcome"):
@@ -372,6 +373,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.w("leave").label = "‹ " + self.tr("F2 Especificaciones")
         self.w("leave").tooltip = self.tr("F2 Volver a leer la especificación" if reading else "F2 Especificaciones")
         self.w("copy-doc").label = self.tr("Copiar")
+        self.w("edit-doc").label = self.tr("Editar")
         self.w("copy-terminal").label = self.tr("Copiar vista")
         self.w("paste-terminal").label = self.tr("Pegar")
         self.w("copy-terminal").display = free or not self.w("center").has_class("narrow")
@@ -397,7 +399,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         hint = "A Carpeta  C Clonar  S Recientes" if home else (
             "F6 Ampliar" if self.agent else "N Crear   M Modificar   D Desarrollar")
         if not home and not self.agent and width < 110:
-            hint = "N · M · D" if width < 96 else "N Crear  M Editar  D Desarrollar"
+            hint = "N · M · D" if width < 96 else "N Crear  M Modificar  D Desarrollar"
         if not home and not self.agent and not self.current and not any(s.kind == "specs" for s in self.items):
             hint = "R Revisar   N Crear"
         if not home and not self.agent and specs.read_only(self.project, self.items):
@@ -738,6 +740,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.render_trail(item)
         self.render_tasks(item)
         if not item:
+            self.w("edit-doc").display = False
             self.change("summary", Text(self.tr("Esperando especificación…" if self.agent else "Sin selección"), self.tones["muted"]))
             return
         total = len(item.tasks)
@@ -778,7 +781,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.w("branch").display = bool(item.branch) or not narrow
         label = "⑂ " + (item.branch or self.tr("Sin rama propia"))
         self.change("branch", "⑂ —" if not item.branch and self.w("center").has_class("narrow") else label)
-        path = self.branches[item.branch].folder if item.branch else self.project
+        path = self.document_root(item)
         self.w("branch").tooltip = Text(label + "\n" + str(path))
         for button in ("upload", "make-branch", "pull-request"):
             self.w(button).disabled = self.busy
@@ -794,6 +797,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         button.tooltip = self.tr("La comprobación no modifica tus archivos.")
         docs = item.documents()
         self.show(docs=bool(docs), prev=len(docs) > 1, next=len(docs) > 1)
+        file = None
         if docs:
             self.doc %= len(docs)
             label, file = docs[self.doc]
@@ -801,9 +805,44 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             content = item.content(file)
         else:
             content = "_Waiting for OpenSpec documents…_" if self.prefs.language == "en" else "_Esperando los documentos de OpenSpec…_"
-        if self.last.get("markdown") != (item.key, self.doc, content):
+        self.w("edit-doc").display = not locked and item.editable(path, file, documents=docs)
+        if self.last.get("markdown") != (item.key, file, content):
             self.w("body").show_markdown(content)
-            self.last["markdown"] = (item.key, self.doc, content)
+            self.last["markdown"] = (item.key, file, content)
+
+    def document_root(self, item):
+        return self.branches[item.branch].folder if item.branch else self.project
+
+    def check_action(self, action, parameters):
+        # Priority bindings run before Textual's modal key handling.
+        if self.screen_stack and isinstance(self.screen, MarkdownEditor):
+            return action in ("copy_selection", "select_field", "system_paste", "focus_next", "focus_previous")
+        return super().check_action(action, parameters)
+
+    def edit_document(self):
+        item = self.current
+        if not item or self.agent or len(self.screen_stack) != 1 or not self.w("edit-doc").display:
+            return
+        key, path, _ = self.last["markdown"]
+        if item.key != key or not path:
+            return
+        try:
+            document = specs.MarkdownFile.load(item, self.document_root(item), path)
+        except (OSError, UnicodeError):
+            self.notify(self.tr("No se pudo leer el archivo. Comprueba los permisos y la codificación UTF-8."),
+                        severity="error")
+            return
+
+        def return_to_reader(_):
+            self.key = key
+            self.poll()
+            if self.current and self.key == key:
+                docs = self.current.documents()
+                self.doc = next((i for i, (_, file) in enumerate(docs) if file == path), 0)
+                self.render_specs(self.current)
+                self.w("reader").focus()
+
+        self.push_screen(MarkdownEditor(document, item.kind == "specs"), return_to_reader)
 
     def show_dashboard(self):
         self.next_history = 0
@@ -1142,9 +1181,16 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 self.action_cycle(-1 if id == "prev-tab" else 1)
             case "history-filter":
                 self.cycle_history()
+            case "edit-doc":
+                self.edit_document()
             case "copy-doc":
                 if self.current and self.w("body").source:
-                    self.copy_to_clipboard(self.w("body").source)
+                    key, path, preview = self.last["markdown"]
+                    if path and key == self.current.key:
+                        try:
+                            self.copy_to_clipboard(self.current.copy_source(path, preview))
+                        except OSError:
+                            self.notify(self.tr("No se pudo leer el archivo completo."), severity="error")
             case "copy-terminal" | "copy-shell":
                 console = self.bottom if id == "copy-shell" else self.terminal
                 self.copy_to_clipboard(str(console.content).rstrip())

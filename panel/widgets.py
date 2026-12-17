@@ -16,6 +16,7 @@ from textual.message import Message
 from textual.keys import key_to_character
 
 from .attachments import Attachment, read_clipboard
+from .specs import DocumentConflict
 
 def short(path):
     try:
@@ -254,6 +255,80 @@ class NewSpec(ModalScreen[tuple]):
                 await self.action_clipboard()
             case "cancel":
                 self.action_cancel()
+
+
+class MarkdownEditor(ModalScreen):
+    BINDINGS = [
+        Binding("escape,ctrl+w,ctrl+q,f10", "cancel", "Cancelar", priority=True),
+        Binding("ctrl+s", "save", "Guardar", priority=True),
+    ]
+
+    def __init__(self, document, current):
+        super().__init__()
+        self.document = document
+        self.current = current
+
+    def compose(self):
+        tr = self.app.tr
+        with Vertical(classes="dialog", id="markdown-editor"):
+            yield Static(tr("Editar especificación vigente" if self.current else "Editar Markdown"),
+                         classes="heading")
+            yield Static(str(self.document.path.relative_to(self.document.root)), markup=False, id="markdown-path")
+            yield TextArea(self.document.text, id="markdown-source", highlight_cursor_line=False)
+            yield Static(tr("Ctrl+S guardar · Esc cancelar"), id="markdown-status")
+            with Horizontal(classes="row", id="markdown-actions"):
+                yield Button(tr("Cancelar"), id="cancel")
+                yield Button(tr("Guardar"), id="save", classes="cta")
+            with Horizontal(classes="row", id="markdown-confirm"):
+                yield Button(tr("Seguir editando"), id="continue")
+                yield Button(tr("Descartar cambios"), id="discard")
+
+    def on_mount(self):
+        self.query_one(TextArea).focus()
+
+    def action_save(self):
+        if self.has_class("confirming"):
+            return
+        self.app.poll()
+        item = self.app.current
+        try:
+            root = self.app.document_root(item) if item else None
+            self.document.save(item, root, self.query_one(TextArea).text)
+        except (DocumentConflict, UnicodeError):
+            message = "El archivo ha cambiado. Copia tu borrador antes de descartarlo."
+        except FileNotFoundError:
+            message = "El archivo ya no existe."
+        except PermissionError:
+            message = "No se puede escribir en esta ruta. Comprueba los permisos."
+        except OSError:
+            message = "Error al escribir el archivo. Comprueba el espacio disponible."
+        else:
+            self.dismiss()
+            return
+        self.query_one("#markdown-status", Static).update(self.app.tr(message))
+        self.query_one(TextArea).focus()
+
+    def action_cancel(self):
+        editor = self.query_one(TextArea)
+        if self.has_class("confirming"):
+            self.remove_class("confirming")
+            editor.read_only = False
+            editor.focus()
+        elif editor.text == self.document.text:
+            self.dismiss()
+        else:
+            editor.read_only = True
+            self.add_class("confirming")
+            self.call_after_refresh(self.query_one("#continue").focus)
+
+    def on_button_pressed(self, event):
+        event.stop()
+        if event.button.id == "save":
+            self.action_save()
+        elif event.button.id == "discard":
+            self.dismiss()
+        else:
+            self.action_cancel()
 
 
 class Map(Static):

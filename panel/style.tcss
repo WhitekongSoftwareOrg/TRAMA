@@ -100,6 +100,8 @@ OptionList:focus > .option-list--option-highlighted { background: $selected-row;
 #center.narrow #make-branch { width: 10; }
 #docs { background: $card; }
 #docs Button, #tools Button { width: auto; padding: 0 1; }
+#docs #prev, #docs #next { min-width: 3; }
+#center.narrow #docs Button { padding: 0; }
 #document { content-align: center middle; color: $muted; }
 #reader { height: 1fr; scrollbar-size: 1 1; }
 #body { padding: 0 1 1 0; }
@@ -172,6 +174,15 @@ ModalScreen { align: center middle; background: $ink 70%; }
 #port-filter #all-ports { width: 2fr; }
 #port-filter Button.selected { color: $accent; background: $glow; }
 #new-spec { height: 26; width: 97; padding: 0 2; }
+#markdown-editor { height: 95%; width: 104; padding: 0 1; }
+#markdown-path { color: $muted; margin-bottom: 1; }
+#markdown-source { height: 1fr; background: $ink; border: round $line; }
+#markdown-source:focus { border: round $primary; }
+#markdown-status { color: $muted; }
+#markdown-editor .row { margin-top: 0; }
+#markdown-confirm, MarkdownEditor.confirming #markdown-actions,
+MarkdownEditor.confirming #markdown-status { display: none; }
+MarkdownEditor.confirming #markdown-confirm { display: block; }
 #new-spec .row { align: center middle; }
 #new-spec.small .row {
     height: 6; layout: grid; grid-size: 2 2; grid-columns: 1fr 1fr;

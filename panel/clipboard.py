@@ -93,4 +93,7 @@ class Clipboard:
             target.paste(text)
             return
         target.focus()
-        target.post_message(events.Paste(text))
+        # A synthetic paste must not bubble to App and get forwarded a second time.
+        paste = events.Paste(text)
+        paste.stop()
+        target.post_message(paste)
