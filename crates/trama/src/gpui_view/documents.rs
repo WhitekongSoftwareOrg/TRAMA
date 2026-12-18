@@ -148,14 +148,7 @@ impl Desktop {
     }
 
     pub(super) fn free_session(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        match crate::sessions::Picker::new(
-            &self.workspace,
-            self.current.filter(|_| {
-                self.terminal
-                    .as_ref()
-                    .is_none_or(|t| !self.desk.free.contains(&t.name))
-            }),
-        ) {
+        match crate::sessions::Picker::new(&self.workspace, self.current) {
             Ok(picker) => {
                 w.set_window_title(picker.title());
                 self.free_focus = w.focused(cx);
