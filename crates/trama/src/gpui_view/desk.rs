@@ -30,8 +30,12 @@ pub(super) struct Desk {
     pub(super) shells: Vec<(String, Shell)>,
     pub(super) selected: Option<usize>,
     tree: Option<crate::explorer::Explorer>,
-    pub(super) update: Option<JoinHandle<String>>,
-    status: String,
+    pub(super) update: Option<JoinHandle<(String, String, bool)>>,
+    pub(super) due: Option<std::time::Instant>,
+    applying: bool,
+    pub(super) branch: String,
+    pub(super) status: String,
+    review: bool,
     pub(super) order: Vec<tabs::Tab>,
     pub(super) panels: HashMap<tabs::Tab, Box<documents::Dialog>>,
     pub(super) panel: Option<tabs::Tab>,
@@ -136,47 +140,88 @@ impl Desk {
 impl Desktop {
     pub(super) fn poll_updates(&mut self) -> bool {
         let mut changed = false;
-        for ((id, _), d) in &mut self.desk.items {
+        for (owner, d) in &mut self.desk.items {
             if d.update.as_ref().is_some_and(JoinHandle::is_finished) {
-                d.status = d
+                (d.branch, d.status, d.review) = d
                     .update
                     .take()
                     .unwrap()
                     .join()
-                    .unwrap_or_else(|_| "Git".into());
-                for p in &self.workspace.tabs {
-                    if p.borrow().id == *id {
-                        p.borrow_mut().reload()
+                    .unwrap_or_else(|_| (String::new(), "⚠ Git".into(), false));
+                d.review &= d.applying && self.desk.active.as_ref() == Some(owner);
+                if d.applying {
+                    d.applying = false;
+                    for p in &self.workspace.tabs {
+                        if p.borrow().id == owner.0 {
+                            let mut tab = p.borrow_mut();
+                            tab.reload();
+                            tab.refresh_files();
+                        }
                     }
                 }
                 changed = true
             }
         }
+        if let Some(i) = self.current {
+            let p = self.workspace.tabs[i].borrow();
+            if p.is_project()
+                && !p.files.original
+                && p.worktree().is_some()
+                && self.desk.files_expanded(&p)
+                && self.desk.current().is_some_and(|d| {
+                    d.update.is_none() && d.due.is_none_or(|t| t <= std::time::Instant::now())
+                })
+            {
+                drop(p);
+                self.check_spec(i, false);
+                changed = true;
+            }
+        }
         changed
     }
-    pub(super) fn advance_spec(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(super) fn check_spec(&mut self, i: usize, apply: bool) {
         let p = self.workspace.tabs[i].borrow();
+        let Some(tree) = p.worktree().map(PathBuf::from) else {
+            return;
+        };
         let d = self.desk.items.entry(key(&p)).or_default();
-        if d.update.is_some() || p.worktree().is_none() {
+        if d.update.is_some() {
             return;
         }
-        let en = p.english;
-        match crate::differences::Context::load(&p) {
-            Ok(target) if !target.branch.is_empty() => {
-                d.status = "Git …".into();
-                d.update = Some(std::thread::spawn(move || {
-                    match crate::base::update_spec(&target.tree, &target.branch, en) {
-                        Ok(()) => format!("{} ✓", target.branch),
-                        Err(e) => format!("{} · {e}", target.branch),
-                    }
-                }))
-            }
-            Err(e) => d.status = e.to_string(),
-            _ => (),
-        }
-        cx.notify()
+        let (project, db, en) = (p.path.clone(), p.database.clone(), p.english);
+        d.applying = apply;
+        d.due = Some(std::time::Instant::now() + Duration::from_secs(60));
+        d.status = "…".into();
+        let expected = d.branch.clone();
+        d.update = Some(std::thread::spawn(move || {
+            let ctx = match crate::differences::Context::from_paths(&project, &db, Some(&tree)) {
+                Ok(ctx) if !ctx.branch.is_empty() => ctx,
+                _ => return (String::new(), "⚠ Git · HEAD".into(), false),
+            };
+            let (status, review) =
+                crate::base::sync_spec(&ctx, en, apply && ctx.branch == expected)
+                    .unwrap_or_else(|e| (format!("⚠ {e}"), false));
+            let review = review && ctx.branch == expected;
+            (ctx.branch, status, review)
+        }));
     }
     pub(super) fn prepare(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(d) = self
+            .desk
+            .items
+            .get_mut(&key(&self.workspace.tabs[i].borrow()))
+            && std::mem::take(&mut d.review)
+            && self.dialog.is_none()
+            && self.prefs.is_none()
+            && self.shortcuts.is_none()
+        {
+            // Defer until the project borrow used to find the desk has ended.
+            cx.defer_in(w, move |this, w, cx| {
+                if this.current == Some(i) && this.dialog.is_none() {
+                    this.document_action("publish", w, cx);
+                }
+            });
+        }
         if self.search.is_none() {
             self.find(w, cx);
             self.focus.focus(w, cx);
@@ -388,9 +433,6 @@ impl Desktop {
                             })),
                     ),
             );
-        }
-        if !d.status.is_empty() {
-            out = out.child(kicker(d.status.clone()).px_3())
         }
         out
     }

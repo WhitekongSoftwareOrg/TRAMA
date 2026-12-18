@@ -32,7 +32,6 @@ impl Desktop {
     }
     pub(super) fn selection_actions(
         &self,
-        i: usize,
         p: &crate::workspace::Project,
         available: f32,
         cx: &mut Context<Self>,
@@ -40,10 +39,6 @@ impl Desktop {
         let c = &p.catalog;
         let mut bar = row().gap_1();
         let actions = [
-            ("update", p.tr("Actualizar Git", "Update Git"), true),
-            ("diff", p.tr("Diferencias", "Differences"), true),
-            ("publish", p.tr("Subir", "Push"), p.worktree().is_some()),
-            ("pr", "PR", p.worktree().is_some()),
             (
                 "d",
                 p.tr("Desarrollar", "Develop"),
@@ -94,12 +89,8 @@ impl Desktop {
                 bar = bar.child(
                     action_button(k)
                         .icon(hero(match k {
-                            "update" => "arrow-path",
-                            "diff" => "arrows-right-left",
                             "terminal" => "command-line",
                             "r" => "magnifying-glass",
-                            "publish" => "cloud-arrow-up",
-                            "pr" => "share",
                             "d" => "play",
                             "p" => "pencil-square",
                             "agent" => "plus",
@@ -113,12 +104,6 @@ impl Desktop {
                                 && self.desk.current().is_some_and(|d| d.development.is_some()),
                             |b| b.disabled(true).cursor_default(),
                         )
-                        .when(
-                            k == "update"
-                                && (p.worktree().is_none()
-                                    || self.desk.current().is_some_and(|d| d.update.is_some())),
-                            |b| b.disabled(true).cursor_default(),
-                        )
                         .when(available < 440., |b| b.small())
                         .when(
                             available >= labelled_width || (k == "d" && available >= 500.),
@@ -128,7 +113,6 @@ impl Desktop {
                             b.accessibility_label(label).tooltip(label)
                         })
                         .on_click(cx.listener(move |this, _, w, cx| match k {
-                            "update" => this.advance_spec(i, cx),
                             "terminal" => this.toggle(w, cx),
                             _ => this.document_action(k, w, cx),
                         })),
@@ -188,6 +172,27 @@ impl Desktop {
                     cx.notify()
                 })),
         );
+        let status = &p.base.status;
+        if !status.is_empty() {
+            let label = p.tr("Sincronizar rama base", "Sync base branch");
+            indicator = indicator.child(
+                action_button("sync-base")
+                    .ghost()
+                    .compact()
+                    .small()
+                    .icon(hero("arrow-path"))
+                    .child(div().max_w(px(112.)).truncate().child(status.clone()))
+                    .tooltip(format!("{label} · {branch} · {status}"))
+                    .accessibility_label(label)
+                    .disabled(status == "…")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let mut tab = this.workspace.tabs[i].borrow_mut();
+                        let p = &mut *tab;
+                        p.base.synchronize(&p.path, &p.database, p.english);
+                        cx.notify()
+                    })),
+            );
+        }
         if let Some(bases) = &self.desk.bases {
             let mut menu = col().id("bases").max_h(px(165.)).overflow_y_scroll();
             if !p.base.status.is_empty() {

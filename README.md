@@ -18,7 +18,7 @@
   <a href="openspec/README.md">OpenSpec de Trama</a>
 </p>
 
-**Trama 1.0.6** abre una ventana nativa de Linux con Rust y GPUI Kit. Tras instalarla, busca **Trama** en el menú de aplicaciones. El botón **Atajos** reúne las combinaciones de teclado. La [nota de versión](migration/1.0.6.md) explica cómo borrar una especificación, revisar el aviso de publicación en main y conservar el desarrollo. La comprobación de paridad sigue abierta.
+**Trama 1.0.7** abre una ventana nativa de Linux con Rust y GPUI Kit. Tras instalarla, busca **Trama** en el menú de aplicaciones. El botón **Atajos** reúne las combinaciones de teclado. La [nota de versión](migration/1.0.7.md) explica cómo sincronizar la rama de una especificación y la base del proyecto. La comprobación de paridad sigue abierta.
 
 ![Trama con la propuesta de reserva de butacas, su rama Git y tres de cinco tareas completadas](docs/especificacion.png)
 
@@ -291,7 +291,7 @@ Cada cambio tiene una rama `spec/<nombre>-<id>` o `spec/<id>` y su propio direct
 ![Visor de diferencias de Lumbre con la reserva temporal de una butaca](docs/diff.png)
 
 - **Rama completa** compara con el commit de partida. **Sin commit** compara con el último commit de la rama. Sin rama propia, el visor muestra los cambios de todo el proyecto.
-- **Subir** permite revisar archivos y destino antes de confirmar. Trama evita el envío forzado. El estado de la rama indica modificaciones y diferencias respecto al remoto.
+- En **Archivos**, selecciona **Rama** y pulsa el nombre de la rama al pie del árbol para sincronizar. Si quedan archivos por confirmar, revisa la subida antes de publicar. A la derecha tienes **Diferencias** y **PR**. Para sincronizar la base del proyecto, pulsa **↻** en la barra inferior.
 - **Pull request** permite revisar destino, título y descripción. Trama reutiliza una solicitud abierta equivalente o crea una mediante la CLI del proveedor. En proveedores compatibles también ofrece el formulario web. La fusión queda a cargo del equipo.
 
 Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/manual.md#crear-ramas-y-pull-requests).

@@ -372,15 +372,31 @@ fn advance(root: &Path, b: &Target, tip: &str, en: bool) -> Result<()> {
     }
     Ok(())
 }
-fn sync(root: &Path, chosen: &str, apply: bool, en: bool, db: &Path) -> Result<String> {
-    if !inside(root) || optional(root, &["remote"]).is_empty() {
-        return Ok(String::new());
+#[derive(Clone, Copy, PartialEq)]
+enum Operation {
+    Check,
+    Download,
+    Sync,
+}
+
+fn transfer(
+    root: &Path,
+    b: &Target,
+    distance: (String, usize, usize),
+    op: Operation,
+    en: bool,
+) -> Result<String> {
+    let (tip, ahead, behind) = distance;
+    let unpublished = tip.is_empty();
+    if unpublished && op != Operation::Sync {
+        return Ok(if en { "↑ New" } else { "↑ Nueva" }.into());
     }
-    let b = resolve(root, chosen)?;
-    let (tip, ahead, behind) = fetch_distance(root, &b)?;
-    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    if selected(&conn, root)? != chosen || resolve(root, chosen)? != b {
-        return Err("Git · base".into());
+    if op == Operation::Check {
+        return Ok(if ahead == 0 && behind == 0 {
+            "✓".into()
+        } else {
+            format!("↑{ahead} ↓{behind}")
+        });
     }
     if ahead > 0 && behind > 0 {
         return Err(if en {
@@ -390,17 +406,74 @@ fn sync(root: &Path, chosen: &str, apply: bool, en: bool, db: &Path) -> Result<S
         }
         .into());
     }
-    if apply && behind > 0 {
-        advance(root, &b, &tip, en)?;
+    if behind > 0 {
+        advance(root, b, &tip, en)?;
+        return Ok("✓".into());
+    }
+    if (unpublished || ahead > 0) && op == Operation::Sync {
+        if !b.reference.starts_with("refs/heads/") {
+            return Err("Git · remote ref".into());
+        }
+        crate::publication::destination(root, &b.remote)?;
+        run(
+            root,
+            &[
+                "push",
+                "--no-follow-tags",
+                "--recurse-submodules=no",
+                "--",
+                &b.remote,
+                &format!("{}:{}", b.oid, b.source),
+            ],
+        )?;
         return Ok("✓".into());
     }
     Ok(format!("↑{ahead} ↓{behind}"))
+}
+
+fn distance(root: &Path, b: &Target) -> Result<(String, usize, usize)> {
+    match fetch_distance(root, b) {
+        Ok(d) => Ok(d),
+        Err(_)
+            if b.reference.starts_with("refs/heads/")
+                && run(root, &["ls-remote", "--refs", "--", &b.remote, &b.source])
+                    .is_ok_and(|s| s.is_empty()) =>
+        {
+            // A new branch has no upstream tip yet.
+            Ok((String::new(), 0, 0))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn sync(
+    root: &Path,
+    chosen: &str,
+    op: Operation,
+    en: bool,
+    db: &Path,
+    expected: &str,
+) -> Result<String> {
+    if !inside(root) || optional(root, &["remote"]).is_empty() {
+        return Ok(String::new());
+    }
+    let b = resolve(root, chosen)?;
+    if op == Operation::Sync && b.reference != expected {
+        return Err("Git · HEAD".into());
+    }
+    let counts = distance(root, &b)?;
+    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    if selected(&conn, root)? != chosen || resolve(root, chosen)? != b {
+        return Err("Git · base".into());
+    }
+    transfer(root, &b, counts, op, en)
 }
 #[derive(Default)]
 pub struct Monitor {
     selection: String,
     pub status: String,
-    job: Option<JoinHandle<String>>,
+    head: String,
+    job: Option<JoinHandle<(String, String)>>,
     due: Option<Instant>,
     applying: bool,
 }
@@ -417,7 +490,11 @@ impl Monitor {
     }
     pub fn branch_name(&self) -> &str {
         if self.selection.is_empty() {
-            "HEAD"
+            if self.head.is_empty() {
+                "HEAD"
+            } else {
+                git::short(&self.head)
+            }
         } else {
             git::short(&self.selection)
         }
@@ -426,7 +503,23 @@ impl Monitor {
         format!("{} {}", self.branch_name(), self.status)
     }
     pub fn poll(&mut self, path: &Path, db: &Path, en: bool, apply: bool) -> bool {
-        self.poll_with_result(path, db, en, apply, None)
+        self.poll_with_result(
+            path,
+            db,
+            en,
+            if apply {
+                Operation::Download
+            } else {
+                Operation::Check
+            },
+            None,
+        )
+    }
+    #[cfg(feature = "gpui")]
+    pub fn synchronize(&mut self, path: &Path, db: &Path, en: bool) {
+        if self.job.is_none() {
+            self.poll_with_result(path, db, en, Operation::Sync, None);
+        }
     }
     pub fn options(
         &mut self,
@@ -472,27 +565,28 @@ impl Monitor {
     ) -> bool {
         self.selection == reference
             && self.job.is_none()
-            && self.poll_with_result(root, db, en, true, Some(tx))
+            && self.poll_with_result(root, db, en, Operation::Download, Some(tx))
     }
     fn poll_with_result(
         &mut self,
         path: &Path,
         db: &Path,
         en: bool,
-        apply: bool,
+        op: Operation,
         tx: Option<std::sync::mpsc::Sender<bool>>,
     ) -> bool {
+        let apply = op != Operation::Check;
         if self.applying && apply {
             return false;
         }
         let mut changed = false;
         if self.job.as_ref().is_some_and(|t| t.is_finished()) {
-            self.status = self
+            (self.status, self.head) = self
                 .job
                 .take()
                 .unwrap()
                 .join()
-                .unwrap_or_else(|_| "Git".into());
+                .unwrap_or_else(|_| ("Git".into(), String::new()));
             self.applying = false;
             changed = true
         }
@@ -502,14 +596,20 @@ impl Monitor {
                 return changed;
             }
             let (path, db, chosen) = (path.to_owned(), db.to_owned(), self.selection.clone());
+            let expected = if chosen.is_empty() {
+                self.head.clone()
+            } else {
+                chosen.clone()
+            };
             self.applying = apply;
             self.job = std::thread::Builder::new()
                 .spawn(move || {
-                    let outcome = sync(&path, &chosen, apply, en, &db);
+                    let head = git::current(&path).unwrap_or_default();
+                    let outcome = sync(&path, &chosen, op, en, &db, &expected);
                     if let Some(tx) = tx {
                         let _ = tx.send(outcome.as_ref().is_ok_and(|s| !s.is_empty()));
                     }
-                    outcome.unwrap_or_else(|e| format!("⚠ {e}"))
+                    (outcome.unwrap_or_else(|e| format!("⚠ {e}")), head)
                 })
                 .ok();
             if self.job.is_none() {
@@ -563,7 +663,13 @@ fn fetch_distance(root: &Path, b: &Target) -> Result<(String, usize, usize)> {
 }
 
 #[cfg(feature = "gpui")]
-pub fn update_spec(tree: &Path, branch: &str, en: bool) -> Result<()> {
+pub fn sync_spec(
+    ctx: &crate::differences::Context,
+    en: bool,
+    apply: bool,
+) -> Result<(String, bool)> {
+    let tree = ctx.tree.as_path();
+    let branch = &ctx.branch;
     let reference = format!("refs/heads/{branch}");
     let target = || -> Result<Target> {
         if git::current(tree).as_ref() != Some(&reference) || tree.canonicalize()? != tree {
@@ -572,20 +678,97 @@ pub fn update_spec(tree: &Path, branch: &str, en: bool) -> Result<()> {
         resolve_target(tree, &reference, true)
     };
     let b = target()?;
-    let (tip, ahead, behind) = fetch_distance(tree, &b)?;
+    let counts = distance(tree, &b)?;
     if target()? != b {
         return Err("Git · HEAD".into());
     }
-    if behind > 0 {
-        if ahead > 0 {
-            return Err(if en {
-                "Divergent histories"
-            } else {
-                "Historiales divergentes"
-            }
-            .into());
-        }
-        advance(tree, &b, &tip, en)?;
+    let dirty = run(
+        tree,
+        &["status", "--porcelain=v1", "--no-renames", "-z", "-uall"],
+    )?
+    .split_terminator('\0')
+    .filter_map(|row| row.get(3..))
+    .any(|path| ctx.include(Path::new(path)));
+    let review = dirty && counts.2 == 0;
+    let op = if apply && !review {
+        Operation::Sync
+    } else {
+        Operation::Check
+    };
+    let mut status = transfer(tree, &b, counts, op, en)?;
+    if dirty {
+        status.push_str(" *");
     }
-    Ok(())
+    Ok((status, review))
+}
+
+#[cfg(all(test, feature = "gpui"))]
+mod sync_tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn sync_project_and_spec_without_forcing_or_staging() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let app = root.join("app");
+        let remote = root.join("remote.git");
+        let db = root.join("test.db");
+        let conn = Connection::open(&db)?;
+        conn.execute_batch(
+            "CREATE TABLE project_bases(project,ref);
+            CREATE TABLE branches(name,tree,base,generated,seed,project,folder);",
+        )?;
+        run(root, &["init", "--bare", "-b", "main", "remote.git"])?;
+        run(root, &["init", "-b", "main", "app"])?;
+        let git = |args: &[&str]| run(&app, args);
+        git(&["config", "user.name", "Test"])?;
+        git(&["config", "user.email", "test@example.org"])?;
+        git(&["config", "commit.gpgsign", "false"])?;
+        git(&["remote", "add", "origin", remote.to_str().unwrap()])?;
+        let commit = |msg: &str| git(&["commit", "--allow-empty", "-m", msg]);
+        commit("base")?;
+        git(&["push", "origin", "main"])?;
+        commit("local")?;
+        let base = |op| sync(&app, "", op, true, &db, "refs/heads/main");
+        assert_eq!(base(Operation::Check)?, "↑1 ↓0");
+        assert_eq!(base(Operation::Download)?, "↑1 ↓0");
+        assert_eq!(base(Operation::Sync)?, "✓");
+        assert_eq!(base(Operation::Check)?, "✓");
+        git(&["reset", "--hard", "HEAD~1"])?;
+        fs::write(app.join("local"), "keep")?;
+        assert!(base(Operation::Sync).is_err());
+        fs::remove_file(app.join("local"))?;
+        assert_eq!(base(Operation::Sync)?, "✓");
+        let main = git(&["rev-parse", "HEAD"])?;
+        git(&["switch", "-c", "spec/test"])?;
+        assert!(base(Operation::Sync).is_err());
+        conn.execute(
+            "INSERT INTO branches VALUES('spec/test',?1,?2,'[]','[]',?1,?1)",
+            params![app.to_str(), main],
+        )?;
+        let ctx = crate::differences::Context::from_paths(&app, &db, Some(&app))?;
+        let spec = |apply| sync_spec(&ctx, true, apply);
+        commit("new")?;
+        assert!(spec(false)?.0.starts_with('↑'));
+        assert!(run(&remote, &["rev-parse", "spec/test"]).is_err());
+        assert_eq!(spec(true)?.0, "✓");
+        fs::write(app.join("local"), "keep")?;
+        assert!(spec(true)?.1);
+        assert_eq!(git(&["status", "--porcelain"])?, "?? local");
+        fs::remove_file(app.join("local"))?;
+        commit("next")?;
+        assert_eq!(spec(false)?.0, "↑1 ↓0");
+        assert_eq!(spec(true)?.0, "✓");
+        git(&["reset", "--hard", "HEAD~1"])?;
+        assert_eq!(spec(false)?.0, "↑0 ↓1");
+        assert_eq!(spec(true)?.0, "✓");
+        git(&["reset", "--hard", "HEAD~1"])?;
+        commit("divergent")?;
+        assert_eq!(spec(false)?.0, "↑1 ↓1");
+        assert!(spec(true).is_err());
+        assert_eq!(run(&remote, &["rev-parse", "main"])?, main);
+        assert_eq!(spec(false)?.0, "↑1 ↓1");
+        Ok(())
+    }
 }

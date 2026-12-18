@@ -903,6 +903,8 @@ esac
 
     def test_spec_update(self):
         t = self.route
+        (t.home/"count").write_text("0 1")
+        (t.home/"status").write_text("")
         child, xdo, click, title = self.managed_desktop(r"""
  'symbolic-ref -q HEAD') echo refs/heads/spec/azul;;
  'remote') echo origin;;
@@ -914,6 +916,7 @@ esac
  'fetch --no-tags --no-prune --no-write-fetch-head --no-recurse-submodules --refmap= -- origin refs/heads/spec/azul:'*) exit 0;;
  'update-ref -d refs/trama/fetch/'*) exit 0;;
  'rev-list --left-right --count '*) cat "$HOME/count";;
+ 'status --porcelain=v1 '*) exit 0;;
  'status --porcelain '*) cat "$HOME/status";;
  '-c submodule.recurse=false merge --ff-only --no-squash --no-autostash --no-overwrite-ignore '*) echo "$root $*" >>"$HOME/merge";;
  'for-each-ref '*) printf 'refs/heads/main\t\nrefs/heads/develop\t\n';;
@@ -922,28 +925,37 @@ esac
         for count, status in [("1 1",""),("0 1"," M local.md"),("0 1","")]:
             (t.home/"count").write_text(count)
             (t.home/"status").write_text(status)
-            click(372,107)
+            click(385,696)
             time.sleep(.45)
             if count=="1 1" or status:
                 self.assertFalse(result.exists())
         self.assertEqual(result.read_text().splitlines(),[f"{t.first} -c submodule.recurse=false merge --ff-only --no-squash --no-autostash --no-overwrite-ignore " + "2".zfill(40)])
         calls = (t.home/"calls").read_text().splitlines()
         fetches = [line for line in calls if " fetch " in line]
-        self.assertEqual(len(fetches),3)
+        self.assertEqual(len(fetches),4)  # Initial background fetch and three clicks
         self.assertTrue(all(line.startswith(str(t.first)+" ") and "refs/heads/spec/azul:" in line for line in fetches))
         self.assertFalse(any("refs/heads/main" in line for line in calls))
         win=xdo("getwindowfocus")
         def activity_row():
             # La sombra del menú cambia el fondo, pero el título debe seguir en su sitio.
-            data=subprocess.check_output(["import","-window",win,"-crop","95x22+12+274","-depth","8","rgb:-"])
+            data=subprocess.check_output(["import","-window",win,"-crop","95x22+12+220","-depth","8","rgb:-"])
             return [n for n,channel in enumerate(data[1::3]) if channel>150]
         original=activity_row()
-        click(126,114)
+        def footer():
+            return subprocess.check_output(["import","-window",win,"-crop","223x22+326+685","-depth","8","rgb:-"])
+        xdo("mousemove","--window",win,"495","109")
+        time.sleep(.25)
+        branch = footer()
+        click(495,109)
+        self.assertNotEqual(branch,footer())
+        click(495,109)
+        self.assertEqual(branch,footer())
+        click(55,726)
         self.assertGreater(len(original),15)
         after=activity_row()
         self.assertGreater(len(after),15)
         self.assertAlmostEqual(sum(after)/len(after),sum(original)/len(original),delta=45)
-        click(100,215)
+        click(150,698)
         with closing(sqlite3.connect(t.home/"data/trama/trama.db")) as db:
             self.assertEqual(db.execute("SELECT ref FROM project_bases WHERE project=?",[str(t.second)]).fetchone(),("refs/heads/develop",))
         xdo("key","F10")

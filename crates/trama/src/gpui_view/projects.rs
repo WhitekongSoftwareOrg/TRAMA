@@ -156,7 +156,7 @@ impl Desktop {
             .on_click(cx.listener(move |this, _, w, cx| this.set_files_visible(!expanded, w, cx)))
     }
     pub(super) fn explorer(&self, i: usize, p: &Project, cx: &mut Context<Self>) -> Div {
-        let mut tools = row()
+        let tools = row()
             .gap_1()
             .px_1()
             .py_2()
@@ -169,33 +169,33 @@ impl Desktop {
             );
         let managed = p.worktree().is_some();
         let original = !managed || p.files.original;
-        for root in [false, true] {
-            tools = tools.child(
-                action_button(if root { "project" } else { "worktree" })
-                    .compact()
+        let side = |label: &'static str, active: bool| {
+            div()
+                .text_xs()
+                .when(!active, |v| v.text_color(rgb(MUTED)))
+                .when(active, |v| v.font_weight(FontWeight::SEMIBOLD))
+                .child(label)
+        };
+        let tools = tools
+            .child(side(p.tr("Rama", "Branch"), !original))
+            .child(
+                gpui_kit::component::switch::Switch::new("files-root")
                     .small()
-                    .label(if root {
-                        p.tr("Proyecto", "Project")
-                    } else {
-                        p.tr("Rama", "Branch")
-                    })
-                    .when(root != original, |b| b.ghost())
-                    .when(root == original, |b| {
-                        b.bg(self.selection()).border_color(rgb(self.palette().2))
-                    })
-                    .when(!root && !managed, |b| b.disabled(true).cursor_default())
-                    .on_click(cx.listener(move |this, _, w, cx| {
+                    .checked(original)
+                    .disabled(!managed)
+                    .accessibility_label(p.tr("Mostrar proyecto", "Show project"))
+                    .on_change(cx.listener(move |this, root: &bool, w, cx| {
                         let mut tab = this.workspace.tabs[i].borrow_mut();
-                        if root || tab.worktree().is_some() {
-                            tab.files.original = root;
+                        if *root || tab.worktree().is_some() {
+                            tab.files.original = *root;
                             this.desk.tree_focus = true;
                             tab.refresh_files();
                             this.focus.focus(w, cx);
                             cx.notify();
                         }
                     })),
-            );
-        }
+            )
+            .child(side(p.tr("Proyecto", "Project"), original));
         use gpui_kit::component::{
             list::ListItem,
             tree::{TreeItem, tree},
@@ -303,13 +303,71 @@ impl Desktop {
             .min_h_0()
             .child(tools.id("file-tools").overflow_x_scroll())
             .child(div().flex_1().min_h_0().p_2().child(list.size_full()))
+            .when(!files.error.is_empty(), |v| {
+                v.child(kicker(files.error.clone()).px_3().py_2())
+            })
+            .when(!original, |v| v.child(self.branch_footer(i, p, cx)))
+    }
+    fn branch_footer(&self, i: usize, p: &Project, cx: &mut Context<Self>) -> Div {
+        let d = self.desk.current();
+        let branch = d
+            .map(|d| d.branch.as_str())
+            .filter(|s| !s.is_empty())
+            .or_else(|| p.catalog.current()?.git.as_ref().map(|g| g.name.as_str()))
+            .unwrap_or("Git");
+        let status = d.map_or("…", |d| d.status.as_str());
+        let busy = d.is_none_or(|d| d.update.is_some());
+        let label = p.tr("Sincronizar", "Sync");
+        let mut footer = row()
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(rgb(EDGE))
+            .p_1()
             .child(
-                row()
-                    .px_3()
-                    .py_2()
-                    .gap_2()
-                    .child(kicker(files.error.clone())),
-            )
+                action_button("sync-spec")
+                    .small()
+                    .compact()
+                    .ghost()
+                    .flex_1()
+                    .min_w_0()
+                    .accessibility_label(format!("{label} {branch}"))
+                    .tooltip(format!("{label} · {branch} · {status}"))
+                    .disabled(busy)
+                    .child(
+                        row()
+                            .w_full()
+                            .min_w_0()
+                            .gap_1()
+                            .text_xs()
+                            .child(hero("git-branch").small())
+                            .child(div().min_w_0().flex_1().truncate().child(branch.to_owned()))
+                            .child(div().max_w(px(66.)).truncate().child(status.to_owned())),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.check_spec(i, true);
+                        cx.notify()
+                    })),
+            );
+        for (key, label, icon) in [
+            (
+                "diff",
+                p.tr("Diferencias", "Differences"),
+                "arrows-right-left",
+            ),
+            ("pr", "PR", "share"),
+        ] {
+            footer = footer.child(
+                action_button(key)
+                    .small()
+                    .compact()
+                    .ghost()
+                    .icon(hero(icon))
+                    .tooltip(label)
+                    .accessibility_label(label)
+                    .on_click(cx.listener(move |this, _, w, cx| this.document_action(key, w, cx))),
+            );
+        }
+        footer
     }
     pub(super) fn open_entry(
         &mut self,

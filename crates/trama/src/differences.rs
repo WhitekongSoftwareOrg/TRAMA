@@ -43,7 +43,10 @@ pub(crate) struct Context {
 }
 impl Context {
     pub fn load(p: &Project) -> Result<Self> {
-        let root = p.worktree().unwrap_or(&p.path);
+        Self::from_paths(&p.path, &p.database, p.worktree())
+    }
+    pub fn from_paths(project: &Path, database: &Path, worktree: Option<&Path>) -> Result<Self> {
+        let root = worktree.unwrap_or(project);
         let tree = PathBuf::from(read(root, &["rev-parse", "--show-toplevel"])?);
         if !root.starts_with(&tree) || tree.canonicalize()? != tree {
             return Err("Git · path".into());
@@ -55,9 +58,9 @@ impl Context {
             generated: vec![],
             seed: vec![],
         };
-        if p.worktree().is_some() {
-            let db = Connection::open_with_flags(&p.database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-            let (name,tree,base,generated,seed):(String,String,String,String,String)=db.query_row("SELECT name,tree,coalesce(base,''),coalesce(generated,'[]'),coalesce(seed,'[]') FROM branches WHERE project=? AND folder=?",rusqlite::params![p.path.to_str(),root.to_str()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
+        if worktree.is_some() {
+            let db = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            let (name,tree,base,generated,seed):(String,String,String,String,String)=db.query_row("SELECT name,tree,coalesce(base,''),coalesce(generated,'[]'),coalesce(seed,'[]') FROM branches WHERE project=? AND folder=?",rusqlite::params![project.to_str(),root.to_str()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?)))?;
             if c.tree != Path::new(&tree)
                 || !name.starts_with("spec/")
                 || read(root, &["branch", "--show-current"])? != name

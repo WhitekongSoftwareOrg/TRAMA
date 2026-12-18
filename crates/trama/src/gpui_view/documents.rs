@@ -489,6 +489,9 @@ impl Desktop {
                 ("escape" | "f10", _) => true,
                 ("s", true) => {
                     panel.confirm(&self.workspace.tabs[self.current.unwrap()].borrow());
+                    if let Some(d) = self.desk.current_mut() {
+                        d.due = None;
+                    }
                     false
                 }
                 ("c", true) => {

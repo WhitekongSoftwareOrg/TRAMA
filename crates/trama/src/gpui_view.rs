@@ -1197,7 +1197,7 @@ impl Desktop {
             };
             let available =
                 f32::from(w.viewport_size().width) - activity - files - widths.right - 24.;
-            reader = reader.child(self.selection_actions(i, &project, available, cx))
+            reader = reader.child(self.selection_actions(&project, available, cx))
         }
         if let Some(entry) = c.current() {
             let nav = TabBar::new("docnav")
