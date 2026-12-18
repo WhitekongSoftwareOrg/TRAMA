@@ -568,13 +568,21 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
         app = self.app()
         async with app.run_test(size=(120, 34)) as pilot:
             app.open_project(self.project)
-            await pilot.click("#changes")
+            await pilot.pause()
+            self.assertTrue(await pilot.click("#changes"))
+            self.assertEqual(app.category, "changes")
             app.select("changes/exportar")
             self.assertEqual(app.current.state(), "En revisión")
             with patch.object(app, "notify") as notify:
                 self.assertTrue(await pilot.click("#complete"))
                 await app.workers.wait_for_complete()
                 self.assertIn("Cambio archivado.", notify.call_args.args[0])
+            self.assertEqual(app.category, "changes")
+            self.assertEqual([s.key for s in app.listed], ["changes/otro"])
+            self.assertEqual(app.current.key, "changes/otro")
+            self.assertEqual(len(app.w("map").states), 1)
+            await pilot.click("#all")
+            app.select(next(s.key for s in app.listed if s.kind == "archive"))
             check_catalog(app)
             key = app.current.key
             await pilot.click("#base")
@@ -585,6 +593,53 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             again.open_project(self.project)
             again.select(key)
             check_catalog(again)
+
+    async def test_archives_excluded_from_all_change_filters(self):
+        write_change(self.project, "sala")
+        write_change(self.project, "archive/2026-12-18-sala")
+        items = specs.scan(self.project) + [specs.Spec("draft", "borrador", self.project)]
+        app = self.app()
+        with patch.object(app.store, "catalog", return_value=items), \
+                patch.object(app, "matches_change", return_value=True):
+            async with app.run_test(size=(120, 34)):
+                app.open_project(self.project)
+                for status in app.change_filters:
+                    app.filter_catalog("changes", status)
+                    self.assertEqual([s.key for s in app.listed], ["changes/sala", "draft/borrador"])
+                    self.assertEqual(len(app.w("map").states), 2)
+                app.filter_catalog("all", query="sala")
+                self.assertEqual({s.kind for s in app.listed}, {"changes", "archive"})
+
+    async def test_last_change_archived(self):
+        folder = write_change(self.project, "filtrar-cambios-por-estado")
+        (folder / "tasks.md").write_text("- [x] Filtrar")
+        current = self.project / "openspec/specs/catalogo-openspec"
+        current.mkdir(parents=True)
+        (current / "spec.md").write_text("# Catálogo")
+        app = self.app()
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause()
+            self.assertTrue(await pilot.click("#changes"))
+            self.assertEqual(app.category, "changes")
+            self.assertEqual(app.current.state(), "En revisión")
+            archived = folder.parent / "archive" / ("2026-12-18-" + folder.name)
+            archived.parent.mkdir()
+            folder.rename(archived)
+            app.poll()
+            self.assertEqual(app.category, "changes")
+            self.assertIsNone(app.current)
+            self.assertEqual(app.listed, [])
+            self.assertEqual(app.w("map").states, [])
+            self.assertTrue(app.w("empty-list").display)
+            self.assertFalse(app.w("complete").display)
+            app.select("archive/" + archived.name)
+            self.assertEqual(app.category, "all")
+            self.assertEqual(app.current.state(), "Hecha")
+            await pilot.click("#base")
+            self.assertEqual(app.current.name, "catalogo-openspec")
+            await pilot.click("#changes")
+            self.assertEqual(app.listed, [])
 
     async def test_complete_failure(self):
         folder, current = imported_change(self.project)
@@ -1172,7 +1227,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
         async with app.run_test(size=(120, 34)) as pilot:
             app.open_project(self.project)
             await pilot.pause()
-            for category, expected in (("changes", active + archived), ("base", current),
+            for category, expected in (("changes", active), ("base", current),
                                        ("all", active + current + archived)):
                 await pilot.click("#" + category)
                 self.assertEqual([s.key for s in app.listed], expected)
@@ -1876,7 +1931,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([s.title for s in app.listed], ["entrega-rapida", "envios", "pedidos"])
             self.assertEqual(len(app.items), 4)
             await pilot.click("#changes")
-            self.assertEqual([s.title for s in app.listed], ["entrega-rapida", "pedidos"])
+            self.assertEqual([s.title for s in app.listed], ["entrega-rapida"])
             await pilot.click("#base")
             self.assertEqual([s.title for s in app.listed], ["envios"])
             app.open_project(self.other)
@@ -2263,7 +2318,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("En main", app.last["specs"][2].plain)
                 await pilot.pause()
                 await pilot.click("#changes")
-                self.assertEqual(order(), "ABCDFG")
+                self.assertEqual(order(), "ABCD")
                 await pilot.click("#base")
                 self.assertEqual(order(), "E")
                 await pilot.click("#all")
@@ -2448,7 +2503,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             all_keys = [active[i] for i in (0, 1, 3, 5, 2, 4)] + ["specs/ventas", "archive/hecha"]
             self.assertEqual(app.category, "all")
             self.assertEqual(app.last["spec-keys"], all_keys)
-            for category, keys in (("pending", active[:2]), ("changes", active + ["archive/hecha"]),
+            for category, keys in (("pending", active[:2]), ("changes", active),
                                    ("base", ["specs/ventas"]), ("all", all_keys)):
                 await pilot.click("#" + category)
                 self.assertEqual(app.last["spec-keys"], keys)
@@ -2472,7 +2527,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(app.w("left").region.width, width)
                 self.assertEqual(tuple(str(app.w(k).label) for k in ("all", "changes", "base")),
                                  ("Todas", "Cambios", "Vigentes"))
-                for name, keys in (("changes", [active, archived]), ("base", [current]),
+                for name, keys in (("changes", [active]), ("base", [current]),
                                    ("all", [active, current, archived])):
                     await pilot.click("#" + name)
                     self.assertEqual([s.key for s in app.listed], keys)
@@ -2487,7 +2542,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             app.resize_columns("left", 28)
             await pilot.pause()
             self.assertTrue(app.w("changes").has_class("selected"))
-            self.assertEqual([s.key for s in app.listed], [active, archived])
+            self.assertEqual([s.key for s in app.listed], [active])
 
     async def test_no_checkout(self):
         def git(*args):

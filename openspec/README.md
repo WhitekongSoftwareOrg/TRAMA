@@ -6,7 +6,7 @@
 
 1. Abre Trama y añade este clon con **A**. Elige la carpeta que contiene `pyproject.toml`.
 2. En **Vigentes**, abre [avisos](specs/avisos/spec.md). Cada requisito indica qué debe hacer Trama. Los escenarios indican en qué situación y cómo comprobar el resultado.
-3. En **Cambios**, busca [avisos](changes/archive/2026-12-17-avisos/). Abre la propuesta y pasa a las tareas con las flechas de la cabecera. La marca verde y las casillas completadas muestran el cierre del cambio.
+3. En **Todas**, busca la propuesta archivada [avisos](changes/archive/2026-12-17-avisos/). Abre la propuesta y pasa a las tareas con las flechas de la cabecera. La marca verde y las casillas completadas muestran el cierre del cambio.
 4. Si necesitas modificar ese comportamiento, vuelve a **Vigentes** y usa **M** para preparar una propuesta nueva. El documento archivado conserva la versión anterior.
 
 ## Registro inicial

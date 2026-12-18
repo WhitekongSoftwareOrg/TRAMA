@@ -765,13 +765,18 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
     def in_category(self, item):
         if self.category == "pending":
             return item.kind != "specs" and self.state(item) == "Pendiente"
-        return self.category == "all" or (item.kind == "specs") == (self.category == "base")
+        if self.category == "changes":
+            return item.kind in ("draft", "changes")
+        return self.category == "all" or item.kind == "specs"
 
     def filter_specs(self):
         item = self.current
         if item:
             self.key = item.key
-            if self.category != "pending" and not self.in_category(item):
+            if self.category == "changes" and item.kind == "archive":
+                # Archiving removes the row without switching the filter to All.
+                item = None
+            elif self.category != "pending" and not self.in_category(item):
                 self.category = "all"
         if self.category == "all":
             category = sorted(self.items, key=self.catalog_order)
@@ -922,6 +927,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         labels = [("Pendiente","Pendiente"),("En curso","Curso"),("En revisión","Revisión"),("Hecha","Hecha")]
         if self.category == "base":
             labels = []
+        elif self.category == "changes":
+            labels.remove(("Hecha", "Hecha"))
         if "Espera respuesta" in states:
             labels.append(("Espera respuesta", "Espera respuesta"))
         if "Vigente" in states:
@@ -1073,8 +1080,6 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         index = dict(item.available(root)).get(document)
         if index is None or origin is not None and origin != item.origin(root):
             raise Rejected("target", "document")
-        if not self.in_category(item):
-            self.category = "base" if item.kind == "specs" else "changes"
         self.select(item.key, resume=False, document=index)
         if (not self.current or self.current.key != item.key or self.agent or
                 dict(self.current.available(root)).get(document) != self.doc):
@@ -1089,10 +1094,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.agent = None
         if not keep_list:
             self.view = "main"
+        target = specs.locate(self.items, key) if key else None
+        if target and not self.in_category(target):
+            self.category = {"specs": "base", "archive": "all"}.get(target.kind, "changes")
         if key and not any(s.key == key for s in self.listed):
-            target = specs.locate(self.items, key)
-            if target and not self.in_category(target):
-                self.category = "base" if target.kind == "specs" else "changes"
             self.change_filter = "all"
             if self.active_page.query:
                 self.active_page.query = ""

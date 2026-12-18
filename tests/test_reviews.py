@@ -470,7 +470,7 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(app, "update_git"):
             async with app.run_test(size=(150, 40)) as pilot:
                 app.open_project(p)
-                app.category = "changes"
+                app.category = "all"
                 app.forge = forge = Forge.parse("git@github.com:org/demo.git")
                 app.main_states[branch.name] = "Pendiente en main"
                 app.git_states[branch.name] = git.CatalogState("Modificada", "Pendiente en main")
