@@ -32,18 +32,19 @@ class Shell(unittest.TestCase):
             settings.write_text(json.dumps({"language": language, "shell_layout": "bottom",
                                             "font_size": 10, "font": "auto"}))
         server = "trama-" + hashlib.sha256(os.fsencode(data / "trama")).hexdigest()[:12]
-        env = dict(TRAMA_DESKTOP=os.getenv("TRAMA_DESKTOP", "gpui"), HOME=str(home), XDG_DATA_HOME=str(data), TMUX_TMPDIR=str(home),
+        env = dict(TRAMA_DESKTOP=os.getenv("TRAMA_DESKTOP", "gpui"), HOME=str(home), XDG_DATA_HOME=str(data), TRAMA_MUX_DIR=str(home),
                    TERM="xterm-256color", HISTFILE="/dev/null", SHELL="/bin/sh", LANG="C.UTF-8",
                    PATH=f"{Path(shutil.which('xclip')).parent}:/usr/bin",
                    LD_LIBRARY_PATH=os.getenv("LD_LIBRARY_PATH", ""),
                    DISPLAY=os.environ["DISPLAY"], XAUTHORITY=os.environ["XAUTHORITY"],
                    GDK_BACKEND="x11", GSK_RENDERER="cairo", GTK_A11Y="none")
+        binary = ROOT / "target/debug/trama"
         def run(*cmd, **kwargs):
             return subprocess.check_output(cmd, env=env, cwd=home, timeout=6, **kwargs)
         def xdo(*args):
             return run(shutil.which("xdotool"), *args)
         def mux(*args):
-            return run("tmux", "-L", server, *args)
+            return run(binary, "--mux-ctl", server, *args)
         def wait(predicate):
             deadline = time.monotonic() + 6
             while time.monotonic() < deadline:
@@ -52,23 +53,25 @@ class Shell(unittest.TestCase):
                 time.sleep(.05)
             self.fail("No se observó el efecto esperado")
         def process(*args, **kwargs):
-            child = subprocess.Popen([ROOT / "target/debug/trama", *args], env=env, cwd=home, **kwargs)
+            child = subprocess.Popen([binary, *args], env=env, cwd=home, **kwargs)
             self.addCleanup(child.wait)
             self.addCleanup(child.kill)
             return child
-        self.addCleanup(subprocess.run, ["tmux", "-L", server, "kill-server"], env=env, check=False)
+        self.addCleanup(subprocess.run, [binary, "--mux-ctl", server, "kill-server"], env=env, check=False)
         gui = process("--desktop")
         wid = xdo("search", "--sync", "--onlyvisible", "--name", "^Trama$").splitlines()[0]
         xdo("windowfocus", wid)
         xdo("key", "F1", "Return", "F5")
         def attached():
             try:
-                return mux("list-clients", "-F", "#{client_pid}").strip()
+                return mux("clients").strip()
             except subprocess.CalledProcessError:
                 return False
         wait(attached)
         def pane(field):
-            return mux("list-panes", "-F", "#{" + field + "}").strip()
+            panes = json.loads(mux("panes"))
+            key = {"pane_pid": "pid", "pane_width": "cols", "name": "name"}[field]
+            return str(panes[0][key]).encode()
         pid = pane("pane_pid")
         width = pane("pane_width")
         xdo("windowsize", wid, "780", "520")
@@ -76,7 +79,8 @@ class Shell(unittest.TestCase):
         text = "printf 'único' >> comprobación"
         subprocess.run(["xclip", "-selection", "clipboard"], input=text.encode(), env=env, check=True)
         xdo("key", "ctrl+v")
-        wait(lambda: "único".encode() in mux("capture-pane", "-p"))
+        session_name = pane("name").decode()
+        wait(lambda: "único".encode() in mux("capture", session_name))
         result = home / "comprobación"
         self.assertFalse(result.exists())
         xdo("key", "Return")

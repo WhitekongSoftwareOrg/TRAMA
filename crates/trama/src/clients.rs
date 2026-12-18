@@ -1,5 +1,6 @@
 use crate::{
-    shell::{Shell, tmux},
+    mux::{self, NewSession},
+    shell::{Shell, clean_env},
     workspace::Project,
 };
 use serde_json::{Map, Value};
@@ -200,18 +201,9 @@ impl Launch<'_> {
         } else {
             crate::planning::keys(self.folder)?
         };
-        let mut cmd = tmux(&server);
-        cmd.args(["new-session", "-d", "-s", &name, "-c"])
-            .arg(self.folder)
-            .args([
-                "-x",
-                "90",
-                "-y",
-                "26",
-                "/usr/bin/env",
-                "TERM=tmux-256color",
-                "OPENSPEC_TELEMETRY=0",
-            ]);
+        let mut env_map = clean_env();
+        env_map.insert("TERM".into(), "xterm-256color".into());
+        env_map.insert("OPENSPEC_TELEMETRY".into(), "0".into());
         if let Some(dir) = crate::planning::tree::openspec()
             .parent()
             .filter(|dir| dir.is_absolute())
@@ -221,13 +213,18 @@ impl Launch<'_> {
             if !paths.iter().any(|d| d == dir) {
                 paths.push(dir.to_owned());
             }
-            let mut arg = std::ffi::OsString::from("PATH=");
-            arg.push(std::env::join_paths(paths)?);
-            cmd.arg(arg);
+            if let Ok(joined) = std::env::join_paths(paths)
+                && let Ok(s) = joined.into_string()
+            {
+                env_map.insert("PATH".into(), s);
+            }
         }
         let lang = if en { "en" } else { "es" };
-        cmd.arg(format!("TRAMA_AGENT_LANGUAGE={lang}"))
-            .arg(format!("TRAMA_CLI={}", std::env::current_exe()?.display()));
+        env_map.insert("TRAMA_AGENT_LANGUAGE".into(), lang.into());
+        env_map.insert(
+            "TRAMA_CLI".into(),
+            std::env::current_exe()?.display().to_string(),
+        );
         let guide = profile
             .home
             .join("skills")
@@ -242,82 +239,71 @@ impl Launch<'_> {
                 include_bytes!("../../../panel/skills/es/trama/SKILL.md").as_slice()
             })?
         }
-        cmd.arg(format!("TRAMA_AGENT_GUIDE={}", guide.display()));
+        env_map.insert("TRAMA_AGENT_GUIDE".into(), guide.display().to_string());
         if matches!(
             self.mode,
             "free" | "develop" | "edit" | "create" | "resolve"
         ) {
-            cmd.arg(format!(
-                "TRAMA_AGENT_LINK={}",
-                crate::agent::control::path(&profile.home, &name).display()
-            ));
+            env_map.insert(
+                "TRAMA_AGENT_LINK".into(),
+                crate::agent::control::path(&profile.home, &name)
+                    .display()
+                    .to_string(),
+            );
         }
-        if requested && !full {
+        let banner = if requested && !full {
             let warning = if en {
                 "Full permissions unavailable. Using normal permissions."
             } else {
                 "Permisos totales no disponibles. Se usarán los permisos habituales."
             };
-            cmd.args([
-                "/bin/sh",
-                "-c",
-                r#"printf '%s\n' "$1"; shift; exec "$@""#,
-                "trama",
-            ])
-            .arg(format!("{} · {warning}", crate::clients::name(tool)));
-        }
-        cmd.arg(&bin);
+            Some(format!("{} · {warning}", crate::clients::name(tool)))
+        } else {
+            None
+        };
+        let mut args: Vec<String> = Vec::new();
         if tool == "agy"
             && supports(&bin, tool, "--settings", false)
             && let Some(settings) = crate::sessions::status_command(&name, self.folder)
         {
-            cmd.arg("--settings").arg(settings);
+            args.push("--settings".into());
+            args.push(settings);
         }
         if tool == "codex" {
-            cmd.arg("--no-daemon");
+            args.push("--no-daemon".into());
             if self.resume.is_some() {
-                cmd.arg("resume");
+                args.push("resume".into());
             }
-            cmd.arg("-C").arg(self.folder);
+            args.push("-C".into());
+            args.push(self.folder.to_string_lossy().into_owned());
             if !full {
-                cmd.args(["--sandbox", "workspace-write"]);
+                args.push("--sandbox".into());
+                args.push("workspace-write".into());
             }
             for image in self.images {
-                cmd.arg(format!("--image={}", image.display()));
+                args.push(format!("--image={}", image.display()));
             }
         }
         if full && !flag.is_empty() {
-            cmd.arg(flag);
+            args.push(flag.into());
         }
         if let Some(id) = self.resume {
             if id.is_empty() || id.starts_with('-') || id.chars().any(char::is_control) {
                 return Err("Agent · id".into());
             }
             match tool {
-                "claude" => {
-                    cmd.arg("--resume");
-                }
-                "opencode" | "pi" => {
-                    cmd.arg("--session");
-                }
-                "agy" => {
-                    cmd.arg("--conversation");
-                }
+                "claude" => args.push("--resume".into()),
+                "opencode" | "pi" => args.push("--session".into()),
+                "agy" => args.push("--conversation".into()),
                 _ => (),
             }
-            cmd.arg(id);
+            args.push(id.into());
         }
         if !self.message.is_empty() {
             match tool {
-                "opencode" => {
-                    cmd.arg("--prompt");
-                }
-                "agy" => {
-                    cmd.arg("--prompt-interactive");
-                }
-                "codex" => {
-                    cmd.arg("--");
-                }
+                "opencode" => args.push("--prompt".into()),
+                "agy" => args.push("--prompt-interactive".into()),
+                "codex" => args.push("--".into()),
                 _ => (),
             }
             let mut text = self.message.clone();
@@ -332,17 +318,9 @@ impl Launch<'_> {
             if text.ends_with(';') {
                 text.push('\n')
             }
-            cmd.arg(text);
+            args.push(text);
         }
-        cmd.args([
-            ";",
-            "set-option",
-            "-w",
-            "-t",
-            &name,
-            "remain-on-exit",
-            "failed",
-        ]);
+        let bin_str = bin.to_str().ok_or("Agent · bin")?.to_owned();
         let mut started = false;
         let result = profile.transaction(|tx| {
             if self.mode == "develop"
@@ -383,28 +361,22 @@ impl Launch<'_> {
             if matches!(self.mode, "free" | "issue" | "resume") {
                 tx.execute("INSERT INTO free_tabs(name) VALUES(?)", [&name])?;
             }
-            let out = cmd.output()?;
-            if !out.status.success() {
-                return Err(String::from_utf8_lossy(&out.stderr).to_string().into());
-            }
+            let pid = mux::new_session(
+                &server,
+                NewSession {
+                    name: &name,
+                    cwd: self.folder,
+                    cols: 90,
+                    rows: 26,
+                    program: &bin_str,
+                    args: &args,
+                    env: env_map.clone(),
+                    remain_on_failed: true,
+                    banner: banner.clone(),
+                },
+            )?;
             started = true;
-            let info = tmux(&server)
-                .args([
-                    "display-message",
-                    "-p",
-                    "-t",
-                    &format!("={name}:"),
-                    "#{pane_pid}",
-                ])
-                .output()?;
-            let pid = String::from_utf8_lossy(&info.stdout)
-                .trim()
-                .parse::<u32>()?;
-            let stamp = std::fs::read_to_string(format!("/proc/{pid}/stat"))?
-                .rsplit_once(") ")
-                .and_then(|(_, v)| v.split_whitespace().nth(19))
-                .ok_or("pid")?
-                .to_owned();
+            let stamp = proc_stamp(pid).ok_or("pid")?;
             tx.execute(
                 "INSERT INTO agent_origins(name,phase,folder,pid,stamp) VALUES(?,?,?,?,?)",
                 rusqlite::params![name, self.mode, self.folder.to_str(), pid, stamp],
@@ -415,9 +387,7 @@ impl Launch<'_> {
             crate::agent::control::launched(name.clone());
         }
         if result.is_err() && started {
-            let _ = tmux(&server)
-                .args(["kill-session", "-t", &format!("={name}")])
-                .output();
+            let _ = mux::kill_session(&server, &name);
         }
         Ok(Shell {
             name: result?,
@@ -520,28 +490,33 @@ pub fn develop_with(
     .launch(profile, &p.path, p.english, additional)
 }
 
+fn proc_stamp(pid: u32) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_to_string(format!("/proc/{pid}/stat"))
+            .ok()?
+            .rsplit_once(") ")
+            .and_then(|(_, v)| v.split_whitespace().nth(19))
+            .map(str::to_owned)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Some(pid.to_string())
+    }
+}
+
 pub fn alive(db: &rusqlite::Connection, server: &str, name: &str) -> Result<bool> {
     use rusqlite::OptionalExtension;
     if !name.starts_with("cx-") || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
         return Ok(false);
     }
-    let out = tmux(server)
-        .args([
-            "display-message",
-            "-p",
-            "-t",
-            &format!("={name}:"),
-            "#{session_name} #{pane_dead} #{pane_pid}",
-        ])
-        .output()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let Some(pid) = text
-        .trim()
-        .strip_prefix(&format!("{name} 0 "))
-        .and_then(|v| v.parse::<u32>().ok())
-    else {
+    let Some(info) = mux::session_info(server, name)? else {
         return Ok(false);
     };
+    if info.dead || info.pid == 0 {
+        return Ok(false);
+    }
+    let pid = info.pid;
     let origin = db
         .query_row(
             "SELECT pid,stamp FROM agent_origins WHERE name=?",
@@ -552,10 +527,5 @@ pub fn alive(db: &rusqlite::Connection, server: &str, name: &str) -> Result<bool
     let Some((original, stamp)) = origin else {
         return Ok(true);
     };
-    Ok(original == pid
-        && std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| {
-            s.rsplit_once(") ")
-                .and_then(|(_, v)| v.split_whitespace().nth(19))
-                == Some(&stamp)
-        }))
+    Ok(original == pid && proc_stamp(pid).as_deref() == Some(stamp.as_str()))
 }

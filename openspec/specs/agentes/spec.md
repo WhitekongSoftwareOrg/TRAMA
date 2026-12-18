@@ -188,7 +188,7 @@ Trama debe (SHALL) proporcionar a Codex, Claude Code, Pi, OpenCode y Google Anti
 Trama debe (SHALL) vincular el control al origen y fase de cada sesión interactiva incluso al recuperarla. Debe invalidar autorizaciones al cerrar la instancia y permitir renovar el vínculo desde la interfaz local tras verificar la asociación.
 
 #### Scenario: Regreso a una terminal viva
-- **WHEN** se sale de Trama, se recupera una conversación que sigue viva en tmux y se renueva su vínculo
+- **WHEN** se sale de Trama, se recupera una conversación que sigue viva en el servidor de sesiones y se renueva su vínculo
 - **THEN** el enlace anterior deja de funcionar y el mismo proceso puede dirigirse a la nueva instancia con el alcance autorizado sin cambiar sus permisos de cliente.
 
 #### Scenario: Reanudación con proceso nuevo

@@ -25,8 +25,8 @@ sha2 = "0.10"
 tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["png","jpeg","webp","bmp"] }
 gpui-kit = { version = "=1.0.0", optional = true, features = ["syntect"] }
-portable-pty = { version = "0.9", optional = true }
-vt100 = { version = "0.15", optional = true }
+portable-pty = "0.9"
+vt100 = "0.15"
 tungstenite = { version = "0.28.0", default-features = false, features = ["handshake"] }
 rustls = { version = "0.23", default-features = false, features = ["std","ring","tls12"] }
 rustls-native-certs = "0.8"
@@ -36,4 +36,4 @@ subtle = "2"
 [features]
 default = ["gpui"]
 gtk-reference = ["dep:gtk", "dep:vte4"]
-gpui = ["dep:gpui-kit", "dep:portable-pty", "dep:vt100"]
+gpui = ["dep:gpui-kit"]

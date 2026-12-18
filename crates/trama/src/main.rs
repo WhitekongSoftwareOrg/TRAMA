@@ -17,6 +17,7 @@ mod gpui_view;
 mod history;
 mod inventory;
 mod jobs;
+mod mux;
 mod planning;
 mod preview;
 mod publication;
@@ -67,9 +68,22 @@ fn main() -> Result<()> {
         let _ = sessions::capture(name, folder);
         return Ok(());
     }
+    if let [cmd, server] = args.as_slice()
+        && cmd == "--mux"
+    {
+        return mux::serve(server);
+    }
+    if let [cmd, server, name] = args.as_slice()
+        && cmd == "--mux-attach"
+    {
+        return mux::attach_tty(server, name);
+    }
+    if args.len() >= 3 && args[0] == "--mux-ctl" {
+        return mux::ctl(&args[1], &args[2..]);
+    }
     if let [cmd, home] = args.as_slice()
         && cmd == "--scheduler"
-        && env::var_os("TMUX").is_some()
+        && env::var_os("TRAMA_MUX_SESSION").as_deref() == Some(std::ffi::OsStr::new("scheduler"))
     {
         return jobs::scheduler(std::path::Path::new(home));
     }

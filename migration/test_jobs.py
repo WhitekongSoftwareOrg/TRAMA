@@ -19,9 +19,9 @@ class Scheduler(unittest.TestCase):
         data = home / "data"
         server = "trama-" + hashlib.sha256(os.fsencode(data / "trama")).hexdigest()[:12]
         env = dict(HOME=str(home), PATH=f"{home}:/usr/bin", XDG_DATA_HOME=str(data),
-                   LANG="C.UTF-8", TMUX_TMPDIR=str(home), SHELL="/bin/sh",
+                   LANG="C.UTF-8", TRAMA_MUX_DIR=str(home), SHELL="/bin/sh",
                    LD_LIBRARY_PATH=os.getenv("LD_LIBRARY_PATH", ""))
-        self.addCleanup(subprocess.run, ["tmux", "-L", server, "kill-server"], env=env)
+        self.addCleanup(subprocess.run, [ROOT / "target/debug/trama", "--mux-ctl", server, "kill-server"], env=env)
         provider = home / "pi"
         provider.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> log\n')
         provider.chmod(0o700)

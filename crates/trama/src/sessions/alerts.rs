@@ -90,10 +90,7 @@ struct Sample {
 fn sample(home: PathBuf, server: String) -> Result<Vec<Sample>> {
     let db = Connection::open_with_flags(home.join("trama.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     db.busy_timeout(Duration::from_millis(200))?;
-    let live = tmux(&server)
-        .args(["list-sessions", "-F", "#{session_name}"])
-        .output()?;
-    let names = String::from_utf8_lossy(&live.stdout);
+    let live = mux::list_sessions(&server)?;
     let mut q=db.prepare("SELECT a.name,a.tool,a.mode,a.project,a.spec,coalesce(o.folder,a.project),d.spec,d.prior FROM agents a LEFT JOIN agent_origins o USING(name) LEFT JOIN developments d USING(name) WHERE a.mode!='shell' AND d.finished IS NULL ORDER BY a.rowid")?;
     let mut rows = q.query([])?;
     let mut result = vec![];
@@ -111,19 +108,17 @@ fn sample(home: PathBuf, server: String) -> Result<Vec<Sample>> {
         } else {
             false
         };
-        let active = names.lines().any(|s| s == n)
+        let active = live.iter().any(|s| s.name == n && !s.dead)
             && crate::clients::alive(&db, &server, &n).unwrap_or(false);
         if !active && !finished {
             continue;
         }
         let state = if active {
-            let out = tmux(&server)
-                .args(["capture-pane", "-p", "-t", &format!("={n}:")])
-                .output()?;
-            if !out.status.success() && !finished {
-                continue;
+            match mux::capture(&server, &n, None) {
+                Ok(text) => crate::status::pane(&text),
+                Err(_) if !finished => continue,
+                Err(_) => State::Idle,
             }
-            crate::status::pane(&String::from_utf8_lossy(&out.stdout))
         } else {
             State::Idle
         };

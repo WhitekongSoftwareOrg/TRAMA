@@ -42,7 +42,7 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 
 ### Requisitos
 
-- **Linux**, Git con `worktree` y [tmux](https://github.com/tmux/tmux/wiki). Para compilar desde el clon se necesitan Bash, Rust, Cargo, el destino `wasm32-unknown-unknown` y las [bibliotecas de desarrollo](migration/README.md#compilar-el-núcleo).
+- **Linux**, Git con `worktree`. Para compilar desde el clon se necesitan Bash, Rust, Cargo, el destino `wasm32-unknown-unknown` y las [bibliotecas de desarrollo](migration/README.md#compilar-el-núcleo). Las sesiones persistentes se gestionan con el demonio PTY integrado de Trama (sin depender de `tmux`).
 - **Node.js 22.20 o posterior** con npm. Trama instala su propia versión de OpenSpec con el archivo de bloqueo.
 - Para trabajar con IA, instala y autentica al menos una CLI disponible en el `PATH`. En **F9** verás cuáles ha encontrado Trama. Puedes explorar documentos sin iniciar un agente.
 
@@ -82,7 +82,7 @@ Trama comprueba las opciones en la ayuda de la operación o, para Pi, la versió
 
 Desde una conversación compatible, usa `"$TRAMA_CLI" agent help` para leer la guía incluida con el clon y la instalación. También está en `$TRAMA_AGENT_GUIDE`. Consulta `context` y `actions` antes de enviar JSON por la entrada estándar. El [manual](docs/manual.md#control-local-desde-una-sesión-de-agente) muestra cómo elegir un documento, cerrar Archivos, guardar un tema y comprobar resultados.
 
-**Ctrl+G** permite revisar, revocar o renovar los vínculos de esta instancia. Las solicitudes sensibles requieren tu decisión en la terminal. Las acciones de `trama agent schedule` solo se ejecutan mientras Trama siga abierta. Las tareas de **Alt+J** tienen su propio planificador en tmux. Al salir con F10, las terminales supervivientes necesitan renovar el vínculo y se cancelan las acciones pendientes del vínculo. Este canal usa un socket Unix privado y es independiente de Tailscale. Si el cliente lo bloquea, conserva sus permisos actuales.
+**Ctrl+G** permite revisar, revocar o renovar los vínculos de esta instancia. Las solicitudes sensibles requieren tu decisión en la terminal. Las acciones de `trama agent schedule` solo se ejecutan mientras Trama siga abierta. Las tareas de **Alt+J** tienen su propio planificador en el servidor de sesiones local. Al salir con F10, las terminales supervivientes necesitan renovar el vínculo y se cancelan las acciones pendientes del vínculo. Este canal usa un socket Unix privado y es independiente de Tailscale. Si el cliente lo bloquea, conserva sus permisos actuales.
 
 ### Ejecutar desde el código fuente
 
@@ -241,13 +241,13 @@ Si falla la consulta al proveedor, puedes seguir leyendo todos los cambios en **
 
 Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independiente. En **Agente** puedes elegir entre los clientes instalados. Por ejemplo, deja **Codex** en **F9** para las especificaciones y elige **Pi** para las sesiones libres. La primera vez se propone el **Agente para sesiones libres** de F9. Si cambias ese ajuste en F9, la próxima sesión propondrá el nuevo agente. Tras abrir la sesión, Trama recuerda tu elección para las siguientes, incluso al cambiar de proyecto o reiniciar.
 
-- Desde un proyecto, confirma con un clic o con las flechas e **Intro** en **Proyecto actual** (la raíz del proyecto, incluso si la propuesta tiene su propia copia de trabajo) o **Carpeta de Trama** (la raíz de la instalación).
-- Desde Inicio u otra sesión libre, revisa la ruta fija de la instalación y confirma con **Abrir** o **Intro**.
+- Desde un proyecto o una de sus sesiones libres, confirma con un clic o con las flechas e **Intro** en **Proyecto actual** (la raíz del proyecto, incluso si la propuesta tiene su propia copia de trabajo) o **Carpeta de Trama** (la raíz de la instalación).
+- Desde Inicio o una sesión libre global, revisa la ruta fija de la instalación y confirma con **Abrir** o **Intro**.
 - **Tab** alterna entre el agente y la confirmación. **Esc** cancela sin cambiar la preferencia.
 
 Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina su proceso. **F3** permite recuperar la conversación si el agente guardó el historial. Salir con **F10** conserva las pestañas libres abiertas.
 
-**F5** abre o retoma la shell del proyecto. En **F9 → Apertura de la terminal** elige **Vista central** (inicial) o **Panel inferior** para [consultar un documento o una conversación mientras ejecutas comandos](docs/manual.md#terminal-y-sesiones-libres). Cerrar la pestaña de un proyecto mantiene sus agentes en tmux. El servidor tmux y la sesión del sistema deben seguir activos.
+**F5** abre o retoma la shell del proyecto. En **F9 → Apertura de la terminal** elige **Vista central** (inicial) o **Panel inferior** para [consultar un documento o una conversación mientras ejecutas comandos](docs/manual.md#terminal-y-sesiones-libres). Cerrar la pestaña de un proyecto mantiene sus agentes en segundo plano. El servidor local de sesiones de Trama y la sesión del sistema deben seguir activos.
 
 La **campana 🔔** del pie muestra el número de sesiones pendientes y se vuelve azul si hay preguntas. Haz clic o enfócala y pulsa **Intro** para buscar los avisos de esta ejecución, incluidos los ya atendidos. Elige una fila con las flechas e **Intro** o con un clic. **Esc** cierra el visor sin atender ningún aviso.
 
@@ -281,8 +281,8 @@ La detección de preguntas y actividad depende del texto visible en cada termina
 | --- | --- |
 | Claude Code espera tu decisión mientras lees otra propuesta | Usa **F11**, responde y vuelve con **F2**. Las demás sesiones siguen abiertas. |
 | Quieres pasar un requisito de reservas a la propuesta de lista de espera | Selecciona el fragmento y pulsa **Ctrl+C**. Abre el otro cambio, pulsa **M** y pégalo con **Ctrl+V** cuando el agente pregunte qué debe modificar. |
-| Cierras Trama y quieres recuperar el hilo | Pulsa **F3** y busca `reservar-butacas`. Si la sesión de tmux sigue activa, recuperarás la misma terminal. |
-| Necesitas probar una idea sin modificar una propuesta | Pulsa **Ctrl+N**, revisa el agente y confirma **Proyecto actual** o **Carpeta de Trama**. Desde Inicio u otra sesión libre, pulsa **Abrir** para usar la instalación. **Esc** cancela. |
+| Cierras Trama y quieres recuperar el hilo | Pulsa **F3** y busca `reservar-butacas`. Si la sesión sigue activa, recuperarás la misma terminal. |
+| Necesitas probar una idea sin modificar una propuesta | Pulsa **Ctrl+N**, revisa el agente y confirma **Proyecto actual** o **Carpeta de Trama**. Desde Inicio o una sesión libre global, pulsa **Abrir** para usar la instalación. **Esc** cancela. |
 
 ## Git y revisión de código
 
@@ -337,7 +337,7 @@ Al arrancar, cada instancia reserva su propia dirección en localhost. No necesi
 
 - Pulsa **↗** en la esquina superior derecha o enfoca el icono y pulsa **Intro**. Se abrirá el navegador predeterminado con tu selección actual. Si aparece **×**, la vista web no está disponible.
 - Para entrar a mano, pasa el puntero por **↗** o dale foco. Escribe la dirección completa de **Abrir en el navegador** (`http://localhost:<puerto>/`) y pulsa **Solicitar acceso**. Compara la referencia con la de la terminal. Acepta con **Ctrl+Y** en la terminal solo si has iniciado la solicitud y coincide la referencia. **Esc** la rechaza. Si falla el lanzador, el aviso también muestra la dirección.
-- Ambas vistas comparten teclado, foco y sesiones. La terminal fija el tamaño. Puedes recargar la pestaña o cerrarla y volver a abrirla con **↗**. Al salir de Trama con **F10**, las vistas se desconectan y los permisos caducan. Las sesiones de tmux que sigan activas se pueden recuperar al volver.
+- Ambas vistas comparten teclado, foco y sesiones. La terminal fija el tamaño. Puedes recargar la pestaña o cerrarla y volver a abrirla con **↗**. Al salir de Trama con **F10**, las vistas se desconectan y los permisos caducan. Las sesiones que sigan activas se pueden recuperar al volver.
 
 ## Conexiones desde Android o la web
 
@@ -346,7 +346,7 @@ Al arrancar, cada instancia reserva su propia dirección en localhost. No necesi
 3. Introduce el código completo en el cliente. El código ya contiene el destino. Comprueba que coinciden la **Instancia** y el identificador de conexión en ambos dispositivos. El panel indica el tipo de cliente que declara cada conexión. El canal solo confirma y mantiene la conexión, sin acceso a los archivos ni al terminal.
 4. Genera un código por cliente. Cada código dura cinco minutos y se consume al conectar. Generar otro invalida el anterior y mantiene las conexiones activas. **Esc** cierra el diálogo. Si no quedan clientes ni invitaciones, se retira la ruta privada.
 
-Si se desconecta un cliente, necesitará otro código. Si se pierde Tailscale o sales con **F10**, se cierran los canales y se anula la invitación. Al volver, genera un código nuevo. Las sesiones locales se pueden recuperar mientras siga activo su servidor tmux.
+Si se desconecta un cliente, necesitará otro código. Si se pierde Tailscale o sales con **F10**, se cierran los canales y se anula la invitación. Al volver, genera un código nuevo. Las sesiones locales se pueden recuperar mientras siga activo su servidor local de sesiones.
 
 ## Atajos
 

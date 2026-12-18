@@ -40,7 +40,7 @@ def check(package, directory):
     for folder in Path("/usr/lib").glob("python*"):
         if folder.is_dir():
             box.extend(["--tmpfs", folder])
-    for name in "env bash sh dirname realpath git tmux node fc-list".split():
+    for name in "env bash sh dirname realpath git node fc-list".split():
         path = "/usr/bin/" + name
         box.extend(["--ro-bind", path, path])
 
@@ -93,7 +93,7 @@ def check(package, directory):
                 pids.extend(map(int, (root / f"task/{pid}/children").read_text().split()))
             except FileNotFoundError:
                 continue
-        assert "trama" in processes and set(processes) <= {"bwrap", "trama", "fc-list", "git", "tmux"}, processes
+        assert "trama" in processes and set(processes) <= {"bwrap", "trama", "fc-list", "git"}, processes
         pid = pids[processes.index("trama")]
         inodes = set()
         for fd in Path(f"/proc/{pid}/fd").iterdir():

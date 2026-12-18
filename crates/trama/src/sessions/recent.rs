@@ -212,11 +212,7 @@ fn load(store: &Path, server: &str) -> Result<Vec<Record>> {
     let mut seen = HashSet::new();
     items.retain(|r| seen.insert((r.tool.clone(), r.id.clone())));
     let db = Connection::open_with_flags(store.join("trama.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let active = tmux(server)
-        .args(["list-sessions", "-F", "#{session_name}"])
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
+    let active = mux::list_sessions(server).unwrap_or_default();
     let mut q=db.prepare("SELECT a.name,a.tool,a.mode,a.project,a.spec,coalesce(o.folder,a.project),r.started,r.native FROM agents a LEFT JOIN agent_runs r USING(name) LEFT JOIN agent_origins o USING(name) ORDER BY a.rowid DESC")?;
     let mut rows = q.query([])?;
     while let Some(row) = rows.next()? {
@@ -225,7 +221,8 @@ fn load(store: &Path, server: &str) -> Result<Vec<Record>> {
         let tool = get(1);
         let mode = get(2);
         let folder = PathBuf::from(get(5));
-        let live = active.lines().any(|s| s == n) && crate::clients::alive(&db, server, &n)?;
+        let live = active.iter().any(|s| s.name == n && !s.dead)
+            && crate::clients::alive(&db, server, &n)?;
         let native = get(7);
         let pos = items
             .iter()

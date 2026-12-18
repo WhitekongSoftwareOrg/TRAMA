@@ -1,4 +1,5 @@
-use std::{env, io::Write, path::Path, process::Command, process::Stdio};
+use crate::mux::{self, NewSession};
+use std::{collections::BTreeMap, env, path::Path};
 use trama_storage::{Profile, Result};
 
 #[derive(Clone)]
@@ -14,18 +15,41 @@ pub(crate) fn allowed(key: &str) -> bool {
             key,
             "TMUX"
                 | "TMUX_PANE"
+                | "TRAMA_MUX"
+                | "TRAMA_MUX_SESSION"
                 | "TRAMA_CLI"
                 | "CODEX_THREAD_ID"
                 | "CODEX_INTERNAL_ORIGINATOR_OVERRIDE"
         )
 }
 
-pub(crate) fn tmux(server: &str) -> Command {
-    let mut cmd = Command::new("tmux");
-    cmd.env_clear()
-        .envs(env::vars_os().filter(|(k, _)| allowed(&k.to_string_lossy())));
-    cmd.args(["-L", server, "-f", "/dev/null"]);
-    cmd
+pub(crate) fn clean_env() -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    for (k, v) in env::vars() {
+        if allowed(&k) {
+            map.insert(k, v);
+        }
+    }
+    map
+}
+
+fn default_shell() -> (String, Vec<String>) {
+    #[cfg(unix)]
+    {
+        let shell = env::var("SHELL")
+            .ok()
+            .filter(|s| Path::new(s).is_absolute() && Path::new(s).is_file())
+            .unwrap_or_else(|| "/bin/sh".into());
+        (shell, vec!["-i".into()])
+    }
+    #[cfg(not(unix))]
+    {
+        let shell = env::var("COMSPEC")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "cmd.exe".into());
+        (shell, Vec::new())
+    }
 }
 
 impl Shell {
@@ -35,31 +59,55 @@ impl Shell {
             .settings()
             .get("shell_layout")
             .is_some_and(|s| s == "bottom");
-        let project = project.to_str().ok_or("Ruta no válida")?;
+        let project_str = project.to_str().ok_or("Ruta no válida")?;
         let mut spawned = None;
-        let result=profile.transaction(|tx|{
-            let sessions=tmux(&server).args(["list-sessions","-F","#{session_name}"]).output()?;
-            let active=String::from_utf8(sessions.stdout)?;
-            let mut query=tx.prepare("SELECT name FROM agents WHERE mode='shell' AND project=? ORDER BY rowid DESC")?;
-            for row in query.query_map([project],|row|row.get::<_,String>(0))?{
-                let name=row?;
-                if active.lines().any(|s|s==name){return Ok(name)}
+        let result = profile.transaction(|tx| {
+            let active = mux::list_sessions(&server)?;
+            let mut query = tx.prepare(
+                "SELECT name FROM agents WHERE mode='shell' AND project=? ORDER BY rowid DESC",
+            )?;
+            for row in query.query_map([project_str], |row| row.get::<_, String>(0))? {
+                let name = row?;
+                if active.iter().any(|s| s.name == name && !s.dead) {
+                    return Ok(name);
+                }
             }
-            let name=format!("cx-{}",&uuid::Uuid::new_v4().to_string().replace('-', "")[..16]);
-            let shell=env::var("SHELL").ok().filter(|s|Path::new(s).is_absolute() && Path::new(s).is_file()).unwrap_or_else(||"/bin/sh".into());
-            let output=tmux(&server).args(["new-session","-d","-s",&name,"-c",project,"-x","90","-y","26","/usr/bin/env","TERM=tmux-256color",&shell,"-i"]).output()?;
-            if !output.status.success(){return Err(String::from_utf8_lossy(&output.stderr).into_owned().into())}
-            spawned=Some(name.clone());
-            tx.execute("INSERT INTO agents(name,project,mode,spec,initial,tool) VALUES (?,?,'shell','','[]','shell')",[&name,project])?;
-            tx.execute("INSERT INTO agent_runs(name,started,native) VALUES (?,unixepoch(),'')",[&name])?;
+            let name = format!(
+                "cx-{}",
+                &uuid::Uuid::new_v4().to_string().replace('-', "")[..16]
+            );
+            let (program, args) = default_shell();
+            let mut env_map = clean_env();
+            env_map.insert("TERM".into(), "xterm-256color".into());
+            mux::new_session(
+                &server,
+                NewSession {
+                    name: &name,
+                    cwd: project,
+                    cols: 90,
+                    rows: 26,
+                    program: &program,
+                    args: &args,
+                    env: env_map,
+                    remain_on_failed: false,
+                    banner: None,
+                },
+            )?;
+            spawned = Some(name.clone());
+            tx.execute(
+                "INSERT INTO agents(name,project,mode,spec,initial,tool) VALUES (?,?,'shell','','[]','shell')",
+                [&name, project_str],
+            )?;
+            tx.execute(
+                "INSERT INTO agent_runs(name,started,native) VALUES (?,unixepoch(),'')",
+                [&name],
+            )?;
             Ok(name)
         });
         if result.is_err()
             && let Some(name) = spawned
         {
-            let _ = tmux(&server)
-                .args(["kill-session", "-t", &format!("={name}")])
-                .output();
+            let _ = mux::kill_session(&server, &name);
         }
         Ok(Self {
             server,
@@ -69,85 +117,24 @@ impl Shell {
     }
 
     pub fn screen(&self, width: u16, height: u16) -> Result<String> {
-        let out = tmux(&self.server)
-            .args([
-                "resize-window",
-                "-t",
-                &self.name,
-                "-x",
-                &width.max(1).to_string(),
-                "-y",
-                &height.max(1).to_string(),
-                ";",
-                "capture-pane",
-                "-p",
-                "-t",
-                &self.name,
-            ])
-            .output()?;
-        if !out.status.success() {
-            return Err("tmux".into());
-        }
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        mux::capture(&self.server, &self.name, Some((width.max(1), height.max(1))))
     }
+
     pub fn input(&self, text: &str, paste: bool) -> Result<()> {
-        let mut command = tmux(&self.server);
-        if paste {
-            command
-                .args([
-                    "load-buffer",
-                    "-b",
-                    &self.name,
-                    "-",
-                    ";",
-                    "paste-buffer",
-                    "-d",
-                    "-p",
-                    "-b",
-                    &self.name,
-                    "-t",
-                    &self.name,
-                ])
-                .stdin(Stdio::piped());
-        } else {
-            command
-                .args(["send-keys", "-t", &self.name, "-H"])
-                .args(text.bytes().map(|b| format!("{b:02x}")));
-        }
-        let mut child = command.spawn()?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(text.as_bytes())?
-        }
-        if !child.wait()?.success() {
-            return Err("tmux".into());
-        }
-        Ok(())
+        mux::input(&self.server, &self.name, text, paste)
     }
 
     #[cfg(feature = "gtk-reference")]
     pub fn attach(&self, terminal: &vte4::Terminal) {
         use gtk::{gio, glib};
         use vte4::prelude::*;
-        let remove: Vec<_> = env::vars_os()
-            .filter(|(k, _)| !allowed(&k.to_string_lossy()))
-            .map(|(k, _)| k)
-            .collect();
-        let mut argv = vec!["/usr/bin/env"];
-        for key in &remove {
-            if let Some(k) = key.to_str() {
-                argv.extend(["-u", k])
-            }
-        }
-        argv.extend([
-            "tmux",
-            "-L",
-            &self.server,
-            "-f",
-            "/dev/null",
-            "attach-session",
-            "-t",
-            &self.name,
-        ]);
+        let Ok(exe) = env::current_exe() else {
+            return;
+        };
+        let Some(exe_str) = exe.to_str() else {
+            return;
+        };
+        let argv = [exe_str, "--mux-attach", &self.server, &self.name];
         let weak = terminal.downgrade();
         terminal.spawn_async(
             vte4::PtyFlags::DEFAULT,

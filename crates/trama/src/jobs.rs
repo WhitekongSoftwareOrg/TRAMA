@@ -1,5 +1,6 @@
 pub mod view;
-use crate::shell::tmux;
+use crate::mux::{self, NewSession};
+use crate::shell::clean_env;
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
@@ -11,7 +12,7 @@ use std::{env, fs, thread, time::Duration};
 use trama_storage::{Profile, Result, directory};
 
 type Instant = DateTime<Utc>;
-const STORAGE: &str = "Local storage or tmux scheduler unavailable";
+const STORAGE: &str = "Local storage or scheduler unavailable";
 
 fn stamp(time: Instant) -> String {
     time.to_rfc3339_opts(
@@ -51,29 +52,38 @@ fn flags(agent: &str) -> Option<&'static [&'static str]> {
 }
 
 fn ensure(profile: &Profile) -> Result<()> {
-    let mux = || tmux(&profile.server);
-    let active = || {
-        mux()
-            .args(["has-session", "-t", "=scheduler"])
-            .output()
-            .is_ok_and(|o| o.status.success())
-    };
+    let active = || mux::has_session(&profile.server, "scheduler");
     if !active() {
-        mux()
-            .args(["new-session", "-d", "-s", "scheduler", "-c"])
-            .arg(&profile.home)
-            .arg("/usr/bin/env")
-            .arg(format!("PATH={}", env::var("PATH")?))
-            .arg(env::current_exe()?)
-            .arg("--scheduler")
-            .arg(&profile.home)
-            .output()?;
+        let exe = env::current_exe()?;
+        let exe_str = exe.to_str().ok_or(STORAGE)?;
+        let home_str = profile.home.to_str().ok_or(STORAGE)?;
+        let mut env_map = clean_env();
+        if let Ok(path) = env::var("PATH") {
+            env_map.insert("PATH".into(), path);
+        }
+        let args = vec!["--scheduler".into(), home_str.into()];
+        let _ = mux::new_session(
+            &profile.server,
+            NewSession {
+                name: "scheduler",
+                cwd: &profile.home,
+                cols: 80,
+                rows: 24,
+                program: exe_str,
+                args: &args,
+                env: env_map,
+                remain_on_failed: false,
+                banner: None,
+            },
+        );
     }
     for _ in 0..60 {
-        let ready = mux()
-            .args(["show-options", "-qv", "-t", "scheduler", "@ready"])
-            .output()?;
-        if ready.stdout == b"1\n" {
+        if mux::get_option(&profile.server, "scheduler", "@ready")
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("1")
+        {
             return Ok(());
         }
         if !active() {
@@ -284,12 +294,7 @@ fn tick(profile: &mut Profile, running: &mut HashMap<String, Child>, now: Instan
 
 pub fn scheduler(home: &Path) -> Result<()> {
     let mut profile = Profile::open(home)?;
-    if !tmux(&profile.server)
-        .args(["set-option", "-t", "scheduler", "@ready", "1"])
-        .output()?
-        .status
-        .success()
-    {
+    if mux::set_option(&profile.server, "scheduler", "@ready", "1").is_err() {
         return Err(STORAGE.into());
     }
     let mut running = HashMap::new();

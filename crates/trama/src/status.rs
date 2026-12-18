@@ -69,12 +69,8 @@ pub fn agents(db: &Connection, path: &Path, server: &str) -> Result<HashMap<Stri
         if name.is_empty() || name.contains([':', '.']) {
             continue;
         }
-        if let Ok(out) = crate::shell::tmux(server)
-            .args(["capture-pane", "-p", "-t", &format!("={name}:")])
-            .output()
-            && out.status.success()
-        {
-            let status = pane(&String::from_utf8_lossy(&out.stdout));
+        if let Ok(text) = crate::mux::capture(server, &name, None) {
+            let status = pane(&text);
             if status != AgentState::Idle && result.get(&key) != Some(&AgentState::Waiting) {
                 result.insert(key, status);
             }

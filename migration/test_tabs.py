@@ -683,9 +683,9 @@ class Tabs(unittest.TestCase):
         import hashlib
         data = self.home / "data/trama"
         server = "trama-" + hashlib.sha256(os.fsencode(data)).hexdigest()[:12]
-        self.env["TMUX_TMPDIR"] = str(self.home)
-        mux = ["tmux", "-L", server, "-f", "/dev/null"]
-        subprocess.run([*mux, "new-session", "-d", "-s", "demo",
+        self.env["TRAMA_MUX_DIR"] = str(self.home)
+        mux = [self.command, "--mux-ctl", server]
+        subprocess.run([*mux, "new", "demo", str(self.home), "/bin/sh", "-c",
                         "printf 'Esc to interrupt'; sleep 25"], env=self.env, check=True)
         self.addCleanup(subprocess.run, [*mux, "kill-server"], env=self.env,
                         stderr=subprocess.DEVNULL)
@@ -697,7 +697,7 @@ class Tabs(unittest.TestCase):
         expect(b"En curso")
         os.write(master, b"\t2")
         expect(b"Trabajando")
-        subprocess.run([*mux, "kill-session", "-t", "demo"], env=self.env, check=True)
+        subprocess.run([*mux, "kill-session", "demo"], env=self.env, check=True)
         expect(b"Sin resultados")
         os.write(master, b"\x1b[C")
         expect(b"YYYYY")

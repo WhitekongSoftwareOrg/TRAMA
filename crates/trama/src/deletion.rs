@@ -199,19 +199,11 @@ fn busy(p: &Project, root: &Path, key: &Path) -> Result<bool> {
     if ids.is_empty() {
         return Ok(false);
     }
-    let output = crate::shell::tmux(&p.server)
-        .args(["list-sessions", "-F", "#{session_name}"])
-        .output()?;
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        if err.contains("no server running") || err.contains("No such file or directory") {
-            return Ok(false);
-        }
-        return Err(io::Error::other(err.into_owned()).into());
-    }
-    Ok(String::from_utf8_lossy(&output.stdout)
-        .lines()
-        .any(|line| ids.iter().any(|name| name == line)))
+    let sessions = crate::mux::list_sessions(&p.server)
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    Ok(sessions
+        .iter()
+        .any(|s| !s.dead && ids.iter().any(|name| name == &s.name)))
 }
 impl Request {
     pub fn prepare(p: &Project) -> Result<Self> {

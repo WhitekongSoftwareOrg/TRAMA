@@ -57,13 +57,13 @@ Trama debe (SHALL) limitar la vista al bucle local y autorizar el acceso a la in
 
 ### Requirement: Vincular el acceso a la ejecución de Trama
 
-Trama debe (SHALL) mantener el acceso local al cerrar una pestaña del navegador y finalizarlo al salir de la aplicación, respetando la persistencia de las sesiones de tmux.
+Trama debe (SHALL) mantener el acceso local al cerrar una pestaña del navegador y finalizarlo al salir de la aplicación, respetando la persistencia de las sesiones activas.
 
 #### Scenario: Cerrar solo la pestaña web
 - **WHEN** se cierra la última pestaña web y se vuelve a abrir la vista desde la terminal
 - **THEN** la terminal ha seguido operativa y la misma dirección permite ver el estado actual de la instancia.
 
 #### Scenario: Salir con una sesión activa
-- **WHEN** se sale de Trama con F10 mientras la web está conectada y tmux mantiene una sesión
+- **WHEN** se sale de Trama con F10 mientras la web está conectada y el servidor de sesiones mantiene una sesión
 - **THEN** se desconecta la vista, el puerto queda libre y dejan de funcionar las autorizaciones de esa ejecución
-- **AND** al volver a abrir Trama la sesión de tmux sigue siendo recuperable y la vista anterior no puede controlar la nueva instancia aunque se reutilice el puerto.
+- **AND** al volver a abrir Trama la sesión sigue siendo recuperable y la vista anterior no puede controlar la nueva instancia aunque se reutilice el puerto.

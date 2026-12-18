@@ -678,9 +678,9 @@ esac
         t = self.route
         tools = t.home / "bin"
         tools.mkdir()
-        t.env.update(PATH=f"{tools}:{ROOT}/node_modules/.bin:/usr/bin", TMPDIR=str(t.home), TMUX_TMPDIR=str(t.home))
+        t.env.update(PATH=f"{tools}:{ROOT}/node_modules/.bin:/usr/bin", TMPDIR=str(t.home), TRAMA_MUX_DIR=str(t.home))
         server = "trama-" + hashlib.sha256(os.fsencode(t.home / "data/trama")).hexdigest()[:12]
-        self.addCleanup(subprocess.run, ["tmux", "-L", server, "kill-server"], env=t.env, stderr=subprocess.DEVNULL)
+        self.addCleanup(subprocess.run, [t.command, "--mux-ctl", server, "kill-server"], env=t.env, stderr=subprocess.DEVNULL)
         (tools / "codex").write_text("""#!/bin/sh
 pwd > "$HOME/location"
 printf '%s\\n' "$@" > "$HOME/arguments"
@@ -1231,9 +1231,9 @@ esac
         t = self.route
         tools = t.home / "bin"
         tools.mkdir()
-        t.env.update(PATH=f"{tools}:/usr/bin", TMPDIR=str(t.home), TMUX_TMPDIR=str(t.home))
+        t.env.update(PATH=f"{tools}:/usr/bin", TMPDIR=str(t.home), TRAMA_MUX_DIR=str(t.home))
         server = "trama-" + hashlib.sha256(os.fsencode(t.home / "data/trama")).hexdigest()[:12]
-        self.addCleanup(subprocess.run, ["tmux", "-L", server, "kill-server"], env=t.env, stderr=subprocess.DEVNULL)
+        self.addCleanup(subprocess.run, [t.command, "--mux-ctl", server, "kill-server"], env=t.env, stderr=subprocess.DEVNULL)
         for name in ("codex", "claude", "pi", "opencode", "agy"):
             tool = tools / name
             tool.write_text("""#!/usr/bin/python3
@@ -1325,6 +1325,15 @@ else:
         title("Brisa — Trama")
         click(427,67)
         self.assertIn("Claude Code",x("getwindowname",win))
+        # La primera sesión sigue activa al abrir la segunda en el mismo proyecto.
+        x("key","ctrl+n")
+        title("Sesión libre")
+        x("key","Return")
+        self.assertEqual(self.starts(2)[2],str(t.second))
+        x("key","ctrl+w")
+        title("Brisa — Trama")
+        click(427,67)
+        self.assertIn("Claude Code",x("getwindowname",win))
         x("key","ctrl+w")
         title("Brisa — Trama")
         with closing(sqlite3.connect(t.home/"data/trama/trama.db")) as db:
@@ -1355,6 +1364,8 @@ else:
             title("Sesión libre")
             if i:
                 xdo("key", "Right")
+            if i == 1:
+                xdo("key", "Down")  # Pasar del proyecto a la carpeta global.
             xdo("key", "Return")
             self.assertEqual(self.starts(i+1), [name,args,str(ROOT if i else t.second),"es",True,str(t.command)])
         # The child can write its startup record before the parent saves the chosen tool.

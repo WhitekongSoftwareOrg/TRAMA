@@ -8,10 +8,10 @@ Mantener procesos independientes incluso al cambiar de vista o cerrar Trama.
 
 ### Requirement: Mantener procesos en segundo plano
 
-Trama debe (SHALL) ejecutar las sesiones en tmux y guardar sus asociaciones en SQLite.
+Trama debe (SHALL) ejecutar las sesiones en su servidor persistente de sesiones PTY y guardar sus asociaciones en SQLite.
 
 #### Scenario: Reapertura tras salir del panel
-- **WHEN** se sale con F10 y se vuelve a iniciar Trama con el servidor tmux vivo
+- **WHEN** se sale con F10 y se vuelve a iniciar Trama con el servidor de sesiones vivo
 - **THEN** las sesiones activas se pueden recuperar.
 
 ### Requirement: Aislar las conversaciones libres
@@ -42,8 +42,13 @@ Al pulsar «＋ Sesión libre» o Ctrl+N, Trama debe (SHALL) permitir elegir un 
 - **WHEN** la persona pulsa Esc en el selector
 - **THEN** vuelve a la pestaña y selección de origen sin crear ninguna pestaña, proceso ni registro de sesión.
 
-#### Scenario: Inicio o pestaña libre
-- **WHEN** la persona pulsa «＋ Sesión libre» o Ctrl+N desde Inicio o desde una sesión libre, aunque haya proyectos en otras pestañas
+#### Scenario: Nueva sesión desde una sesión libre del proyecto
+- **WHEN** la persona pulsa «＋ Sesión libre» o Ctrl+N con una sesión libre del proyecto activa
+- **THEN** Trama vuelve a ofrecer «Proyecto actual» y «Carpeta de Trama» sin cambiar de pestaña
+- **AND** al elegir «Proyecto actual» abre una sesión independiente en la raíz del mismo proyecto y mantiene la anterior abierta.
+
+#### Scenario: Inicio o sesión libre global
+- **WHEN** la persona pulsa «＋ Sesión libre» o Ctrl+N desde Inicio o desde una sesión libre global, aunque haya proyectos en otras pestañas
 - **THEN** Trama muestra la raíz de la instalación de Trama como destino fijo, sin ofrecer un selector de carpetas, y permite elegir el agente con ratón o teclado
 - **AND** solo al confirmar se abre una nueva sesión libre con ese agente en la ruta mostrada.
 
@@ -153,7 +158,7 @@ Trama debe (SHALL) copiar y pegar texto mediante el portapapeles del sistema cua
 
 #### Scenario: Texto enviado a la terminal
 - **WHEN** se pulsa Ctrl+V con la terminal del agente enfocada
-- **THEN** el texto se pega en la sesión de tmux correspondiente sin añadir una pulsación de Intro.
+- **THEN** el texto se pega en la sesión correspondiente sin añadir una pulsación de Intro.
 
 #### Scenario: Interrumpir una orden
 - **WHEN** se pulsa Ctrl+C sin texto seleccionado en una terminal
@@ -192,7 +197,7 @@ Trama debe (SHALL) permitir ocultar el panel inferior sin terminar la shell y di
 
 ### Requirement: Cerrar y restaurar pestañas libres
 
-Trama debe (SHALL) terminar solo la sesión de tmux de la pestaña libre cerrada explícitamente y mantener el acceso a su historial nativo.
+Trama debe (SHALL) terminar solo la sesión de la pestaña libre cerrada explícitamente y mantener el acceso a su historial nativo.
 
 #### Scenario: Cierre de una pestaña libre
 - **WHEN** la persona cierra una pestaña libre con el ratón o con Ctrl+W
@@ -200,7 +205,7 @@ Trama debe (SHALL) terminar solo la sesión de tmux de la pestaña libre cerrada
 - **AND** la conversación guardada por el agente se puede buscar y reanudar desde F3.
 
 #### Scenario: Salida con pestañas abiertas
-- **WHEN** se sale de Trama sin cerrar una pestaña libre y la sesión de tmux sigue activa
+- **WHEN** se sale de Trama sin cerrar una pestaña libre y la sesión sigue activa
 - **THEN** la pestaña vuelve a abrirse al arrancar.
 
 #### Scenario: Actualización desde una versión sin registro de pestañas

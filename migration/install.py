@@ -17,7 +17,7 @@ def main():
         profile=data/"trama"
         profile.mkdir(parents=True)
         env={k:os.environ[k] for k in ("PATH","CARGO_HOME","RUSTUP_HOME","LD_LIBRARY_PATH","PKG_CONFIG_PATH","DISPLAY","XAUTHORITY","CARGO_BUILD_JOBS") if k in os.environ}
-        env.update(HOME=directory, XDG_DATA_HOME=str(data), TMUX_TMPDIR=directory,
+        env.update(HOME=directory, XDG_DATA_HOME=str(data), TRAMA_MUX_DIR=directory,
                    OPENSPEC_TELEMETRY="0",LANG="C.UTF-8",npm_config_cache=str(ROOT/"target/npm-cache"))
         installer=ROOT/"scripts/install.sh"
         def run(*args,code=0,environment=env):

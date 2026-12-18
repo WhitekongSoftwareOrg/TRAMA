@@ -14,7 +14,7 @@ use gpui_kit::component::{
 mod documents;
 mod preferences;
 mod projects;
-mod pty;
+pub(crate) mod pty;
 use crate::{
     Workspace,
     folders::{Folders, name},
@@ -666,7 +666,7 @@ impl Desktop {
                     _ => k.key_char.clone().unwrap_or_default(),
                 };
                 if !text.is_empty() && !panel.send(&text, paste) {
-                    self.notice = "tmux · busy".into()
+                    self.notice = "terminal · busy".into()
                 }
             }
             "i" if ctrl && !free && self.current.is_some() => {
@@ -1692,7 +1692,7 @@ impl Render for Desktop {
                         .gap_3()
                         .child(hero("command-line"))
                         .child(div().text_xs().text_color(rgb(accent)).child("Terminal"))
-                        .child(kicker(format!("tmux    {cols} × {rows}")))
+                        .child(kicker(format!("pty    {cols} × {rows}")))
                         .child(div().flex_1()),
                 );
             for index in 0..rows {

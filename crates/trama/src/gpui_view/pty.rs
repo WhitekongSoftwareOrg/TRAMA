@@ -1,93 +1,86 @@
-//! El cliente de tmux vive lo que el panel. El servidor conserva la shell.
-use crate::shell::{Shell, allowed};
-use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+//! El cliente adjunto vive lo que el panel. El demonio nativo de Trama conserva la shell.
+use crate::{
+    mux::{self, AttachEvent},
+    shell::Shell,
+};
 use std::{
-    io::{Read, Write},
     sync::mpsc::{self, Receiver, SyncSender, TryRecvError},
     thread,
 };
 use trama_storage::Result;
 
+enum PanelCmd {
+    Input { data: Vec<u8>, paste: bool },
+    Resize { rows: u16, cols: u16 },
+    Close,
+}
+
 pub struct Panel {
     pub name: String,
-    client: Box<dyn Child + Send + Sync>,
-    master: Box<dyn MasterPty + Send>,
-    keys: SyncSender<Vec<u8>>,
+    cmds: SyncSender<PanelCmd>,
     output: Receiver<Vec<u8>>,
     parser: vt100::Parser,
 }
 
 impl Panel {
     pub fn attach(shell: &Shell) -> Result<Self> {
-        let pair = native_pty_system().openpty(PtySize {
-            rows: 12,
-            cols: 90,
-            pixel_width: 0,
-            pixel_height: 0,
-        })?;
-        let mut cmd = CommandBuilder::new("tmux");
-        cmd.env_clear();
-        for (k, v) in std::env::vars_os().filter(|(k, _)| allowed(&k.to_string_lossy())) {
-            cmd.env(k, v)
-        }
-        cmd.env("TERM", "xterm-256color");
-        cmd.args([
-            "-L",
-            &shell.server,
-            "-f",
-            "/dev/null",
-            "attach-session",
-            "-t",
-            &format!("={}", shell.name),
-        ]);
-        let mut reader = pair.master.try_clone_reader()?;
-        let mut writer = pair.master.take_writer()?;
+        let attached = mux::attach(&shell.server, &shell.name, 0, 0)?;
+        let rows = attached.rows;
+        let cols = attached.cols;
+        let (mut reader, mut writer) = attached.split();
         let (tx, output) = mpsc::sync_channel(64);
-        let (keys, rx) = mpsc::sync_channel::<Vec<u8>>(256);
-        let client = pair.slave.spawn_command(cmd)?;
+        let (cmds, rx) = mpsc::sync_channel::<PanelCmd>(256);
         let panel = Self {
             name: shell.name.clone(),
-            client,
-            master: pair.master,
-            keys,
+            cmds,
             output,
-            parser: vt100::Parser::new(12, 90, 2000),
+            parser: vt100::Parser::new(rows, cols, 2000),
         };
         thread::Builder::new()
             .name("trama-pty-out".into())
             .spawn(move || {
-                let mut buf = [0; 8192];
-                loop {
-                    match reader.read(&mut buf) {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            if tx.send(buf[..n].to_vec()).is_err() {
+                while let Ok(Some(event)) = reader.next_event() {
+                    match event {
+                        AttachEvent::Data(bytes) => {
+                            if !bytes.is_empty() && tx.send(bytes).is_err() {
                                 break;
                             }
                         }
-                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                        Err(_) => break,
+                        AttachEvent::Exit(_) => {
+                            // Si la sesión se mantiene por fallo, el servidor deja abierto el stream;
+                            // si termina con éxito, el servidor cerrará el stream a continuación.
+                        }
                     }
                 }
             })?;
         thread::Builder::new()
             .name("trama-pty-in".into())
             .spawn(move || {
-                for data in rx {
-                    if writer.write_all(&data).is_err() {
+                for cmd in rx {
+                    let res = match cmd {
+                        PanelCmd::Input { data, paste } => writer.input(&data, paste),
+                        PanelCmd::Resize { rows, cols } => writer.resize(rows, cols),
+                        PanelCmd::Close => {
+                            writer.close();
+                            break;
+                        }
+                    };
+                    if res.is_err() {
                         break;
                     }
                 }
+                writer.close();
             })?;
         Ok(panel)
     }
+
     pub fn poll(&mut self) -> Option<bool> {
         let mut changed = false;
         for _ in 0..64 {
             match self.output.try_recv() {
                 Ok(bytes) => {
                     self.parser.process(&bytes);
-                    changed = true
+                    changed = true;
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return None,
@@ -95,44 +88,38 @@ impl Panel {
         }
         Some(changed)
     }
+
     pub fn screen(&self) -> &vt100::Screen {
         self.parser.screen()
     }
+
     pub fn resize(&mut self, rows: u16, cols: u16) {
         if self.screen().size() != (rows, cols)
-            && self
-                .master
-                .resize(PtySize {
-                    rows,
-                    cols,
-                    pixel_width: 0,
-                    pixel_height: 0,
-                })
-                .is_ok()
+            && self.cmds.try_send(PanelCmd::Resize { rows, cols }).is_ok()
         {
             self.parser.set_size(rows, cols);
         }
     }
+
     pub fn send(&mut self, text: &str, paste: bool) -> bool {
-        let data = if paste && self.screen().bracketed_paste() {
-            format!("\x1b[200~{}\x1b[201~", text.replace('\x1b', ""))
-        } else {
-            text.to_owned()
-        };
         self.parser.set_scrollback(0);
-        self.keys.try_send(data.into_bytes()).is_ok()
+        self.cmds
+            .try_send(PanelCmd::Input {
+                data: text.as_bytes().to_vec(),
+                paste,
+            })
+            .is_ok()
     }
+
     pub fn scroll(&mut self, amount: isize) {
         self.parser
             .set_scrollback(self.screen().scrollback().saturating_add_signed(amount));
     }
 }
+
 impl Drop for Panel {
     fn drop(&mut self) {
-        if matches!(self.client.try_wait(), Ok(None)) {
-            let _ = self.client.kill();
-            let _ = self.client.wait();
-        }
+        let _ = self.cmds.try_send(PanelCmd::Close);
     }
 }
 

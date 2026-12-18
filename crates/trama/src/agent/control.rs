@@ -286,14 +286,13 @@ impl Control {
         };
         if self.panel.is_none() {
             self.index = 0;
-            self.origins = crate::shell::tmux(&app.profile.server)
-                .args(["list-sessions", "-F", "#{session_name}"])
-                .output()
+            self.origins = crate::mux::list_sessions(&app.profile.server)
                 .ok()
-                .map(|o| {
-                    String::from_utf8_lossy(&o.stdout)
-                        .lines()
-                        .filter_map(|n| Scope::read(&db, &app.profile.server, n).ok())
+                .map(|sessions| {
+                    sessions
+                        .iter()
+                        .filter(|s| !s.dead)
+                        .filter_map(|s| Scope::read(&db, &app.profile.server, &s.name).ok())
                         .collect()
                 })
                 .unwrap_or_default();

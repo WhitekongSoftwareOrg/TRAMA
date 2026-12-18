@@ -3,7 +3,8 @@ mod recent;
 mod sources;
 use crate::{
     clients::{Choices, Launch, name},
-    shell::{Shell, tmux},
+    mux,
+    shell::Shell,
     workspace::Workspace,
 };
 pub use recent::History;
@@ -185,27 +186,17 @@ impl Workspace {
         if let Some(s) = &tab.session {
             let name = &s.shell.name;
             if !valid(name) {
-                return Err("tmux".into());
+                return Err("session".into());
             }
             self.profile.transaction(|tx| {
                 let count = tx.execute("DELETE FROM free_tabs WHERE name=?", [name])?;
                 if count == 1
                     && crate::clients::alive(tx, &s.shell.server, name)?
                     && matches!(s.mode.as_str(), "free" | "issue" | "resume")
+                    && mux::kill_session(&s.shell.server, name).is_err()
+                    && mux::has_session(&s.shell.server, name)
                 {
-                    let target = format!("={name}");
-                    let out = tmux(&s.shell.server)
-                        .args(["kill-session", "-t", &target])
-                        .output()?;
-                    if !out.status.success()
-                        && tmux(&s.shell.server)
-                            .args(["has-session", "-t", &target])
-                            .output()?
-                            .status
-                            .success()
-                    {
-                        return Err("tmux".into());
-                    }
+                    return Err("session".into());
                 }
                 Ok(())
             })?

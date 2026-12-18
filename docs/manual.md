@@ -12,20 +12,20 @@ Para ver la interfaz con la tipografía prevista, instala **JetBrains Mono** y F
 
 Desde esta carpeta ejecuta `./trama`. También puedes ejecutar `/ruta/a/TRAMA/trama` desde la carpeta que quieras añadir. El selector empezará en ese directorio.
 
-En otra máquina necesitas Linux, Bash, Git con soporte para `worktree`, uv, Node.js 22.20 o posterior con npm, tmux y al menos uno de los agentes compatibles en el `PATH`. Para Codex se requiere soporte para `--no-daemon`. La primera ejecución instala las dependencias de los archivos de bloqueo en la propia carpeta. Si Codex aún no tiene cuenta, ejecuta `codex login`.
+En otra máquina necesitas Linux, Bash, Git con soporte para `worktree`, Node.js 22.20 o posterior con npm y al menos uno de los agentes compatibles en el `PATH`. Para Codex se requiere soporte para `--no-daemon`. La primera ejecución instala las dependencias de los archivos de bloqueo en la propia carpeta. Si Codex aún no tiene cuenta, ejecuta `codex login`.
 
 ## Historial y sesiones recientes
 
 Pulsa [**F3 Sesiones**](historial.png) en inicio, en un proyecto o durante una conversación para buscar en el historial local de Codex, Claude Code, Pi y OpenCode. Escribe parte del título, el agente, la ruta, el proyecto, la especificación o el identificador de sesión. Puedes combinar palabras sin distinguir mayúsculas ni tildes. Usa **↑** y **↓** para elegir, **Intro** o un clic para abrir y **Esc** o **F3** para cerrar.
 
-El buscador incluye sesiones más antiguas que las de inicio. Si la conversación sigue en tmux, recupera esa terminal. Si Trama conserva la asociación con una especificación existente, abre el proyecto con esa especificación. Las demás conversaciones se abren en pestañas libres. Se conserva el directorio original cuando existe. Si ha desaparecido, se intenta reanudar desde la raíz de Trama. El agente debe estar instalado y tener acceso al registro de la sesión.
+El buscador incluye sesiones más antiguas que las de inicio. Si la conversación sigue viva en el servidor de sesiones de Trama, recupera esa terminal. Si Trama conserva la asociación con una especificación existente, abre el proyecto con esa especificación. Las demás conversaciones se abren en pestañas libres. Se conserva el directorio original cuando existe. Si ha desaparecido, se intenta reanudar desde la raíz de Trama. El agente debe estar instalado y tener acceso al registro de la sesión.
 
 
 ![Pantalla de inicio de Trama con proyectos y sesiones de ejemplo](inicio.png)
 
 Debajo de los proyectos se muestran primero los agentes abiertos en Trama y después las conversaciones guardadas localmente, ordenadas por actividad reciente. Pulsa **S** para enfocar la lista, usa las flechas e **Intro** o haz clic en una fila. **Todos ›** alterna entre los agentes con historial disponible.
 
-- **● Abierta** recupera la misma terminal de tmux. **F3** también permite recuperar terminales de comandos. Al volver por el historial o con **D**, el proceso vivo conserva sus permisos aunque hayas cambiado F9. Para aplicar el nuevo ajuste, termina el proceso y reanuda la conversación guardada. Trama abrirá el cliente original con la preferencia actual, aunque hayas elegido otro agente predeterminado.
+- **● Abierta** recupera la misma terminal activa. **F3** también permite recuperar terminales de comandos. Al volver por el historial o con **D**, el proceso vivo conserva sus permisos aunque hayas cambiado F9. Para aplicar el nuevo ajuste, termina el proceso y reanuda la conversación guardada. Trama abrirá el cliente original con la preferencia actual, aunque hayas elegido otro agente predeterminado.
 - Una fila con fecha reanuda la conversación en su carpeta original mediante Codex, Claude Code, Pi u OpenCode. Si la carpeta corresponde a una rama de Trama, la sesión vuelve al proyecto y a la especificación correspondientes.
 - Se consultan los índices y registros locales de los agentes instalados, también para conversaciones iniciadas fuera de Trama. Trama muestra el nombre de la conversación o un extracto breve de la petición inicial si falta el nombre. No copia los mensajes a su base de datos. El historial se actualiza al volver a inicio y cada diez segundos mientras está visible.
 - El inicio omite las sesiones sin carpeta local. Las conversaciones archivadas en los índices y las que el agente no ha guardado pueden no aparecer en el historial. Se necesita el mismo perfil del agente con el que se guardó la sesión.
@@ -52,7 +52,7 @@ En **F1 Proyectos** pulsa **⑂ Clonar URL** o **C**. Usa **Ctrl+V** en el campo
 
 Al añadir una carpeta o clonar un proyecto sin especificaciones, pulsa [**Revisar con Codex**](revision.png) o **R**. También puedes crear una propuesta directamente con **N**. Si ya hay propuestas y faltan las especificaciones vigentes, abre **Vigentes** para ver la opción de revisión.
 
-- La revisión siempre usa Codex CLI en modo de solo lectura y requiere que esté instalado y autenticado. Puede continuar en tmux al salir de Trama. Vuelve a ella con **F3**.
+- La revisión siempre usa Codex CLI en modo de solo lectura y requiere que esté instalado y autenticado. Puede continuar en segundo plano al salir de Trama. Vuelve a ella con **F3**.
 - Codex examina las funciones existentes y sus escenarios. Trama descarta los requisitos marcados como incompletos, previstos o dudosos y los que carezcan de un escenario y un archivo de implementación local. La detección de qué está terminado depende del análisis de Codex. Revisa los documentos antes de publicarlos.
 - Trama valida el conjunto con `openspec validate --specs --strict` en una carpeta temporal. Guarda los resultados en `openspec/specs/<capacidad>/spec.md` como **Vigentes**, sin reemplazar archivos ni crear tareas, commits o propuestas.
 - Las especificaciones iniciales quedan locales como las de cualquier proyecto importado. Puedes crearles una rama con **B**. Las nuevas ramas reciben también las especificaciones locales que faltan en la rama base para que el agente pueda consultarlas. Las de otras capacidades quedan fuera de la subida mientras se mantengan intactas.
@@ -69,16 +69,16 @@ Pulsa **F5** o haz clic en **Terminal** para abrir la shell en la raíz del proy
 ### Sesiones libres
 
 - Pulsa **＋ Sesión libre** o **Ctrl+N**. Para cambiar el agente, haz clic en **Agente** o pulsa **Tab**, abre la lista con **Intro** y elige con las flechas e **Intro**. Solo aparecen los agentes instalados. Pulsa **Tab** para volver a la confirmación. **Esc** cancela sin abrir una pestaña ni guardar la elección.
-- Desde un proyecto, confirma con un clic o con las flechas e **Intro** en **Proyecto actual** para usar su raíz, aunque la propuesta tenga su propia copia de trabajo, o en **Carpeta de Trama** para usar la instalación.
-- Desde Inicio u otra sesión libre, la ruta es fija (`~/.local/opt/trama` si usaste el instalador o la raíz de la copia si ejecutas el código fuente). Confirma con **Abrir** o **Intro**.
+- Desde un proyecto o una de sus sesiones libres, confirma con un clic o con las flechas e **Intro** en **Proyecto actual** para usar su raíz, aunque la propuesta tenga su propia copia de trabajo, o en **Carpeta de Trama** para usar la instalación.
+- Desde Inicio o una sesión libre global, la ruta es fija (`~/.local/opt/trama` si usaste el instalador o la raíz de la copia si ejecutas el código fuente). Confirma con **Abrir** o **Intro**.
 - Al principio se propone el agente de **F9**. Puedes mantener **Codex** en F9 para las especificaciones y abrir una sesión libre con **Pi**. Trama recordará Pi en todos los proyectos y tras reiniciar. Si falta ese agente, se propondrá el de F9 o el primero disponible. La elección se guarda al abrir correctamente la pestaña, incluso si aceptas la preselección.
 - Cada pestaña libre muestra el agente y un identificador breve. El agente puede editar la carpeta de destino según sus permisos. Abrir la sesión no registra un proyecto ni crea una rama.
-- Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina esa sesión de tmux, incluso si el agente sigue trabajando. El historial que haya guardado el agente sigue disponible en **F3**. Al reanudarlo se abre una sesión nueva.
+- Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina esa sesión, incluso si el agente sigue trabajando. El historial que haya guardado el agente sigue disponible en **F3**. Al reanudarlo se abre una sesión nueva.
 - Si sales de Trama con las pestañas libres abiertas, vuelven al arrancar mientras sus procesos sigan vivos. Las sesiones anteriores a esta actualización están disponibles en **F3** sin abrir pestañas automáticamente.
 
 ## Desarrollos en paralelo y avisos
 
-- **F2 Volver a leer la especificación** abre el documento desde la conversación. En una terminal estrecha, pulsa F2 otra vez para ver la lista. **Retomar** te lleva al mismo agente. Puedes cambiar de pestaña o salir con **F10** y los agentes seguirán trabajando en tmux.
+- **F2 Volver a leer la especificación** abre el documento desde la conversación. En una terminal estrecha, pulsa F2 otra vez para ver la lista. **Retomar** te lleva al mismo agente. Puedes cambiar de pestaña o salir con **F10** y los agentes seguirán trabajando en segundo plano.
 - Mientras el agente trabaja, verás un indicador animado en **Retomar** y junto a **Trabajando** en la lista. **✓ Turno listo** indica que ha dejado de generar su respuesta. **✓ Hecha** indica que OpenSpec ha archivado el cambio. Si todas las tareas están marcadas y falta archivar, el panel de progreso indica **En revisión**.
 - La **campana 🔔** del pie cuenta las sesiones pendientes. Se vuelve azul cuando hay preguntas. **F11** salta directamente a la primera pregunta pendiente o, si no hay preguntas, a un resultado. Si sales sin responder, la sesión vuelve a contar como pendiente.
 - Haz clic en la campana o enfócala y pulsa **Intro**. Incluso con el contador a cero puedes consultar los avisos de esta ejecución, del más reciente al más antiguo. Escribe palabras del aviso, agente, proyecto, cambio o identificador de sesión libre. Por ejemplo, `LUMBRE sesion` encuentra el cambio «sesión» de Lumbre. Borra la búsqueda para volver a verlos todos. **F3** busca conversaciones en el historial local.
@@ -86,7 +86,7 @@ Pulsa **F5** o haz clic en **Terminal** para abrir la shell en la raíz del proy
 - Con Trama abierta, las preguntas de otras sesiones y los finales de turno generan avisos en la aplicación y, si está disponible, en el escritorio mediante `notify-send`. El aviso identifica el agente y la sesión sin incluir el contenido del chat. Trama reconoce señales de actividad, preguntas y menús de aprobación en la salida de cada terminal. La detección depende de la interfaz del agente. Trama nunca responde por ti.
 - El mensaje emergente de Trama dura seis segundos. Haz clic para **leer la especificación** asociada. **Retomar** te devuelve a la conversación de origen. Si solo queda la terminal, el clic la enfoca. Si ambos destinos han desaparecido, se muestra una advertencia y sigues en la misma vista.
 - Cuando `notify-send` y el escritorio admiten acciones, activar la notificación tiene el mismo efecto mientras Trama siga abierta. Si hay un diálogo abierto, la acción espera a que lo cierres. Sin ese soporte, el escritorio puede mostrar un aviso simple. Cuando caduque el mensaje, abre la campana y busca su fila durante la misma ejecución. Los avisos se descartan al cerrar Trama.
-- Las preguntas y los resultados tienen sonidos distintos. Necesitan los sonidos de freedesktop y `pw-play` o `paplay`. El archivado de un desarrollo se supervisa por separado y puede sonar incluso después de salir de Trama, mientras sigan activos tmux y la sesión de usuario.
+- Las preguntas y los resultados tienen sonidos distintos. Necesitan los sonidos de freedesktop y `pw-play` o `paplay`. El archivado de un desarrollo se supervisa por separado y puede sonar incluso después de salir de Trama, mientras sigan activos el servidor local de sesiones y la sesión de usuario.
 - **F3** muestra las sesiones de todos los proyectos y permite volver a una de ellas sin iniciar otra.
 
 ## Configuración
@@ -110,9 +110,9 @@ Abre [**F9 Ajustes**](ajustes.png) para configurar Git, el aspecto y los agentes
 2. Pulsa **N** y escribe o pega la descripción de la nueva especificación. **Intro** añade una línea. Pulsa el botón **Enviar a** con el nombre del agente, **Ctrl+Intro** o **Ctrl+S** para enviar la descripción junto con las instrucciones de planificación. **Esc** cancela sin iniciar una sesión. Al enviar, Trama incorpora los archivos de configuración y las skills que falten en `openspec/` y `.agents/skills/`. Se conservan los archivos existentes.
 3. Pulsa **F2** para volver al panel. Selecciona un cambio de la lista o un cuadrado de actividad. Usa las flechas de la cabecera del documento para ver propuesta, diseño, tareas y requisitos.
 4. **M** usa el agente de planificación para modificar el plan. **D** inicia el agente de desarrollo en la misma copia de trabajo o recupera el desarrollo activo. La confianza de la carpeta, la autenticación y los permisos de herramientas dependen del agente.
-5. Con **F1** puedes cambiar de proyecto. Abre **F3** para retomar cualquier agente. **F10** cierra Trama y deja las sesiones en tmux. Para terminar una sesión concreta escribe `/exit` en Codex.
+5. Con **F1** puedes cambiar de proyecto. Abre **F3** para retomar cualquier agente. **F10** cierra Trama y deja las sesiones activas en segundo plano. Para terminar una sesión concreta escribe `/exit` en Codex.
 
-Mientras escribes en el agente, las letras se envían a su terminal. **F4** enfoca el progreso, **F6** amplía el panel central y **Esc** vuelve desde una barra lateral ampliada. Usa la rueda o Mayús + Re Pág/Av Pág para el historial disponible de tmux. La interfaz adapta sus columnas al ancho de la terminal.
+Mientras escribes en el agente, las letras se envían a su terminal. **F4** enfoca el progreso, **F6** amplía el panel central y **Esc** vuelve desde una barra lateral ampliada. Usa la rueda o Mayús + Re Pág/Av Pág para el historial disponible de la terminal. La interfaz adapta sus columnas al ancho de la terminal.
 
 ## Leer y editar Markdown
 
@@ -232,7 +232,7 @@ Arrastra el separador derecho de la lista para ampliarla. A partir de 76 celdas 
 - Trama lee las casillas de `tasks.md` cada segundo. La leyenda identifica desarrollo abierto, avance parcial, revisión y cambios terminados con los colores del tema. Una sesión abierta puede estar esperando tu respuesta.
 - El prompt de desarrollo encarga al agente marcar tareas, probar, validar, sincronizar y archivar el cambio. Trama no mueve archivos por el mero hecho de llegar al 100 %. La separación entre planificación y desarrollo se indica en los prompts. Por defecto, Codex usa el aislamiento `workspace-write` y los demás agentes siguen su configuración. Con **Permisos totales por defecto**, Trama solicita a Codex ejecutar sin ese aislamiento ni aprobaciones ordinarias. Las instrucciones de planificación siguen vigentes. Si no puede verificar el modo, Trama avisa y conserva los permisos habituales. **R** mantiene la revisión de solo lectura y **F5** abre la shell sin cambios.
 - Las sesiones de una misma especificación comparten su rama. Evita pedirles ediciones incompatibles. Trama detecta el cambio nuevo dentro de cada copia de trabajo y conserva la asociación al archivarlo.
-- Las rutas y asociaciones se guardan en `$XDG_DATA_HOME/trama/trama.db` o `~/.local/share/trama/trama.db`. tmux mantiene los procesos al cerrar el panel o la terminal. Reiniciar el equipo, detener el servidor tmux o terminar la sesión del sistema si este mata los procesos del usuario interrumpe los agentes.
+- Las rutas y asociaciones se guardan en `$XDG_DATA_HOME/trama/trama.db` o `~/.local/share/trama/trama.db`. El servidor nativo de sesiones PTY mantiene los procesos al cerrar el panel o la terminal. Reiniciar el equipo, detener el servidor de sesiones o terminar la sesión del sistema si este mata los procesos del usuario interrumpe los agentes.
 
 ## Pruebas
 
@@ -267,7 +267,7 @@ Consulta [OpenSpec](https://github.com/Fission-AI/OpenSpec) para el flujo de cam
 
 ## Tareas programadas con el panel cerrado
 
-F10 cierra el panel. El planificador de ese directorio de datos continúa en una sesión local de tmux mientras sigan activos tmux y tu sesión del sistema. Con el equipo apagado no se ejecutan encargos. Abre Trama para recuperar los pendientes si el planificador se detuvo.
+F10 cierra el panel. El planificador de ese directorio de datos continúa en una sesión local del servidor de sesiones mientras sigan activos este y tu sesión del sistema. Con el equipo apagado no se ejecutan encargos. Abre Trama para recuperar los pendientes si el planificador se detuvo.
 
 Si se interrumpe de 09:59 a 10:37 UTC, una tarea única de las 10:00 se inicia al volver. De una periódica cada 15 minutos desde las 10:00 solo se recupera el turno de las 10:30. Si acaba a las 10:40, incluso con fallo, la próxima ejecución sigue siendo a las 10:45. El último resultado describe el intento anterior. Los turnos que coinciden con otro intento activo se omiten. Un intento reservado cuyo proceso desapareció sin dejar resultado figura como interrumpido y no se repite.
 
