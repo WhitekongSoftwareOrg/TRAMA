@@ -1,6 +1,8 @@
 //! Ventana en evaluación. Comparte proyectos, catálogo, perfil y sesiones con Ratatui.
 mod catalog;
+mod home;
 mod icons;
+mod ribbon;
 mod shortcuts;
 use icons::hero;
 mod desk;
@@ -105,7 +107,7 @@ struct Desktop {
     prefs: Option<preferences::Preferences>,
     saved: crate::settings::Settings,
     bottom: bool,
-    landscape: Option<preferences::Landscape>,
+    home: home::Home,
     workspace: Workspace,
     folders: Folders,
     input: Entity<InputState>,
@@ -154,6 +156,7 @@ impl Desktop {
         cx.subscribe_in(&input, window, |this, field, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) && this.current.is_none() {
                 this.folders.query = field.read(cx).value().to_string();
+                this.home.reveal();
                 this.filter();
                 cx.notify()
             }
@@ -167,7 +170,7 @@ impl Desktop {
                     .await;
                 if weak
                     .update(cx, |this, cx| {
-                        let mut changed = this.conversations.poll()
+                        let mut changed = this.conversations.poll() | this.home.history.poll()
                             | this.services.poll()
                             | this.alerts.tick(
                                 &this.workspace,
@@ -241,12 +244,6 @@ impl Desktop {
                         }
                         changed |= this.poll_updates();
                         changed |= this.poll_desk(cx);
-                        if this.current.is_none()
-                            && this.prefs.is_none()
-                            && let Some(l) = &mut this.landscape
-                        {
-                            changed |= l.tick(cx)
-                        }
                         if let Some(panel) = &mut this.terminal {
                             match panel.poll() {
                                 Some(updated) => changed |= updated,
@@ -267,8 +264,7 @@ impl Desktop {
             }
         })
         .detach();
-        let mut conversations = crate::sessions::History::default();
-        conversations.refresh(&workspace);
+        let home = home::Home::new(&workspace, &input, window, cx);
         Self {
             tree: cx.new(|cx| TreeState::new(cx)),
             tree_version: Default::default(),
@@ -279,7 +275,7 @@ impl Desktop {
             activity: Default::default(),
             alerts: Default::default(),
             services: Default::default(),
-            conversations,
+            conversations: Default::default(),
             dialog: None,
             free_focus: None,
             search: None,
@@ -288,7 +284,7 @@ impl Desktop {
             prefs: None,
             saved: crate::settings::Settings::load(workspace.profile.settings()),
             bottom: false,
-            landscape: preferences::Landscape::new(),
+            home,
             workspace,
             folders,
             input,
@@ -314,6 +310,7 @@ impl Desktop {
         }
     }
     fn filter(&mut self) {
+        self.home.folders.scroll_to_item(0);
         self.notice = self
             .folders
             .filter()
@@ -326,6 +323,7 @@ impl Desktop {
             self.notice = e.to_string()
         } else {
             self.notice.clear();
+            self.home.folders.scroll_to_item(0);
             self.input.update(cx, |input, cx| {
                 input.set_value("", window, cx);
                 input.focus(window, cx)
@@ -378,8 +376,8 @@ impl Desktop {
             ));
             self.focus.focus(window, cx);
         } else {
-            self.conversations = Default::default();
-            self.conversations.refresh(&self.workspace);
+            self.home.history.refresh(&self.workspace);
+            self.home.refresh_projects(&self.workspace);
             window.set_window_title("Trama");
             self.folders.invalidate();
             self.browse(self.folders.base.clone(), window, cx);
@@ -580,7 +578,7 @@ impl Desktop {
                 window.remove_window()
             }
             _ if self.cloning.is_some() => match key {
-                "escape" => self.switch(self.current, window, cx),
+                "escape" => self.dismiss_to_workspace(window, cx),
                 "enter" => self.start_clone(cx),
                 _ => return,
             },
@@ -722,6 +720,13 @@ impl Desktop {
             "e" | "delete" | "k" if ctrl && self.current.is_some() => {
                 self.document_action(key, window, cx)
             }
+            _ if self.current.is_none() && self.home_key(key, window, cx) => (),
+            _ if self.current.is_none()
+                && !self.input.read(cx).focus_handle(cx).is_focused(window)
+                && key != "escape" =>
+            {
+                return;
+            }
             _ if self.current.is_none() => match key {
                 "enter" => {
                     if let Some(path) = self.folders.choice() {
@@ -729,7 +734,10 @@ impl Desktop {
                     }
                 }
                 "up" if k.modifiers.alt => self.browse(self.folders.base.join(".."), window, cx),
-                "up" | "down" => self.folders.step(if key == "up" { -1 } else { 1 }),
+                "up" | "down" => {
+                    self.folders.step(if key == "up" { -1 } else { 1 });
+                    self.home.folders.scroll_to_item(self.folders.selected);
+                }
                 "right" => {
                     if let Some(path) = self.folders.choice() {
                         self.browse(path, window, cx)
@@ -858,164 +866,6 @@ impl Desktop {
         cx.stop_propagation();
         window.prevent_default();
         cx.notify();
-    }
-    fn home(&self, compact: bool, cx: &mut Context<Self>) -> Div {
-        let tr = |es, en| self.workspace.tr(es, en);
-        let selection = self.selection();
-        let mut recent = col()
-            .w(px(250.))
-            .gap_2()
-            .bg(rgb(PANEL))
-            .p_4()
-            .child(kicker(tr("RECIENTES", "RECENT")));
-        for (i, path) in self.workspace.projects.iter().take(12).enumerate() {
-            let dest = path.clone();
-            recent = recent.child(
-                div()
-                    .id(("recent", i))
-                    .cursor_pointer()
-                    .rounded_md()
-                    .p_2()
-                    .hover(move |s| s.bg(selection))
-                    .child(name(path))
-                    .on_click(cx.listener(move |this, _, w, cx| this.choose(dest.clone(), w, cx))),
-            );
-        }
-        recent = recent.child(
-            action_button("history")
-                .icon(hero("chat-bubble-left-right"))
-                .label(tr("Sesiones", "Sessions"))
-                .on_click(cx.listener(|this, _, w, cx| this.conversations_dialog(w, cx))),
-        );
-        for (i, item) in self.conversations.rows().into_iter().take(6).enumerate() {
-            recent = recent.child(
-                div()
-                    .id(("session", i))
-                    .truncate()
-                    .cursor_pointer()
-                    .hover(move |s| s.bg(selection))
-                    .child(item.label())
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        this.conversations.index = i;
-                        this.resume(w, cx)
-                    })),
-            );
-        }
-        let start = self.folders.selected.saturating_sub(6);
-        let mut list = col()
-            .flex_1()
-            .min_w_0()
-            .p_6()
-            .gap_3()
-            .when_some(self.landscape.as_ref().filter(|_| !compact), |s, l| {
-                s.child(l.banner())
-            })
-            .child(
-                row()
-                    .justify_between()
-                    .child(
-                        div()
-                            .text_xl()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(tr("Abrir proyecto", "Open project")),
-                    )
-                    .child(
-                        action_button("clone-open")
-                            .icon(hero("share"))
-                            .label(tr("Clonar", "Clone"))
-                            .on_click(cx.listener(|this, _, w, cx| this.clone_dialog(w, cx))),
-                    ),
-            )
-            .child(
-                row()
-                    .gap_2()
-                    .child(
-                        action_button("up")
-                            .icon(hero("arrow-up"))
-                            .accessibility_label(tr("Subir carpeta", "Parent folder"))
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.browse(this.folders.base.join(".."), w, cx)
-                            })),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .truncate()
-                            .text_sm()
-                            .text_color(rgb(MUTED))
-                            .child(self.folders.base.display().to_string()),
-                    ),
-            )
-            .child(Input::new(&self.input));
-        let mut items = col().id("folders").flex_1().overflow_y_scroll();
-        for (i, path) in self
-            .folders
-            .matches
-            .iter()
-            .enumerate()
-            .skip(start)
-            .take(100)
-        {
-            let dest = path.clone();
-            let inner = path.clone();
-            let label = if self.folders.base == *path {
-                format!(
-                    "{}  ·  {}",
-                    name(path),
-                    tr("Carpeta actual", "Current folder")
-                )
-            } else {
-                name(path)
-            };
-            let active = i == self.folders.selected;
-            items =
-                items.child(
-                    row()
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .rounded_md()
-                        .when(active, |s| s.bg(self.selection()))
-                        .hover(|s| s.bg(rgb(EDGE)))
-                        .child(
-                            div()
-                                .id(("folder", i))
-                                .cursor_pointer()
-                                .flex_1()
-                                .truncate()
-                                .py_1()
-                                .child(label)
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.choose(dest.clone(), w, cx)
-                                })),
-                        )
-                        .child(
-                            action_button(("inside", i))
-                                .ghost()
-                                .icon(hero("chevron-right"))
-                                .accessibility_label(tr("Entrar en carpeta", "Browse folder"))
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.browse(inner.clone(), w, cx)
-                                })),
-                        ),
-                );
-        }
-        if self.folders.matches.is_empty() {
-            items = items.child(kicker(tr("Sin resultados", "No results")))
-        }
-        list = list.child(items);
-        row()
-            .items_start()
-            .flex_1()
-            .min_h_0()
-            .when_some(
-                (!compact
-                    && (!self.workspace.projects.is_empty()
-                        || !self.conversations.rows().is_empty()))
-                .then_some(recent.h_full()),
-                |s, recent| s.child(recent),
-            )
-            .child(list.h_full())
     }
     fn select_entry(&mut self, i: usize, pos: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.workspace.tabs[i].borrow_mut().catalog.select(pos);
@@ -1700,7 +1550,7 @@ impl Render for Desktop {
         if let Some(i) = project.filter(|_| !session_active) {
             root = root.child(self.inner_bar(i, project_bar.is_some(), cx))
         } else if self.current.is_none() {
-            root = root.child(
+            root = root.relative().child(self.home.ribbon.clone()).child(
                 row().px_3().child(
                     action_button("free")
                         .ghost()
@@ -1776,7 +1626,7 @@ impl Render for Desktop {
                     }
                 }
             } else {
-                self.home(window.viewport_size().width < px(700.), cx)
+                self.home(window.viewport_size(), cx)
             });
         }
         if let Some(panel) = &mut self.terminal {

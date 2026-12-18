@@ -1,5 +1,7 @@
 # Comprobación de la migración
 
+En la revisión de paridad de Inicio (tarea 3.4), comprueba la rotación de paisajes cada diez segundos solo en terminal. En GPUI observa la banda de Möbius durante dos ciclos y más de veinte segundos sin red, abre un proyecto y vuelve con F1. El escritorio añade búsqueda de sesiones en el panel y conserva el diálogo F3 independiente.
+
 Desde la raíz, con OpenSpec en PATH, uv, Git y tmux disponibles, ejecuta
 
 ```sh

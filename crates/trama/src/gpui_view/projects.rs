@@ -9,6 +9,7 @@ pub(super) struct CloneDialog {
 }
 impl Desktop {
     pub(super) fn clone_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.home.restore = window.focused(cx);
         let form = CloneForm::new(&self.folders.base, self.workspace.english);
         self.terminal = None;
         let url = cx.new(|cx| InputState::new(window, cx).placeholder("https://…"));
@@ -85,7 +86,7 @@ impl Desktop {
                                     .ghost()
                                     .label(tr("Cancelar", "Cancel"))
                                     .on_click(cx.listener(|this, _, w, cx| {
-                                        this.switch(this.current, w, cx)
+                                        this.dismiss_to_workspace(w, cx)
                                     })),
                             )
                             .child(

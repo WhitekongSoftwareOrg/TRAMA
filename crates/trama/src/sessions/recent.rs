@@ -1,7 +1,7 @@
 use super::*;
 use rusqlite::{Connection, OpenFlags};
 use std::collections::HashSet;
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Record {
     pub(super) tool: String,
     pub(super) id: String,
@@ -387,6 +387,14 @@ impl History {
             })
             .collect()
     }
+    #[cfg(feature = "gpui")]
+    pub fn home_rows(&self) -> Vec<&Record> {
+        let mut rows = self.rows();
+        if self.query.trim().is_empty() {
+            rows.truncate(6);
+        }
+        rows
+    }
     pub fn step(&mut self, delta: isize) {
         self.index = self
             .index
@@ -405,4 +413,24 @@ impl History {
             }
         }
     }
+}
+
+#[test]
+#[cfg(feature = "gpui")]
+fn home_search_includes_older_records() {
+    let mut history = History::default();
+    for time in (1..=7).rev() {
+        let title = if time == 1 { "Revisión" } else { "Actual" };
+        history.items.push(
+            Record::saved("agy", &time.to_string(), "/tmp/Lumbre", title, time as f64).unwrap(),
+        );
+    }
+    let times = |h: &History| h.home_rows().iter().map(|r| r.time).collect::<Vec<_>>();
+    assert_eq!(times(&history), [7, 6, 5, 4, 3, 2]);
+    history.query = "revision LUMBRE".into();
+    assert_eq!(times(&history), [1]);
+    history.query = "inexistente".into();
+    assert!(times(&history).is_empty());
+    history.query.clear();
+    assert_eq!(times(&history), [7, 6, 5, 4, 3, 2]);
 }
