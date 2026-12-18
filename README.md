@@ -18,7 +18,7 @@
   <a href="openspec/README.md">OpenSpec de Trama</a>
 </p>
 
-**Trama 1.0.0** abre una ventana nativa de Linux con Rust y GPUI Kit. Tras instalarla, busca **Trama** en el menú de aplicaciones. El botón **Atajos** reúne las combinaciones de teclado. La [nota de versión](migration/1.0.0.md) explica la instalación, la reversión y las limitaciones de las acciones de agentes. La comprobación de paridad sigue abierta.
+**Trama 1.0.1** abre una ventana nativa de Linux con Rust y GPUI Kit. Tras instalarla, busca **Trama** en el menú de aplicaciones. El botón **Atajos** reúne las combinaciones de teclado. La [nota de versión](migration/1.0.1.md) explica la instalación, la reversión y las limitaciones de las acciones de agentes. La comprobación de paridad sigue abierta.
 
 ![Trama con la propuesta de reserva de butacas, su rama Git y tres de cinco tareas completadas](docs/especificacion.png)
 
@@ -364,6 +364,8 @@ En el escritorio, consulta **Atajos** en la esquina inferior derecha. La referen
 | Ctrl+Re Pág / Av Pág | Cambiar pestaña | Esc | Volver o cerrar un diálogo |
 | A / C / S | Añadir carpeta, clonar o ver sesiones recientes | R | Revisar el proyecto con Codex |
 | N / M / D | Crear, modificar o desarrollar | B / U / P | Crear rama, subir o abrir PR |
+
+Para [pegar una captura en la terminal de un agente](docs/manual.md#pegar-contenido-y-adjuntar-archivos), pulsa **Ctrl+V**. Trama pega la ruta de una copia temporal que Codex reconoce como imagen.
 
 Para [copiar y pegar](docs/manual.md#copiar-y-pegar-texto) usa **Ctrl+C** con texto seleccionado y **Ctrl+V**. Sin selección, **Ctrl+C** interrumpe el proceso de la terminal.
 

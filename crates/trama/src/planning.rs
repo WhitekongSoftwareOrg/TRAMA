@@ -1,6 +1,7 @@
 mod inputs;
 pub(crate) mod tree;
 use crate::{shell::Shell, workspace::Project};
+pub(crate) use inputs::TerminalClipboard;
 pub use inputs::{Attachment, Paste, paste};
 use std::path::Path;
 use trama_core::catalog::{self, Kind};

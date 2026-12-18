@@ -129,7 +129,11 @@ const GROUPS: &[(&str, &str, &[Shortcut])] = &[
                 "Deshacer o rehacer",
                 "Undo or redo",
             ),
-            ("Ctrl+V", "Pegar en terminal", "Paste in terminal"),
+            (
+                "Ctrl+V",
+                "Pegar texto o imagen en terminal",
+                "Paste text or image in terminal",
+            ),
             (
                 "Shift+PageUp / PageDown",
                 "Desplazar terminal",

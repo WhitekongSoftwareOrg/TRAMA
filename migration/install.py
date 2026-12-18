@@ -61,7 +61,7 @@ def main():
             with closing(sqlite3.connect(profile/"trama.db")) as db:
                 return (list(db.iterdump()),[(str(p),p.stat().st_mode,p.read_bytes()) for p in (tree/".git/index",tree/"file",profile/"settings.json")])
         before=snapshot()
-        assert run(ROOT/"trama","--version").stdout.strip()=="Trama 1.0.0"
+        assert run(ROOT/"trama","--version").stdout.strip()=="Trama 1.0.1"
         run(installer)
         run("desktop-file-validate",entry)
         assert "TryExec=foot" not in entry.read_text()

@@ -27,6 +27,10 @@ pub enum Paste {
     Text(String),
 }
 pub fn paste() -> Result<Paste> {
+    read_clipboard(true)
+}
+
+fn read_clipboard(allow_files: bool) -> Result<Paste> {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some()
         && Command::new("wl-paste").arg("--version").output().is_ok();
     let get = |mime: &str| -> Result<Vec<u8>> {
@@ -63,6 +67,9 @@ pub fn paste() -> Result<Paste> {
         let Some(actual) = types.lines().find(|t| t.eq_ignore_ascii_case(mime)) else {
             continue;
         };
+        if !allow_files && mime == "text/uri-list" {
+            continue;
+        }
         let data = get(actual)?;
         if mime == "text/uri-list" {
             let paths = String::from_utf8_lossy(&data)
@@ -75,9 +82,7 @@ pub fn paste() -> Result<Paste> {
                 return Ok(Paste::Files(paths));
             }
         } else if mime.starts_with("image/") {
-            let mut png = Cursor::new(Vec::new());
-            image::load_from_memory(&data)?.write_to(&mut png, image::ImageFormat::Png)?;
-            return Ok(Paste::Files(vec![Attachment::Png(png.into_inner())]));
+            return Ok(Paste::Files(vec![Attachment::Png(to_png(&data)?)]));
         } else {
             return Ok(Paste::Text(
                 String::from_utf8_lossy(&data).replace('\0', ""),
@@ -86,6 +91,51 @@ pub fn paste() -> Result<Paste> {
     }
     Err("Clipboard".into())
 }
+fn to_png(data: &[u8]) -> Result<Vec<u8>> {
+    let image = image::load_from_memory(data)?;
+    let mut png = Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png)?;
+    Ok(png.into_inner())
+}
+
+#[derive(Default)]
+pub(crate) struct TerminalClipboard(Vec<tempfile::TempPath>);
+
+impl TerminalClipboard {
+    // Keep pasted paths readable across tab changes, until the UI closes.
+    fn save(&mut self, png: &[u8]) -> Result<String> {
+        let mut file = tempfile::Builder::new()
+            .prefix("trama-")
+            .suffix(".png")
+            .tempfile_in("/tmp")?;
+        file.write_all(png)?;
+        let path = file.into_temp_path();
+        let text = path.to_string_lossy().into_owned();
+        self.0.push(path);
+        Ok(text)
+    }
+
+    pub fn read(&mut self) -> Result<String> {
+        match read_clipboard(false)? {
+            Paste::Text(text) => Ok(text),
+            Paste::Files(files) => match files.as_slice() {
+                [Attachment::Png(bytes)] => self.save(bytes),
+                _ => Err("Clipboard".into()),
+            },
+        }
+    }
+
+    #[cfg(feature = "gpui")]
+    pub fn desktop(&mut self, item: gpui_kit::ClipboardItem) -> Result<String> {
+        for entry in item.entries() {
+            if let gpui_kit::ClipboardEntry::Image(image) = entry {
+                return self.save(&to_png(&image.bytes)?);
+            }
+        }
+        Ok(item.text().unwrap_or_default())
+    }
+}
+
 pub struct Inputs {
     pub message: String,
     pub images: Vec<PathBuf>,
@@ -164,5 +214,33 @@ fn byte_limit() -> Result<()> {
         fs::read_to_string(result.folder.unwrap().path().join("1-description.txt"))?,
         text
     );
+    Ok(())
+}
+
+#[cfg(all(test, feature = "gpui"))]
+#[test]
+fn terminal_paste_preserves_text_and_keeps_private_images_until_close() -> Result<()> {
+    use gpui_kit::{ClipboardItem, Image, ImageFormat};
+    use std::os::unix::fs::PermissionsExt;
+    let mut clipboard = TerminalClipboard::default();
+    let text = "línea 1\nlínea 2";
+    assert_eq!(
+        clipboard.desktop(ClipboardItem::new_string(text.into()))?,
+        text
+    );
+    let mut bytes = Cursor::new(Vec::new());
+    let original = image::DynamicImage::new_rgba8(3, 2);
+    original.write_to(&mut bytes, image::ImageFormat::Png)?;
+    let image = Image::from_bytes(ImageFormat::Png, bytes.into_inner());
+    let first = clipboard.desktop(ClipboardItem::new_image(&image))?;
+    let second = clipboard.desktop(ClipboardItem::new_image(&image))?;
+    assert_ne!(first, second);
+    assert!(first.starts_with("/tmp/trama-") && first.ends_with(".png"));
+    assert_eq!(fs::metadata(&first)?.permissions().mode() & 0o077, 0);
+    assert_eq!(image::open(&first)?, original);
+    let bad = Image::from_bytes(ImageFormat::Png, vec![0, 1, 2]);
+    assert!(clipboard.desktop(ClipboardItem::new_image(&bad)).is_err());
+    drop(clipboard);
+    assert!(!Path::new(&first).exists() && !Path::new(&second).exists());
     Ok(())
 }

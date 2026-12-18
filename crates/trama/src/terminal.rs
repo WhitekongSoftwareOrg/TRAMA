@@ -99,6 +99,7 @@ pub fn run(mut app: Workspace) -> Result<()> {
     let mut editing = false;
     let mut folders = Folders::new(app.cwd.clone());
     let mut message = String::new();
+    let mut terminal_clipboard = crate::planning::TerminalClipboard::default();
     let mut scene = crate::scenes::Scene::first()?;
     let interval = std::time::Duration::from_millis(250);
     let mut next = std::time::Instant::now() + interval;
@@ -1861,8 +1862,9 @@ render(frame);
             } else if key.code != KeyCode::F(10) {
                 let text = match key.code {
                     KeyCode::Char('v') if key.modifiers.contains(event::KeyModifiers::CONTROL) => {
-                        if let Some(text) = clipboard() {
-                            s.input(&text, true)?
+                        match terminal_clipboard.read() {
+                            Ok(text) => s.input(&text, true)?,
+                            Err(err) => message = format!("Ctrl+V · {err}"),
                         }
                         continue;
                     }

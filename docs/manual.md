@@ -160,6 +160,8 @@ Sigue la trama
 
 ## Pegar contenido y adjuntar archivos
 
+En la terminal de un agente, copia una captura y pulsa **Ctrl+V**. Trama pega la ruta de un PNG privado sin enviar el mensaje. Codex muestra `[Image #1]` al reconocerlo. Otros agentes pueden mostrar la ruta y necesitan acceso a ese archivo. La copia temporal se elimina al cerrar Trama normalmente. En el modo `--terminal`, necesitas `wl-paste` o `xclip` y que el emulador deje pasar **Ctrl+V**.
+
 En [**Nueva especificación**](adjuntos.png), usa **Ctrl+V** o **Pegar** para insertar texto en el cursor, pegar una imagen o añadir archivos copiados desde el explorador. Requiere `wl-paste` del paquete `wl-clipboard` en Wayland o `xclip` en X11. Para texto también puedes usar el pegado de tu terminal, normalmente **Ctrl+Mayús+V**.
 
 **Ctrl+O** o **Adjuntar** abre el selector de archivos. Puedes añadir varios, quitar uno pulsando su fila **×** y enviar con **Ctrl+S** aunque la descripción esté vacía. Hasta el envío puedes cancelar con **Esc**. Trama guarda las copias enviadas y las descripciones largas en `$XDG_DATA_HOME/trama/attachments/` (por defecto `~/.local/share/trama/attachments/`). Se conservan fuera del repositorio para reanudar las sesiones. Puedes borrarlas cuando ya no las necesites.

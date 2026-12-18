@@ -113,6 +113,7 @@ struct Desktop {
     focus: FocusHandle,
     current: Option<usize>,
     last: Option<usize>,
+    clipboard: crate::planning::TerminalClipboard,
     terminal: Option<pty::Panel>,
     cloning: Option<projects::CloneDialog>,
     notice: String,
@@ -286,6 +287,7 @@ impl Desktop {
             focus,
             current: None,
             last: None,
+            clipboard: Default::default(),
             terminal: None,
             cloning: None,
             notice: String::new(),
@@ -634,7 +636,12 @@ impl Desktop {
                 let text = match key {
                     "v" if paste => cx
                         .read_from_clipboard()
-                        .and_then(|s| s.text())
+                        .map(|item| self.clipboard.desktop(item))
+                        .transpose()
+                        .unwrap_or_else(|err| {
+                            self.notice = format!("Ctrl+V · {err}");
+                            None
+                        })
                         .unwrap_or_default(),
                     "pageup" | "pagedown" if k.modifiers.shift => {
                         panel.scroll(if key == "pageup" { 8 } else { -8 });
