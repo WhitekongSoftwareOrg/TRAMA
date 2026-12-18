@@ -28,8 +28,10 @@ pub(super) enum Dialog {
         field: Entity<TextareaState>,
         asking: bool,
     },
+    DeleteBlocked(String),
+    Deleting(std::thread::JoinHandle<std::result::Result<String, String>>),
     Delete {
-        request: deletion::Request,
+        request: Box<deletion::Request>,
         confirm: bool,
     },
 }
@@ -158,6 +160,17 @@ impl Desktop {
             self.select_inner(&tabs::Tab::Modify, w, cx);
             return;
         }
+        if key == "delete"
+            && self
+                .desk
+                .current()
+                .is_some_and(|d| d.has_drafts(cx) || d.update.is_some() || d.development.is_some())
+        {
+            self.focus.focus(w, cx);
+            self.dialog=Some(Dialog::DeleteBlocked(p.tr("Guarda o descarta los borradores y espera a que terminen las operaciones en curso.","Save or discard drafts and wait for ongoing operations to finish.").into()));
+            cx.notify();
+            return;
+        }
         if matches!(key, "delete" | "k" | "e") && !self.desk.release(cx) {
             self.notice = p
                 .tr(
@@ -270,11 +283,14 @@ impl Desktop {
                     w.set_window_title(p.tr("Confirmar borrado", "Confirm deletion"));
                     self.focus.focus(w, cx);
                     self.dialog = Some(Dialog::Delete {
-                        request,
+                        request: Box::new(request),
                         confirm: false,
                     })
                 }
-                Err(e) => self.notice = e.to_string(),
+                Err(e) => {
+                    self.focus.focus(w, cx);
+                    self.dialog = Some(Dialog::DeleteBlocked(e.to_string()));
+                }
             },
             "k" => {
                 if let Some(req) = completion::Request::from_project(&p) {
@@ -688,6 +704,8 @@ impl Desktop {
                     return false;
                 }
             }
+            Dialog::Deleting(_) => false,
+            Dialog::DeleteBlocked(_) => matches!(k, "escape" | "enter"),
             Dialog::Delete { confirm, .. } => match k {
                 "tab" | "left" | "right" => {
                     *confirm = !*confirm;
@@ -705,7 +723,15 @@ impl Desktop {
             let mut p = self.workspace.tabs[self.current.unwrap()].borrow_mut();
             if let Some(Dialog::Delete { request, .. }) = self.dialog.take() {
                 if remove {
-                    request.confirm(&mut p)
+                    self.dialog = Some(match request.start(&p) {
+                        Ok(job) => Dialog::Deleting(job),
+                        Err(e) => {
+                            p.reload();
+                            Dialog::DeleteBlocked(e.to_string())
+                        }
+                    });
+                    cx.notify();
+                    return true;
                 }
             } else {
                 p.reload()
@@ -1266,12 +1292,27 @@ impl Desktop {
                     .child(kicker(self.notice.clone()))
                     .child(bar)
             }
-            Dialog::Delete { request, confirm } => body
+            Dialog::Deleting(_) => body.child(tr(
+                "Aplicando el borrado confirmado…",
+                "Applying confirmed deletion…",
+            )),
+            Dialog::DeleteBlocked(reason) => body
                 .child(
                     div()
                         .text_xl()
-                        .child(tr("Confirmar borrado", "Confirm deletion")),
+                        .child(tr("No se puede borrar", "Cannot delete")),
                 )
+                .child(div().flex_1().child(reason.clone()))
+                .child(button("escape", tr("Cerrar", "Close"), true)),
+            Dialog::Delete { request, confirm } => body
+                .child(div().text_xl().child(if request.publishes() {
+                    tr(
+                        "Atención · Se publicará el borrado en main",
+                        "Warning · Deletion will be pushed to main",
+                    )
+                } else {
+                    tr("Confirmar borrado", "Confirm deletion")
+                }))
                 .child(
                     div()
                         .id("target")
@@ -1284,7 +1325,7 @@ impl Desktop {
                         .gap_2()
                         .justify_end()
                         .child(button("escape", tr("Cancelar", "Cancel"), !*confirm))
-                        .child(button("remove", tr("Borrar", "Delete"), *confirm)),
+                        .child(button("remove", request.label(), *confirm)),
                 ),
         }
     }

@@ -231,6 +231,9 @@ impl Desktop {
                                 }
                             }
                         }
+                        if matches!(&this.dialog,Some(documents::Dialog::Deleting(job)) if job.is_finished()){
+                            changed=true;
+                        }
                         changed |= this.poll_updates();
                         changed |= this.poll_desk(cx);
                         if this.current.is_none()
@@ -1521,6 +1524,23 @@ impl Render for Desktop {
         }
         if self.web.as_ref().is_some_and(|web| web.connected()) {
             self.browser(window, cx)
+        }
+        if matches!(&self.dialog,Some(documents::Dialog::Deleting(job)) if job.is_finished())
+            && let Some(documents::Dialog::Deleting(job)) = self.dialog.take()
+            && let Some(i) = self.current
+        {
+            let mut p = self.workspace.tabs[i].borrow_mut();
+            p.reload();
+            match job.join().unwrap_or_else(|_| {
+                Err(p
+                    .tr("Operación interrumpida", "Operation interrupted")
+                    .into())
+            }) {
+                Ok(message) => p.outcome = Some(message),
+                Err(message) => self.dialog = Some(documents::Dialog::DeleteBlocked(message)),
+            }
+            window.set_window_title(&format!("{} — Trama", name(&p.path)));
+            self.focus.focus(window, cx);
         }
         if let Some(d) = &self.dialog
             && !matches!(

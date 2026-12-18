@@ -47,9 +47,9 @@ impl Prompt {
         );
         self.buttons = Layout::horizontal([Constraint::Percentage(50); 2]).areas(buttons);
         let labels = if request.en {
-            ["Cancel", "Delete"]
+            ["Cancel", request.label()]
         } else {
-            ["Cancelar", "Borrar"]
+            ["Cancelar", request.label()]
         };
         for (i, label) in labels.iter().enumerate() {
             let button = Paragraph::new(*label).centered();
@@ -101,4 +101,28 @@ impl Prompt {
         }
         true
     }
+}
+
+#[test]
+fn cancel_is_default_and_escape_always_cancels() -> trama_storage::Result<()> {
+    use crossterm::event::{KeyEvent, KeyModifiers};
+    let temp = tempfile::tempdir()?;
+    let path = temp.path().join("app");
+    let dir = path.join("openspec/changes/azul");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("proposal.md"), "keep")?;
+    let mut app = crate::Workspace::new(
+        trama_storage::Profile::open(&temp.path().join("data"))?,
+        path.clone(),
+    )?;
+    app.open(path)?;
+    let mut p = app.tabs[0].borrow_mut();
+    let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    let mut prompt = Prompt::new(&mut p).unwrap();
+    assert!(prompt.input(key(KeyCode::Enter), &mut p));
+    let mut prompt = Prompt::new(&mut p).unwrap();
+    assert!(!prompt.input(key(KeyCode::Tab), &mut p));
+    assert!(prompt.input(key(KeyCode::Esc), &mut p));
+    assert_eq!(std::fs::read_to_string(dir.join("proposal.md"))?, "keep");
+    Ok(())
 }

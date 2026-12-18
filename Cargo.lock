@@ -7770,7 +7770,7 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 
 [[package]]
 name = "trama"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "chrono",
  "crossterm",
@@ -7803,7 +7803,7 @@ dependencies = [
 
 [[package]]
 name = "trama-core"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "pulldown-cmark",
  "tempfile",
@@ -7811,7 +7811,7 @@ dependencies = [
 
 [[package]]
 name = "trama-storage"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "rusqlite",
  "serde_json",

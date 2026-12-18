@@ -1,4 +1,5 @@
 //! Confirma el contenido y la identidad de cada objeto antes de eliminarlo.
+mod git;
 use crate::workspace::Project;
 use rustix::fs::{AtFlags, Dir, Mode, OFlags, openat, unlinkat};
 use sha2::{Digest, Sha256};
@@ -126,14 +127,14 @@ fn directory(root: &Path, target: &Path) -> Result<(File, Chain)> {
     Ok((fd, chain))
 }
 
-enum Scope {
-    Files(Chain, Node),
-    Draft(crate::branches::Branch),
-}
+#[derive(PartialEq)]
 pub struct Request {
     root: PathBuf,
     target: PathBuf,
-    scope: Scope,
+    files: Option<(Chain, Node)>,
+    preserved: Vec<PathBuf>,
+    branch: Option<crate::branches::Branch>,
+    git: Option<git::Plan>,
     key: PathBuf,
     pub detail: String,
     pub en: bool,
@@ -154,6 +155,16 @@ fn target(project: &Project) -> Option<PathBuf> {
         {
             base.join("changes").join(&entry.title)
         }
+        Kind::Archive => {
+            let name = entry
+                .key
+                .strip_prefix(project.path.join("openspec/changes/archive"))
+                .ok()?;
+            if name.components().count() != 1 || name.to_str()?.starts_with('.') {
+                return None;
+            }
+            base.join("changes/archive").join(name)
+        }
         Kind::Spec => base.join("specs").join(&entry.title).join("spec.md"),
         _ => return None,
     };
@@ -161,7 +172,7 @@ fn target(project: &Project) -> Option<PathBuf> {
         || !path.starts_with(&base)
         || path.metadata().ok()?.permissions().readonly()
         || path.parent()?.metadata().ok()?.permissions().readonly()
-        || path.is_dir() != (entry.kind == Kind::Change)
+        || path.is_dir() != matches!(entry.kind, Kind::Change | Kind::Archive)
     {
         return None;
     }
@@ -183,114 +194,248 @@ fn busy(p: &Project, root: &Path, key: &Path) -> Result<bool> {
         &p.database,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )?;
-    let mut query=db.prepare("SELECT a.name FROM agents a LEFT JOIN branches b ON a.project=b.project AND a.spec='branch/'||b.name WHERE (a.project IN (?,?) AND a.spec=?) OR (b.folder=? AND (b.origin=? OR b.origin=''))")?;
+    let mut query=db.prepare("SELECT a.name FROM agents a LEFT JOIN branches b ON a.project=b.project AND a.spec='branch/'||b.name WHERE (a.project IN (?,?) AND a.spec=?) OR b.folder=?")?;
     let ids = query
         .query_map(
-            [
-                root.to_str(),
-                p.path.to_str(),
-                key.to_str(),
-                root.to_str(),
-                key.to_str(),
-            ],
+            [root.to_str(), p.path.to_str(), key.to_str(), root.to_str()],
             |r| r.get::<_, String>(0),
         )?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     if ids.is_empty() {
         return Ok(false);
     }
-    let sessions = crate::mux::list_sessions(&p.server)
-        .map_err(|e| io::Error::other(e.to_string()))?;
+    let sessions =
+        crate::mux::list_sessions(&p.server).map_err(|e| io::Error::other(e.to_string()))?;
     Ok(sessions
         .iter()
         .any(|s| !s.dead && ids.iter().any(|name| name == &s.name)))
+}
+// La conexión conserva la transacción y los descriptores mantienen los bloqueos
+// hasta completar el trabajo, incluso si se ejecuta en segundo plano.
+struct Guard {
+    db: rusqlite::Connection,
+    _locks: Vec<File>,
+    project: PathBuf,
 }
 impl Request {
     pub fn prepare(p: &Project) -> Result<Self> {
         let root = p.editor_root().to_owned();
         let entry = p.catalog.current().ok_or_else(changed)?;
         let key = entry.key.strip_prefix(p.path.join("openspec"))?.to_owned();
-        if entry.kind == Kind::Draft && available(p) {
+        let draft = entry.kind == Kind::Draft;
+        if !available(p) {
+            return Err(p
+                .tr(
+                    "Destino protegido o no disponible.",
+                    "Protected or unavailable target.",
+                )
+                .into());
+        }
+        let mut preserved = Vec::new();
+        let branch = if p.worktree().is_some() {
             let db = rusqlite::Connection::open_with_flags(
                 &p.database,
                 rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
             )?;
-            let branch = crate::branches::list(&db, &p.path)?
+            let mut candidates = crate::branches::list(&db, &p.path)?
                 .into_iter()
-                .find(|b| b.key() == key && b.root == root)
-                .ok_or_else(changed)?;
-            if branch.assigned()?.is_some() {
-                return Err(changed().into());
+                .filter(|b| b.root == root);
+            let branch = candidates.next().ok_or_else(changed)?;
+            let ambiguous=format!("{} · {}",branch.name,p.tr("Hay varias propuestas posibles o no se puede verificar la asociación. Revisa la copia antes de borrar.","Multiple possible proposals or unverifiable association. Review the worktree before deleting."));
+            if candidates.next().is_some() {
+                return Err(ambiguous.into());
             }
-            let detail=format!("{} · {}\n{}\n{}\n\n{}",p.tr("Borrador","Draft"),entry.title,branch.name,root.display(),p.tr("Solo se quitará el registro local. Se conservarán la rama, la copia, los archivos y el historial.","Only the local record will be removed. The branch, worktree, files and history will be kept."));
-            return Ok(Self {
-                root,
-                target: key.clone(),
-                key,
-                detail,
-                en: p.english,
-                scope: Scope::Draft(branch),
-            });
-        }
-        let target = target(p).ok_or_else(changed)?;
-        let (parent, chain) = directory(&root, &target)?;
-        let tree = Node::capture(&parent, target.file_name().ok_or_else(changed)?)?;
-
-        let (kind, scope) = match (entry.kind, p.english) {
-            (Kind::Change, false) => (
-                "Cambio",
-                "Se borrará toda la carpeta, incluidos los archivos sin seguimiento. Trama no puede deshacerlo.",
-            ),
-            (Kind::Change, true) => (
-                "Change",
-                "The entire folder, including untracked files, will be deleted. Trama cannot undo this.",
-            ),
-            (_, false) => (
-                "Especificación vigente",
-                "Se borrará solo spec.md. Trama no puede deshacerlo.",
-            ),
-            (_, true) => (
-                "Current specification",
-                "Only spec.md will be deleted. Trama cannot undo this.",
-            ),
+            let items = branch.candidates().map_err(|_| ambiguous.clone())?;
+            match items.as_slice() {
+                [item]
+                    if !draft
+                        && item.kind == entry.kind
+                        && item.key == root.join("openspec").join(&key) =>
+                {
+                    ()
+                }
+                // La clave del borrador identifica la rama, nunca una carpeta al azar.
+                other if draft && branch.key() == key && other.len() != 1 => {
+                    preserved = items.into_iter().map(|e| e.key).collect();
+                    preserved.sort();
+                }
+                _ => return Err(ambiguous.into()),
+            }
+            Some(branch)
+        } else {
+            None
         };
-        let detail = format!(
-            "{kind} · {}\n{}\n{}\n\n{scope}",
-            entry.title,
-            root.display(),
-            target.display()
-        );
+        let target = if draft {
+            key.clone()
+        } else {
+            target(p).ok_or_else(changed)?
+        };
+        let files = if draft {
+            None
+        } else {
+            let (parent, chain) = directory(&root, &target)?;
+            Some((
+                chain,
+                Node::capture(&parent, target.file_name().ok_or_else(changed)?)?,
+            ))
+        };
+        let git = git::Plan::prepare(p, branch.as_ref(), (!draft).then_some(target.as_path()))?;
+        let kind = match entry.kind {
+            Kind::Draft => p.tr("Borrador", "Draft"),
+            Kind::Change => p.tr("Cambio", "Change"),
+            Kind::Archive => p.tr("Propuesta archivada", "Archived proposal"),
+            Kind::Spec => p.tr("Especificación vigente", "Current specification"),
+        };
+        let mut detail = format!("{kind} · {}\n{}", entry.title, root.display());
+        if !preserved.is_empty() {
+            detail.push_str(p.tr("\nHay varias propuestas posibles. Se retirará el borrador sin borrar ninguna de sus carpetas.","\nMultiple proposals found. Removing the draft will keep all proposal folders."));
+        }
+        if !draft {
+            detail.push_str(&format!(
+                "\n{}\n{}",
+                target.display(),
+                if entry.kind == Kind::Spec {
+                    p.tr("Se borrará solo spec.md.", "Only spec.md will be deleted.")
+                } else {
+                    p.tr(
+                        "Se borrará toda la carpeta, incluidos los archivos sin seguimiento.",
+                        "The entire folder, including untracked files, will be deleted.",
+                    )
+                }
+            ));
+        }
+        if let Some(b) = &branch {
+            if git.is_some() {
+                detail.push_str(&format!(
+                    "\n{} {}. {}",
+                    p.tr("Se eliminará la rama local", "Local branch to delete:"),
+                    b.name,
+                    p.tr(
+                        "Se conservarán el desarrollo y la copia de trabajo sin rama.",
+                        "Development and the detached worktree will be kept."
+                    )
+                ));
+            } else {
+                detail.push_str(p.tr(
+                    "\nSe quitará la asociación local y se conservará la copia.",
+                    "\nThe local association will be removed and the copy kept.",
+                ));
+            }
+        }
+        if let Some(plan) = &git {
+            plan.describe(p, &mut detail)
+        }
+        detail.push_str(p.tr(
+            "\nTrama no puede deshacer esta acción.",
+            "\nTrama cannot undo this action.",
+        ));
         Ok(Self {
             root,
             target,
-            scope: Scope::Files(chain, tree),
+            files,
+            preserved,
+            branch,
+            git,
             key,
             detail,
             en: p.english,
         })
     }
-    fn remove(&self, p: &Project) -> Result<()> {
-        let Scope::Files(expected, tree) = &self.scope else {
-            let Scope::Draft(branch) = &self.scope else {
-                unreachable!()
-            };
-            let mut db = rusqlite::Connection::open_with_flags(
-                &p.database,
-                rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
-            )?;
-            let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-            if p.closing.is_some()
-                || self.root != p.editor_root()
-                || !p.catalog.current().is_some_and(|e| {
-                    e.kind == Kind::Draft && e.key == p.path.join("openspec").join(&self.key)
-                })
-                || !crate::branches::list(&tx, &p.path)?.contains(branch)
-                || busy(p, &self.root, &self.key)?
-                || branch.assigned()?.is_some()
+    pub fn publishes(&self) -> bool {
+        self.git.as_ref().is_some_and(git::Plan::publishes)
+    }
+    pub fn label(&self) -> &'static str {
+        match (
+            self.en,
+            self.publishes(),
+            self.branch.is_some() && self.git.is_some(),
+        ) {
+            (true, true, _) => "Delete and push to main",
+            (false, true, _) => "Borrar y subir a main",
+            (true, _, true) => "Delete and remove branch",
+            (false, _, true) => "Borrar y eliminar rama",
+            (true, _, _) => "Delete",
+            _ => "Borrar",
+        }
+    }
+    fn validate(&self, p: &Project) -> Result<Guard> {
+        let db = rusqlite::Connection::open_with_flags(
+            &p.database,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        )?;
+        db.execute_batch("BEGIN IMMEDIATE")?;
+        if p.closing.is_some()
+            || self.root != p.editor_root()
+            || !p
+                .catalog
+                .current()
+                .is_some_and(|e| e.key == p.path.join("openspec").join(&self.key))
+        {
+            return Err(changed().into());
+        }
+        let mut locks = vec![];
+        if self.files.is_some() {
+            for root in std::iter::once(&self.root)
+                .chain((self.publishes() && self.root != p.path).then_some(&p.path))
             {
+                let lock = File::open(root.join("openspec"))?;
+                lock.try_lock()
+                    .map_err(|_| p.tr("Cierre en curso", "Archive in progress"))?;
+                locks.push(lock);
+                let path = root.join(self.target.strip_prefix(&self.root)?);
+                let (parent, _) = directory(root, &path)?;
+                let entry = if path.is_dir() {
+                    child(&parent, path.file_name().ok_or_else(changed)?, true)?
+                } else {
+                    parent
+                };
+                entry
+                    .try_lock()
+                    .map_err(|_| p.tr("Hay una edición abierta", "An editor is open"))?;
+                locks.push(entry);
+            }
+        }
+        if *self != Self::prepare(p)? {
+            return Err(p
+                .tr(
+                    "El destino ha cambiado. Vuelve a revisarlo.",
+                    "Target changed. Review it again.",
+                )
+                .into());
+        }
+        if busy(p, &self.root, &self.key)?
+            || (self.publishes() && self.root != p.path && busy(p, &p.path, &self.key)?)
+        {
+            return Err(p
+                .tr(
+                    "Hay una sesión activa. Ciérrala antes de borrar.",
+                    "Active session. Close it before deleting.",
+                )
+                .into());
+        }
+        Ok(Guard {
+            db,
+            _locks: locks,
+            project: p.path.clone(),
+        })
+    }
+    fn execute(&self, guard: Guard) -> Result<()> {
+        let tx = &guard.db;
+        if let Some(plan) = &self.git {
+            plan.push(&guard.project, self.en)?
+        }
+        if let Some((chain, tree)) = &self.files
+            && !(self.publishes() && self.root == guard.project)
+        {
+            let (parent, actual) = directory(&self.root, &self.target)?;
+            let name = self.target.file_name().ok_or_else(changed)?;
+            if *chain != actual || *tree != Node::capture(&parent, name)? {
                 return Err(changed().into());
             }
-            let params = [p.path.to_str(), Some(branch.name.as_str())];
+            tree.remove(&parent, name)?;
+        }
+        if let Some(branch) = &self.branch {
+            let params = [guard.project.to_str(), Some(branch.name.as_str())];
             tx.execute(
                 "DELETE FROM branch_origins WHERE project=? AND name=?",
                 params,
@@ -298,33 +443,32 @@ impl Request {
             if tx.execute("DELETE FROM branches WHERE project=? AND name=?", params)? != 1 {
                 return Err(changed().into());
             }
-            tx.commit()?;
-            return Ok(());
-        };
-        let lock = File::open(self.root.join("openspec"))?;
-        lock.try_lock()
-            .map_err(|_| p.tr("Cierre en curso", "Archive in progress"))?;
-        if target(p).as_ref() != Some(&self.target) || self.root != p.editor_root() {
-            return Err(changed().into());
+            if let Some(plan) = &self.git {
+                plan.retire(&self.root)?
+            }
         }
-        if busy(p, &self.root, &self.key)? {
-            return Err(p.tr("Hay una sesión activa", "Active session").into());
-        }
-        let (parent, chain) = directory(&self.root, &self.target)?;
-        let name = self.target.file_name().ok_or_else(changed)?;
-        let entry = if tree.digest.is_none() {
-            child(&parent, name, true)?
-        } else {
-            parent.try_clone()?
-        };
-        entry
-            .try_lock()
-            .map_err(|_| p.tr("Hay una edición abierta", "An editor is open"))?;
-        if *expected != chain || *tree != Node::capture(&parent, name)? {
-            return Err(changed().into());
-        }
-        tree.remove(&parent, name)?;
+        tx.execute_batch("COMMIT")?;
         Ok(())
+    }
+    fn remove(&self, p: &Project) -> Result<()> {
+        self.execute(self.validate(p)?)
+    }
+    #[cfg(feature = "gpui")]
+    pub fn start(
+        self,
+        p: &Project,
+    ) -> Result<std::thread::JoinHandle<std::result::Result<String, String>>> {
+        let guard = self.validate(p)?;
+        let success = format!(
+            "{} · {}",
+            p.tr("Eliminado", "Deleted"),
+            self.target.display()
+        );
+        Ok(std::thread::Builder::new().spawn(move || {
+            self.execute(guard)
+                .map(|_| success)
+                .map_err(|e| format!("{} · {e}", self.target.display()))
+        })?)
     }
     pub fn confirm(self, p: &mut Project) {
         let result = self.remove(p);
@@ -450,3 +594,6 @@ fn unregister_only_unchanged_draft() -> Result<()> {
     assert_eq!(fs::read_to_string(copy.join("backup/proposal.md"))?, "keep");
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

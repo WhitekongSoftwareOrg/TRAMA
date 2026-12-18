@@ -584,7 +584,10 @@ pub fn new(
             let request = crate::deletion::Request::prepare(&p);
             let alert = gtk::AlertDialog::builder()
                 .message(p.tr("Confirmar borrado", "Confirm deletion"))
-                .buttons([p.tr("Cancelar", "Cancel"), p.tr("Borrar", "Delete")])
+                .buttons([
+                    p.tr("Cancelar", "Cancel"),
+                    request.as_ref().map_or("", |r| r.label()),
+                ])
                 .default_button(0)
                 .cancel_button(0)
                 .modal(true)

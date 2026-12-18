@@ -53,42 +53,48 @@ impl Branch {
         Path::new("branch").join(&self.name)
     }
     pub fn assigned(&self) -> Result<Option<Entry>> {
+        let mut entries = self.candidates()?;
+        if entries.len() > 1 {
+            return Err(format!("OpenSpec · {}", self.name).into());
+        }
+        Ok(entries.pop())
+    }
+    pub fn candidates(&self) -> Result<Vec<Entry>> {
         let base = self.root.join("openspec");
         if base.is_symlink() || base.join("changes").is_symlink() {
             return Err("OpenSpec".into());
         }
         if let Some(entry) = catalog::active_copy(&self.root, Path::new(&self.origin))? {
-            return Ok(Some(entry));
+            return Ok(vec![entry]);
         }
-        let mut contents = catalog::scan(&self.root)?;
+        let contents = catalog::scan(&self.root)?;
         if let Some(title) = self.origin.strip_prefix("changes/") {
             return Ok(contents
                 .into_iter()
-                .find(|e| e.kind == Kind::Archive && e.title == title));
+                .filter(|e| e.kind == Kind::Archive && e.title == title)
+                .collect());
         }
-        let mut candidates = contents.iter().enumerate().filter(|(_, e)| {
-            if !matches!(e.kind, Kind::Change | Kind::Archive) {
-                return false;
-            }
-            let Ok(key) = e.key.strip_prefix(&base) else {
-                return false;
-            };
-            // Las ramas antiguas guardaban archive/... sin el prefijo changes/.
-            !self.initial.iter().any(|saved| {
-                key == Path::new(saved)
-                    || (e.kind == Kind::Archive
-                        && key.strip_prefix("changes").ok() == Some(Path::new(saved)))
-            })
-        });
-        if let Some((index, _)) = candidates.next() {
-            if candidates.next().is_some() {
-                return Err(format!("OpenSpec · {}", self.name).into());
-            }
-            return Ok(Some(contents.swap_remove(index)));
-        }
-        Ok(contents
+        let mut candidates: Vec<_> = contents
             .into_iter()
-            .find(|e| e.kind == Kind::Spec && e.key == base.join(&self.origin)))
+            .filter(|e| {
+                if !matches!(e.kind, Kind::Change | Kind::Archive) {
+                    return e.kind == Kind::Spec && e.key == base.join(&self.origin);
+                }
+                let Ok(key) = e.key.strip_prefix(&base) else {
+                    return false;
+                };
+                // Las ramas antiguas guardaban archive/... sin el prefijo changes/.
+                !self.initial.iter().any(|saved| {
+                    key == Path::new(saved)
+                        || (e.kind == Kind::Archive
+                            && key.strip_prefix("changes").ok() == Some(Path::new(saved)))
+                })
+            })
+            .collect();
+        if candidates.iter().any(|e| e.kind != Kind::Spec) {
+            candidates.retain(|e| e.kind != Kind::Spec);
+        }
+        Ok(candidates)
     }
 }
 

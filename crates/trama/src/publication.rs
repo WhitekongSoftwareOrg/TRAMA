@@ -24,7 +24,7 @@ struct Snapshot {
     files: Vec<(String, String)>,
     target: String,
 }
-fn destination(tree: &Path, remote: &str) -> Result<String> {
+pub(crate) fn destination(tree: &Path, remote: &str) -> Result<String> {
     let url = run(tree, &["remote", "get-url", "--push", "--all", remote])?;
     if url.is_empty()
         || url.starts_with('-')

@@ -126,6 +126,14 @@ Comprueba la ruta que aparece sobre el editor. En un cambio activo se edita el a
 
 Los cambios archivados, los archivos sin permiso de escritura y los documentos de Git sin copia local son de solo lectura. Si todavía no hay documento, el mensaje de espera tampoco se puede editar.
 
+## Borrar una especificación
+
+Abre la entrada y pulsa **Borrar** o **Ctrl+Supr**. Revisa la ruta y las ramas indicadas. **Cancelar** es la opción inicial y **Esc** cierra el aviso. Una propuesta activa o archivada pierde toda su carpeta, incluidos los archivos sin seguimiento. En Vigentes solo se elimina el archivo `spec.md` indicado. Un borrador se retira sin borrar carpetas.
+
+Trama conserva la copia de trabajo sin rama y retira la rama administrada cuando es seguro. Si también va a eliminar la rama remota, lo indica en el aviso. Si hay una sesión activa, ediciones pendientes o desarrollo sin integrar, resuelve el bloqueo antes de volver a intentarlo.
+
+Cuando la ruta ya está en `main`, **Borrar y subir a main** publica un commit que solo elimina la documentación confirmada. La copia principal debe estar en `main`, limpia y sincronizada con el remoto. Si se rechaza el envío, se conservan los archivos y la rama local. Si la publicación termina y falla la actualización local, comprueba el remoto y sincroniza la copia.
+
 ## Sigue la trama
 
 Elige un cambio en la lista o en el mapa de actividad y pulsa **F4**. Debajo de la leyenda, **Sigue la trama** muestra el recorrido del cambio. Desplázate con la rueda o con Re Pág y Av Pág. Haz clic en un título o selecciónalo con **Tab** y pulsa **Intro** para enfocar su texto completo en la lista inferior. El salto conserva las casillas, el documento y la sesión. En terminales estrechas, **Esc** vuelve al panel central.
