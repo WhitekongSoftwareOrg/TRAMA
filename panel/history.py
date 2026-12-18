@@ -38,6 +38,8 @@ class Conversation:
             return ["--session", str(self.file)]
         if self.tool == "opencode":
             return ["--session", self.identifier]
+        if self.tool == "agy" and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,150}", self.identifier):
+            return ["--conversation", self.identifier]
         raise ValueError(self.tool)
 
 
@@ -194,9 +196,30 @@ def logs(tool, root, pattern, index=None, *, full=False):
             continue
 
 
-def local_sessions(tool, *, full=False):
+def agy_sessions(store, full):
+    database = store / "trama.db"
+    if not database.is_file():
+        return
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True, timeout=.1)) as db:
+        limit = "" if full else " LIMIT 200"
+        count = 0
+        for row in db.execute("SELECT id,cwd,title,updated FROM agy_history ORDER BY updated DESC" + limit):
+            try:
+                item = record("agy", *row)
+                if item and "\0" not in row[1] and (full or item.cwd.is_dir()):
+                    yield item
+                    count += 1
+                    if not full and count >= LIMIT:
+                        break
+            except READ_ERRORS:
+                continue
+
+
+def local_sessions(tool, *, full=False, store=None):
     home = Path.home()
-    if tool == "pi":
+    if tool == "agy":
+        yield from agy_sessions(store or Path(os.getenv("XDG_DATA_HOME", home/".local/share"))/"trama", full)
+    elif tool == "pi":
         root = Path(os.getenv("PI_CODING_AGENT_DIR", home/".pi/agent"))
         directory = Path(os.getenv("PI_CODING_AGENT_SESSION_DIR", root/"sessions"))
         yield from logs(tool, directory, "**/*.jsonl", full=full)
@@ -228,13 +251,13 @@ def local_sessions(tool, *, full=False):
         yield from logs(tool,root/"storage/session","*/*.json",full=full)
 
 
-def discover(*, full=False):
+def discover(*, full=False, store=None):
     result = {}
     for tool, executable in installed().items():
         if not executable and not full:
             continue
         try:
-            for item in local_sessions(tool,full=full):
+            for item in local_sessions(tool, full=full, store=store):
                 if not full and not item.cwd.is_dir():
                     continue
                 if item.key not in result or item.updated > result[item.key].updated:

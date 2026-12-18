@@ -204,6 +204,42 @@ class Local(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(any(k.startswith("TRAMA_AGENT_") for k in app.mux.env))
 
     @unittest.skipUnless(os.getenv("TRAMA_TEST_TMUX"), "tmux")
+    async def test_antigravity_planning(self):
+        from panel.agent_cli import guide
+        from panel.agent_protocol import Rejected
+        from panel.repository import Branch
+        cli = self.root / "agy"
+        cli.write_text('#!/bin/sh\n[ "$1" = --help ] && exit 0\nprintf "%s\\n" "$TRAMA_CLI" "$TRAMA_AGENT_GUIDE" "$@" > launch\n'
+                       'while read -r line; do :; done\n')
+        cli.chmod(0o700)
+        self.enterContext(patch.dict(os.environ, PATH=f"{self.root}:"+os.environ["PATH"]))
+        app = Trama(self.root / "data")
+        self.addCleanup(app.mux.run, "kill-server", optional=True)
+        async with app.run_test() as pilot:
+            app.open_project(self.root)
+            for lang in ("es", "en"):
+                app.prefs.language = lang
+                folder = self.root / ("copy " + lang)
+                folder.mkdir()
+                branch = Branch("spec/"+lang, folder, folder, "changes/x", ())
+                app.store.save_branch(self.root, branch)
+                name = app.mux.start(folder, "edit", "changes/x", tool="agy", language=lang)
+                app.store.remember(name, self.root, "edit", branch.key, [], "agy")
+                with self.assertRaises(Rejected):
+                    app.control.renew(name)
+                app.control.associate(name, "edit", folder)
+                link = app.control.channel.links[name][1]
+                result = await self.run_action(app, link, "development.start", tab=app.active_page.id,
+                                               entry=branch.key)
+                self.assertEqual(result["error"]["code"], "denied")
+                await pilot.pause(.1)
+                lines = (folder / "launch").read_text().splitlines()
+                self.assertEqual(lines[:2], [str(ROOT / "trama"), str(guide(lang))])
+                self.assertIn("--prompt-interactive", lines)
+                self.assertNotIn("--dangerously-skip-permissions", lines)
+                self.assertIn("TRAMA_AGENT_GUIDE", (folder / "launch").read_text())
+
+    @unittest.skipUnless(os.getenv("TRAMA_TEST_TMUX"), "tmux")
     async def test_survivor(self):
         from panel.agent_protocol import Rejected
         fake = self.root / "pi"

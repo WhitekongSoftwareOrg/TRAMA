@@ -60,7 +60,7 @@ class JobTests(JobFixture, unittest.TestCase):
         for changes in ({}, dict(mode="periodic", interval_seconds=900)):
             self.assertEqual(self.create(**changes)["next_run"], self.start.isoformat())
         for changes in [dict(name=" "), dict(instructions=""), dict(directory="."),
-                        dict(directory="/missing"), dict(agent="unknown"), dict(start="bad"), dict(start="2030-01-01T10:00+01:70"),
+                        dict(directory="/missing"), dict(agent="unknown"), dict(agent="agy"), dict(start="bad"), dict(start="2030-01-01T10:00+01:70"),
                         dict(start="2030-01-01T10:00"), dict(start="2001-01-01T00:00Z"),
                         dict(mode="periodic"), dict(mode="cron"), dict(interval_seconds=1),
                         *(dict(mode="periodic", interval_seconds=i) for i in [True, 1.5, 0, -1])]:
@@ -104,7 +104,8 @@ class JobTests(JobFixture, unittest.TestCase):
                          [(key, "interrupted")])
 
     def test_execution(self):
-        self.agent.write_text('#!/bin/sh\npwd > log\nprintf "%s\\n" "$@" >> log\nexit 7\n')
+        self.enterContext(patch.dict(os.environ, TRAMA_AGENT_LINK="private", TRAMA_CLI="cli"))
+        self.agent.write_text('#!/bin/sh\n[ -z "$TRAMA_AGENT_LINK$TRAMA_CLI" ] || exit 9\npwd > log\nprintf "%s\\n" "$@" >> log\nexit 7\n')
         self.create()
         folder = self.root / "gone"
         folder.mkdir()
@@ -306,7 +307,7 @@ class JobsUI(JobFixture, unittest.IsolatedAsyncioTestCase):
         from panel.preferences import Preferences
         mux = jobs.Tmux(self.store.server)
         self.addCleanup(self.stop_server, mux)
-        for language, tool in [("es", "codex"), ("en", "claude")]:
+        for language, tool in [("es", "codex"), ("es", "agy"), ("en", "claude")]:
             cli = self.root / tool
             cli.write_text("""#!/bin/sh
 if [ "$1" = --help ]; then echo --dangerously-skip-permissions; exit; fi
@@ -334,6 +335,8 @@ read -r done
                 self.assertIs(app.focused, app.terminal)
                 self.assertEqual(app.prefs.free_tool, "pi")
                 prompt = (self.root / "prompt").read_text()
+                if tool == "agy":
+                    self.assertTrue(prompt.startswith("--prompt-interactive\n"))
                 self.assertIn("Espera" if language == "es" else "Wait", prompt)
                 self.assertIn(str(app.free_root / "trama"), prompt)
                 mux.send(app.agent.name, "Revisa las pruebas", literal=True)

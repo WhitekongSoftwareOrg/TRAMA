@@ -100,7 +100,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.apply_palette(self.prefs.theme)
         self.pages = [ProjectTab()]
         self.page = 0
-        self.mux = Tmux(self.store.server, self.warn_permissions)
+        self.mux = Tmux(self.store.server, self.warn_permissions, home=self.store.home)
         self.control = Control(self)
         self.mux.control = self.control
         self.init_activity()

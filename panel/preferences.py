@@ -25,7 +25,8 @@ ACCENTS = {
     "#F5D76A": "Amarillo", "#8DD889": "Verde", "#7FDBCA": "Menta",
 }
 HEX_COLOR = re.compile(r"#[a-fA-F0-9]{6}")
-TOOLS = {"codex": "Codex", "claude": "Claude Code", "pi": "Pi", "opencode": "OpenCode"}
+TOOLS = {"codex": "Codex", "claude": "Claude Code", "pi": "Pi", "opencode": "OpenCode",
+         "agy": "Google Antigravity"}
 TOOL_FIELDS = {
     "tool": "Agente para sesiones libres",
     "planning_tool": "Agente para planificación (N y M)",

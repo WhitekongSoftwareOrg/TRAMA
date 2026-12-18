@@ -52,6 +52,27 @@ class AgentSettings(unittest.TestCase):
     def choices(prefs):
         return prefs.tool, prefs.planning_tool, prefs.development_tool, prefs.conflict_tool
 
+    def test_antigravity_path_and_preferences(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, PATH=tmp):
+            home = Path(tmp)
+            for name in ("gemini", "antigravity", "agy", "opencode", "pi", "claude", "codex"):
+                cli = home / name
+                cli.touch(mode=0o700)
+                choices, selected = Preferences().free_tools()
+                if name in ("gemini", "antigravity"):
+                    self.assertEqual((choices, selected), ([], None))
+                else:
+                    self.assertEqual(selected, name)
+                    self.assertEqual(choices[-1], ("Google Antigravity", "agy"))
+            self.assertEqual([key for _, key in choices], ["codex", "claude", "pi", "opencode", "agy"])
+            prefs = Preferences(tool="pi", planning_tool="agy", development_tool="claude",
+                                conflict_tool="opencode", free_tool="agy")
+            prefs.save(home)
+            self.assertEqual(Preferences.load(home), prefs)
+            (home / "agy").unlink()
+            self.assertFalse(installed()["agy"])
+            self.assertEqual(self.choices(Preferences.load(home)), ("pi", "codex", "claude", "opencode"))
+
     def test_mode_and_fallback_order(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
@@ -265,8 +286,8 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                     for name in ids:
                         await pilot.press("tab")
                         self.assertEqual(app.focused.id, name)
-                        await pilot.press("enter", "down", "enter")
-                        self.assertEqual(app.screen.query_one("#" + name).value, "claude")
+                        await pilot.press("enter", "end", "enter")
+                        self.assertEqual(app.screen.query_one("#" + name).value, "agy")
                     await pilot.press("tab")
                     self.assertEqual(app.focused.id, "pick-shell-layout")
                     await pilot.press("tab")
@@ -276,13 +297,13 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                         await pilot.press("f9")
                         for name in ids:
                             control = app.screen.query_one("#" + name)
-                            self.assertEqual(control.value, "claude")
+                            self.assertEqual(control.value, "agy")
                             control.value = "pi"
                         if action == "cancel":
                             await pilot.click("#cancel")
                         else:
                             await pilot.press("escape")
-                        self.assertEqual(AgentSettings.choices(app.prefs), ("claude",) * 4)
+                        self.assertEqual(AgentSettings.choices(app.prefs), ("agy",) * 4)
                         self.assertTrue(app.prefs.full_permissions)
                         self.assertEqual(Preferences.load(home), app.prefs)
 
@@ -649,7 +670,7 @@ class WorkspaceUI(LocalProject, unittest.IsolatedAsyncioTestCase):
                 patch("panel.preferences.fonts",return_value=[f"Font {i}" for i in range(18)]):
             async with app.run_test(size=(80,24)) as pilot:
                 await pilot.press("f9")
-                for name, count in (("theme",12), ("font",12), ("tool",4), ("language",2)):
+                for name, count in (("theme",12), ("font",12), ("tool",5), ("language",2)):
                     select = app.screen.query_one("#pick-" + name)
                     select.scroll_visible(animate=False)
                     await pilot.pause()
