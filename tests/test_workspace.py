@@ -12,7 +12,6 @@ from textual.widgets import Button
 from panel import repository as git, specs
 from panel.agents import Tmux
 from panel.app import Trama
-from panel.services import Endpoint, Listener
 from panel.diffs import Comparison, DiffViewer
 from panel.preferences import PALETTES, Preferences, TOOLS, font_command, installed, make_theme
 

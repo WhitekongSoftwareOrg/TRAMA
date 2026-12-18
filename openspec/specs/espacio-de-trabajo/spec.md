@@ -151,6 +151,7 @@ Trama debe (SHALL) permitir a los agentes autorizados enumerar las secciones de 
 #### Scenario: Acceso desde Inicio
 - **WHEN** se abre y se cierra Sesiones desde Inicio y después se solicita Progreso sin proyecto
 - **THEN** el diálogo se abre y devuelve el foco a Inicio al cerrarse, y Progreso informa de que requiere un proyecto sin activar otra pestaña.
+
 ### Requirement: Abrir Trama en el navegador desde la barra superior
 
 Trama debe (SHALL) mostrar en el extremo superior derecho de la terminal un icono pequeño y enfocable que indique la disponibilidad de la vista web local. Al activarlo con un clic o con el teclado debe abrir la instancia actual en el navegador predeterminado del equipo.

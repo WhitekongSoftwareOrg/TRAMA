@@ -144,6 +144,7 @@ Console:focus { background: $ink; }
 #shell-tools Button { width: auto; padding: 0 1; }
 #center.narrow #shell-tools Button { padding: 0; }
 #shell-tools #hide-shell { color: $accent; }
+#center.split #entry-actions Button { height: 1; border: none; }
 #center.split #spec-title { max-height: 2; }
 #center.split #git-row, #center.split #branch, #center.split #git-row Button { height: 1; border: none; }
 #right { width: 31; padding: 1 2; background: $card;  scrollbar-size: 1 1; }

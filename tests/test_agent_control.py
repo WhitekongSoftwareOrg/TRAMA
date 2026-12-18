@@ -78,12 +78,13 @@ def missing_controls(bindings):
     for path in (ROOT / "panel").glob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.Call) and getattr(node.func, "id", "") in {
-                    "Button", "IssueButton", "ConnectionButton", "AlertBell", "Input", "OptionList", "GlassList", "SpecList",
+                    "Button", "IssueButton", "ConnectionButton", "BrowserButton", "AlertBell", "Input", "OptionList", "GlassList", "SpecList",
                     "Select", "Checkbox", "TextArea", "Link", "FileTree"}:
                 actual.update(k.value.value for k in node.keywords if k.arg == "id" and isinstance(k.value, ast.Constant))
-    # Read-only invitation, local-only decisions, and the cross-project alert history.
+    # Read-only invitation, local-only decisions, cross-project alert history and local view controls.
     local_only = {"invitation", "@agent_links", "agent-links", "revoke-link", "renew-link", "allow-once",
-                  "agent-alert", "alert-search", "alert-results"}
+                  "agent-alert", "alert-search", "alert-results", "browser", "toggle-git-tree",
+                  "delete-spec", "confirm-delete"}
     return actual - covered - local_only
 
 

@@ -473,13 +473,13 @@ class ReviewTests(unittest.IsolatedAsyncioTestCase):
                 app.category = "changes"
                 app.forge = forge = Forge.parse("git@github.com:org/demo.git")
                 app.main_states[branch.name] = "Pendiente en main"
-                app.git_states[branch.name] = "Modificada"
+                app.git_states[branch.name] = git.CatalogState("Modificada", "Pendiente en main")
                 item = app.current
                 self.assertEqual(item.kind, "archive")
                 with patch.object(Forge, "find", side_effect=git.GitError("offline")):
                     await app.probe_review(app.git_epoch, forge, branch.name).wait()
                 self.assertIn("PR sin comprobar", app.integration_label(item).plain)
-                await app.refresh_reviews(app.git_epoch, forge, {branch.name}, {}).wait()
+                await app.refresh_reviews(app.git_epoch, forge, {branch.name}, app.access.heads).wait()
                 for lang, pending in (("es", "Pendiente de PR"), ("en", "PR pending")):
                     app.prefs.language = lang
                     app.poll()

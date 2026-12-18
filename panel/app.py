@@ -565,6 +565,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         return self.preferred_agent(item)
 
     def catalog_order(self, item):
+        # Use OpenSpec progress before transient agent badges or translation.
         progress = item.state()
         state = self.git_states.get(item.branch)
         if progress == "Pendiente":
