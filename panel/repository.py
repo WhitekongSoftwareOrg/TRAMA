@@ -546,12 +546,23 @@ def publish(plan):
     return git(branch.tree, "rev-parse", "HEAD")
 
 
+RECENT_COMMITS = 300
+
+
+@dataclass(frozen=True)
+class Commit:
+    subject: str
+    author: str
+    date: str
+
+
 @dataclass(frozen=True)
 class GitTree:
     base: str
     revision: str
     heads: dict[str, str]
     parents: dict[str, list[str]]
+    commits: dict[str, Commit]
     linked: dict[str, list[specs.Spec]]
     unassigned: list[specs.Spec]
     integrated: dict[str, bool | None]
@@ -559,26 +570,31 @@ class GitTree:
 
 
 def compact_history(project, tips, cancelled):
-    """Collapse linear runs while walking children before parents."""
-    edges, pending = {}, {}
-    command = ["git", "-C", project, "--no-lazy-fetch", "rev-list", "--topo-order", "--parents", *sorted(tips)]
+    """Keep recent commits and the topology of older history in one local walk."""
+    edges, pending, commits = {}, {}, {}
+    command = ["git", "-C", project, "--no-lazy-fetch", "log", "--topo-order", "--no-show-signature",
+               "--no-color", "--no-patch", "--format=%H %P%x00%s%x00%an%x00%as", *sorted(tips), "--"]
     with subprocess.Popen(command, env=git_env(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
         try:
-            for line in proc.stdout:
+            for index, line in enumerate(proc.stdout):
                 if cancelled():
-                    return {}
-                oid, *parents = line.decode("ascii").split()
+                    return {}, {}
+                refs, *fields = line.rstrip(b"\n").split(b"\0")
+                oid, *parents = refs.decode("ascii").split()
                 children = pending.pop(oid, [])
-                if oid in tips or len(children) != 1 or len(parents) != 1:
-                    edges[oid] = []
-                    for child in children:
-                        edges[child].append(oid)
-                    children = [oid]
-                for parent in parents:
-                    pending.setdefault(parent, []).extend(children)
-            if proc.wait():
+                if index < RECENT_COMMITS or oid in tips or len(children) != 1 or len(parents) != 1:
+                    # Reserve parent slots in Git order even if the second parent is visited first.
+                    edges[oid] = [""] * len(parents)
+                    commits[oid] = Commit(*(" ".join(v.decode(errors="replace").split()) for v in fields))
+                    for child, slot in children:
+                        edges[child][slot] = oid
+                    for slot, parent in enumerate(parents):
+                        pending.setdefault(parent, []).append((oid, slot))
+                else:
+                    pending.setdefault(parents[0], []).extend(children)
+            if proc.wait() or pending:
                 raise GitError("Historial incompleto")
-            return edges
+            return edges, commits
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -604,14 +620,14 @@ def git_tree(project, selected="", items=(), branches=None, reviews=None, *, pre
         # but walk a complete history only when its tips change.
         if (previous and previous.complete and not shallow and
                 previous.revision == revision and previous.heads == heads):
-            edges = previous.parents
+            edges, commits = previous.parents, previous.commits
         else:
-            edges = compact_history(project, tips, cancelled) if tips else {}
+            edges, commits = compact_history(project, tips, cancelled) if tips else ({}, {})
     except GitError:
         # Keep the verifiable components even if one branch lacks objects.
         valid = {oid for oid in tips if not cancelled() and
                  git(project, "--no-lazy-fetch", "rev-list", "--count", oid, optional=True)}
-        edges = compact_history(project, valid, cancelled) if valid else {}
+        edges, commits = compact_history(project, valid, cancelled) if valid else ({}, {})
         missing = tips - valid
         for oid in missing:
             edges[oid] = []
@@ -642,5 +658,5 @@ def git_tree(project, selected="", items=(), branches=None, reviews=None, *, pre
             elif not shallow:
                 result = False
         integrated[name] = result
-    return GitTree(base_name(ref), revision, heads, edges, linked, unassigned, integrated,
+    return GitTree(base_name(ref), revision, heads, edges, commits, linked, unassigned, integrated,
                    not shallow and not missing)

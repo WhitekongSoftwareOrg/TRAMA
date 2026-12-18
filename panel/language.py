@@ -2,6 +2,7 @@
 EN = {
     "Árbol Git": "Git tree", "Especificaciones": "Specifications",
     "Integrada": "Integrated", "Sin integrar": "Not integrated", "Sin verificar": "Unverified",
+    "Grafo": "Graph", "Ampliar": "Expand", "Reducir": "Collapse", "Asunto": "Subject", "Autor": "Author", "Fecha": "Date",
     "Bifurcación": "Fork", "Fusión": "Merge", "Sin especificación": "No specification",
     "Leyendo historial…": "Reading history…", "Repositorio sin commits.": "Repository has no commits.",
     "No se pudo leer el historial.": "Could not read history.",
