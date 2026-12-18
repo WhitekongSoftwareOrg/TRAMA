@@ -2,14 +2,14 @@
 
 ## Why
 
-Hoy, actualizar Trama exige volver al clon, ejecutar el instalador y abrir de nuevo la aplicación. La copia instalada debe detectar las novedades sin retrasar el arranque y dejar que la persona elija cuándo interrumpir su trabajo.
+Las instalaciones de la serie 0.2.x requieren una actualización manual y reciben funcionalidades incluso en versiones de parche. Trama debe avisar de cualquier versión estable superior y permitir elegir cuándo reiniciar sin perder trabajo.
 
 ## What Changes
 
-- Crear y publicar una primera versión estable de Trama en GitHub Releases como referencia para las siguientes entregas.
-- Consultar las versiones en segundo plano cinco segundos después de que la interfaz esté lista. Ofrecer la versión estable más alta que aumente el componente mayor o menor respecto de la instalada. Omitir los cambios exclusivos de parche.
-- Mostrar «Actualizar y reiniciar» en la esquina superior derecha mientras haya una actualización disponible. Al pulsarlo, descargar, verificar e instalar la versión ofrecida y reiniciar Trama una sola vez.
-- Mantener la versión anterior utilizable ante errores, proteger los datos locales y conservar las sesiones de tmux. Mantener el procedimiento manual para instalaciones anteriores al actualizador y para quienes ejecutan desde un clon.
+- Preparar la distribución de `0.3.0` como primera versión prevista con actualizador. Documentar la instalación manual inicial desde un paquete o un clon para las copias anteriores.
+- Comprobar GitHub Releases una vez, cinco segundos después de que la interfaz esté lista. Ofrecer la versión estable válida más alta, incluidos los parches.
+- Mostrar «Actualizar y reiniciar» junto al acceso al navegador. Descargar e instalar solo al activar la acción y reiniciar una vez.
+- Mantener las sesiones, los borradores y las tareas programadas durante el cambio de versión y recuperar la versión previa si falla el arranque.
 
 ## Capabilities
 
@@ -19,9 +19,9 @@ Ninguna.
 
 ### Modified Capabilities
 
-- `instalacion` — Publicar la versión inicial, detectar entregas compatibles con la política de versiones y actualizar la instalación de usuario con recuperación ante fallos.
-- `espacio-de-trabajo` — Ofrecer la acción global de actualización en la barra superior sin interferir con los controles de cada proyecto.
+- `instalacion` — Distribuir el paquete completo, migrar instalaciones anteriores, seleccionar versiones y controlar el reinicio y la recuperación.
+- `espacio-de-trabajo` — Ofrecer la actualización junto al navegador, Conexiones y los controles Git en los anchos admitidos.
 
 ## Impact
 
-Afecta a la distribución de `WhitekongSoftwareOrg/TRAMA`, al instalador de usuario, al lanzador, al ciclo de vida de Textual, a las traducciones, a las pruebas y al README. La consulta de versiones es independiente de los remotos Git de los proyectos. El cambio añade requisitos a las dos capacidades existentes y conserva el comportamiento de Conexiones previsto en `conexiones-remotas-tailscale`.
+Afecta al empaquetado para GitHub Releases de `WhitekongSoftwareOrg/TRAMA`, al instalador, al lanzador, a la interfaz, a las traducciones, al README y a las pruebas. El reinicio debe respetar los contratos de las sesiones, el planificador, los agentes, la vista web y el cambio activo `conexiones-remotas-tailscale`. Los dos deltas añaden únicamente el comportamiento del actualizador.

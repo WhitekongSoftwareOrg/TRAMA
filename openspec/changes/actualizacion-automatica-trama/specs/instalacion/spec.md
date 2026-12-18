@@ -2,14 +2,19 @@
 
 ## ADDED Requirements
 
-### Requirement: Publicar una versión inicial de Trama
+### Requirement: Distribuir la primera versión con actualizador
 
-El proyecto debe (SHALL) publicar en GitHub Releases de `WhitekongSoftwareOrg/TRAMA` una primera entrega estable instalable. La etiqueta, la versión del programa y el paquete verificable deben identificar la misma entrega.
+El proyecto debe (SHALL) distribuir en GitHub Releases de `WhitekongSoftwareOrg/TRAMA` una entrega estable instalable sin clon, con etiqueta, paquete, versión ejecutable y suma SHA-256 coherentes, y ofrecer una vía manual de migración desde instalaciones anteriores.
 
-#### Scenario: Primera instalación desde GitHub
-- **WHEN** se publica la entrega inicial para la versión `0.1.0`
-- **THEN** la release `v0.1.0` es pública, no figura como borrador ni como preliminar y contiene el paquete y su información de integridad
-- **AND** con los requisitos documentados se puede instalar en una cuenta limpia y abrir Trama `0.1.0` sin un clon previo.
+#### Scenario: Instalación limpia de la entrega prevista
+- **WHEN** se publica la entrega prevista `v0.3.0`
+- **THEN** la release es pública, estable y permite descargar sin credenciales `trama-0.3.0.tar.gz` y comprobar su SHA-256
+- **AND** al instalarla en una cuenta limpia con los requisitos documentados, el comando y el escritorio abren Trama, `trama --version` indica `0.3.0` y funcionan la vista web local, las instrucciones de agentes en ambos idiomas y la programación de tareas.
+
+#### Scenario: Migración manual desde la serie anterior
+- **WHEN** se instala manualmente la entrega con actualizador sobre una copia gestionada de `0.2.6` sin actualizador
+- **THEN** los accesos existentes abren la nueva versión y se mantienen archivos ajenos, preferencias, historial, adjuntos, borradores, tareas y resultados
+- **AND** a partir de ese arranque se pueden recibir ofertas sin volver a instalar manualmente.
 
 ### Requirement: Consultar las versiones después del arranque
 
@@ -32,22 +37,30 @@ La aplicación instalada debe (SHALL) iniciar una única comprobación asíncron
 - **WHEN** se ejecuta `./trama` desde un clon o un worktree, aunque también exista una copia instalada
 - **THEN** esa ejecución no consulta releases ni ofrece reemplazar la aplicación y deja intactos los archivos de trabajo.
 
-### Requirement: Seleccionar la versión estable que aumenta el componente mayor o menor
+#### Scenario: Uso sin interfaz
+- **WHEN** se ejecuta `trama --version`, `trama agent`, `trama jobs` o `trama mcp` en la instalación gestionada
+- **THEN** el actualizador no consulta GitHub, no inicia la interfaz y no añade mensajes a la salida del comando.
 
-Trama debe (SHALL) elegir la versión estable más alta disponible para instalar cuya pareja numérica (mayor, menor) sea superior a la instalada. Debe excluir borradores, versiones preliminares, etiquetas inválidas y entregas sin el paquete o sus datos de integridad.
+### Requirement: Seleccionar la versión estable superior más alta
+
+Trama debe (SHALL) comparar numéricamente la terna (mayor, menor, parche) y ofrecer solo la versión estable más alta estrictamente superior a la instalada. Debe excluir borradores, versiones preliminares, etiquetas inválidas y entregas sin el paquete correspondiente o sin su suma SHA-256 válida.
 
 #### Scenario: Solo cambia el parche
-- **WHEN** la instalación es `0.1.0` y solo están disponibles `0.0.9`, `0.1.0`, `0.1.1` y `0.1.12`
-- **THEN** no se ofrece ninguna actualización.
+- **WHEN** desde `0.3.0` están disponibles `0.3.2`, `0.3.10` y `0.3.1`
+- **THEN** se ofrece únicamente `0.3.10`.
+
+#### Scenario: Sin versión superior
+- **WHEN** desde `0.3.1` solo se encuentran `0.2.9`, `0.3.0` y `0.3.1`
+- **THEN** no aparece ninguna oferta.
 
 #### Scenario: Salto menor o mayor
-- **WHEN** desde `0.1.0` se detecta como única entrega apta `0.2.0` o, en otra ejecución, `1.0.0`
+- **WHEN** desde `0.3.0` se detecta como única entrega apta `0.4.0` o, en otra ejecución, `1.0.0`
 - **THEN** se ofrece la entrega correspondiente en ambos casos.
 
 #### Scenario: Varias entregas en distinto orden
-- **WHEN** desde `0.1.9` se reciben `0.10.2`, `0.2.0`, `0.10.0`, `1.0.0-rc.1`, un borrador `2.0.0` y una entrega `3.0.0` sin paquete
+- **WHEN** desde `0.3.9` se reciben en distintas páginas `0.10.2`, `0.4.0`, `0.10.0`, `1.0.0-rc.1`, un borrador `2.0.0`, una entrega `3.0.0` sin paquete y otra `4.0.0` sin suma
 - **THEN** se ofrece solo `0.10.2`, aunque la publicación más reciente por fecha sea otra
-- **AND** desde `0.10.0`, con esas mismas entregas, no se ofrece ninguna.
+- **AND** si la consulta queda incompleta no se ofrece una versión parcial.
 
 ### Requirement: Instalar la versión ofrecida y reiniciar bajo petición
 
@@ -70,3 +83,21 @@ Trama debe (SHALL) esperar a que la persona active «Actualizar y reiniciar» pa
 #### Scenario: Fallo al abrir la nueva versión
 - **WHEN** la versión instalada no consigue mostrar su primera vista tras el cambio
 - **THEN** se recupera la versión anterior, se comunica el fallo y no se repite automáticamente el intento.
+
+#### Scenario: Continuidad del trabajo y de los accesos
+- **WHEN** se reinicia por actualización con un borrador guardado, una shell de proyecto en el panel inferior, un agente en tmux, una vista web local y una invitación de Conexiones pendiente
+- **THEN** se recuperan la pestaña activa, su selección, el borrador y los mismos procesos de terminal y agente, sin repetir comandos ni cambiar sus permisos
+- **AND** se cierran los canales de la instancia saliente, el código anterior deja de ser válido y el acceso web apunta a la instancia que queda en ejecución.
+
+#### Scenario: Tarea que vence durante el reinicio
+- **WHEN** vence una tarea única con el planificador activo durante una actualización correcta o durante la recuperación de la versión anterior
+- **THEN** se registra una sola ejecución para ese vencimiento y se pueden consultar su resultado, los resultados previos y la programación periódica existente.
+
+#### Scenario: Dos instancias con ofertas pendientes
+- **WHEN** una instancia activa una versión y otra intenta instalar la misma versión o una inferior desde una oferta anterior
+- **THEN** se conserva la versión más alta, sin repetir la activación ni reiniciar la segunda instancia.
+
+#### Scenario: Recuperación sin pérdida de trabajo
+- **WHEN** la versión nueva falla o no confirma el arranque en el plazo previsto
+- **THEN** el intento se detiene y se abre una sola vez la versión previa con el aviso en el idioma activo
+- **AND** siguen accesibles los borradores, las sesiones vivas, las preferencias, el historial, los adjuntos, las tareas y sus resultados, incluidos los generados durante el intento.
