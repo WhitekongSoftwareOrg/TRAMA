@@ -757,3 +757,78 @@ impl Desktop {
         None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Desks, Filter, Shell, Workspace, key};
+    #[test]
+    fn planning_desks_follow_their_worktrees_before_and_after_documents()
+    -> trama_storage::Result<()> {
+        use std::fs;
+        use trama_core::catalog::Kind;
+        let tmp = tempfile::tempdir()?;
+        let project = tmp.path().join("project");
+        let old = project.join("openspec/changes/old");
+        fs::create_dir_all(&old)?;
+        fs::write(old.join("proposal.md"), "# Old")?;
+        let mut app = Workspace::new(
+            trama_storage::Profile::open(&tmp.path().join("data"))?,
+            project.clone(),
+        )?;
+        app.open(project.clone())?;
+        let mut p = app.tabs[0].borrow_mut();
+        let mut desks = Desks::default();
+        let shell = |name: &str| Shell {
+            name: name.into(),
+            server: "test".into(),
+            bottom: false,
+        };
+        p.catalog.search(Filter::Changes, "old".into());
+        desks.record(&p, "Terminal".into(), shell("old"));
+        let old_key = key(&p);
+
+        // Dos envíos sin salida del agente, sin documentos y con la lista filtrada.
+        for name in ["first", "second"] {
+            let root = tmp.path().join(name);
+            fs::create_dir_all(root.join("openspec/changes"))?;
+            app.profile.transaction(|tx| {
+                tx.execute(
+                    "INSERT INTO branches (name,project,origin,folder) VALUES (?,?,'',?)",
+                    rusqlite::params![format!("spec/{name}"), project.to_str(), root.to_str()],
+                )?;
+                Ok(())
+            })?;
+            assert!(p.select_plan(&root));
+            assert_eq!(p.catalog.current().unwrap().kind, Kind::Draft);
+            assert_eq!(key(&p), (p.id.clone(), root.clone()));
+            desks.record(&p, "Nueva".into(), shell(name));
+            p.reload();
+            assert_eq!(p.worktree(), Some(root.as_path()));
+        }
+        assert_eq!(desks.items.len(), 3);
+        assert_eq!(desks.items[&old_key].shells.len(), 1);
+        assert_eq!(desks.items[&old_key].shells[0].1.name, "old");
+
+        // La primera propuesta no roba el foco. La segunda cambia de clave sin perder la sesión.
+        let selected = key(&p);
+        for name in ["first", "second"] {
+            let change = tmp.path().join(name).join("openspec/changes").join(name);
+            fs::create_dir_all(&change)?;
+            fs::write(change.join("proposal.md"), name)?;
+            p.reload();
+            assert_eq!(key(&p), selected);
+            assert_eq!(desks.items[&key(&p)].shells[0].1.name, "second");
+        }
+        assert_eq!(p.catalog.read().unwrap().text, "second");
+        for name in ["old", "first", "second"] {
+            let ix = p
+                .catalog
+                .position(&project.join("openspec/changes").join(name))
+                .unwrap();
+            p.catalog.select(ix);
+            assert_eq!(desks.items[&key(&p)].shells[0].1.name, name);
+        }
+        assert!(!p.select_plan(&tmp.path().join("missing")));
+        Ok(())
+    }
+}

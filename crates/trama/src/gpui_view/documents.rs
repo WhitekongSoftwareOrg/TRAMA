@@ -629,20 +629,14 @@ impl Desktop {
                                 self.bottom = false;
                                 match pty::Panel::attach(&session) {
                                     Ok(panel) => {
-                                        p.reload();
-                                        let target = p
-                                            .branches
-                                            .iter()
-                                            .find(|(_, root)| **root == folder)
-                                            .map(|(key, _)| key.clone());
-                                        if let Some(key) = target {
-                                            if p.catalog.position(&key).is_none() {
-                                                p.catalog.search(Filter::All, String::new());
-                                                self.search = None
-                                            }
-                                            if let Some(ix) = p.catalog.position(&key) {
-                                                p.catalog.select(ix)
-                                            }
+                                        let query = p.catalog.query.clone();
+                                        if !p.select_plan(&folder) {
+                                            form.error = p.tr("No se pudo seleccionar la rama de planificación. La sesión está disponible en F3.", "Could not select the planning branch. The session is available in F3.").into();
+                                            cx.notify();
+                                            return true;
+                                        }
+                                        if p.catalog.query != query {
+                                            self.search = None;
                                         }
                                         self.desk.record(
                                             &p,

@@ -1,6 +1,6 @@
 [project]
 name = "trama"
-version = "1.0.8"
+version = "1.0.9"
 description = "Panel de terminal para proyectos, OpenSpec y agentes de IA"
 requires-python = ">=3.11"
 dependencies = [

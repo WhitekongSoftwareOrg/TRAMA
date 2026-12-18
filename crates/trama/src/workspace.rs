@@ -5,7 +5,7 @@ use std::{
 };
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -16,6 +16,7 @@ fn snapshot(
     database: &Path,
     server: &str,
     remote: &crate::status::Remote,
+    planning: &HashSet<PathBuf>,
 ) -> Result<Snapshot> {
     let mut entries = catalog::scan(path)?;
     let db = rusqlite::Connection::open_with_flags(
@@ -63,7 +64,9 @@ fn snapshot(
                 }
                 item
             }
-            Ok(None) if branch.origin.is_empty() && agent.is_none() => continue,
+            Ok(None) if branch.origin.is_empty() && agent.is_none() && !planning.contains(root) => {
+                continue;
+            }
             _ => {
                 let name = branch
                     .origin
@@ -117,6 +120,8 @@ pub struct Project {
     pub outcome: Option<String>,
     pub path: PathBuf,
     pub catalog: Catalog,
+    // La sesión puede estar en reposo antes del primer documento.
+    planning: HashSet<PathBuf>,
     pub files: crate::explorer::Explorer,
     pub(crate) branches: std::collections::HashMap<PathBuf, PathBuf>,
     pub english: bool,
@@ -278,8 +283,7 @@ impl Project {
                     if self.catalog.entries == entries && self.branches == branches {
                         return recovered;
                     }
-                    self.branches = branches;
-                    self.catalog.replace(entries);
+                    self.replace_snapshot(entries, branches);
                     if self.files.visible {
                         self.refresh_files()
                     }
@@ -298,9 +302,10 @@ impl Project {
             let db = self.database.clone();
             let server = self.server.clone();
             let remote = self.monitor.remote.clone();
-            match std::thread::Builder::new()
-                .spawn(move || snapshot(&path, &db, &server, &remote).map_err(|e| e.to_string()))
-            {
+            let planning = self.planning.clone();
+            match std::thread::Builder::new().spawn(move || {
+                snapshot(&path, &db, &server, &remote, &planning).map_err(|e| e.to_string())
+            }) {
                 Ok(job) => self.loading = Some(job),
                 Err(e) => {
                     self.warning = Some(e.to_string());
@@ -314,6 +319,51 @@ impl Project {
     pub fn editor_root(&self) -> &Path {
         self.worktree().unwrap_or(&self.path)
     }
+    fn replace_snapshot(
+        &mut self,
+        entries: Vec<catalog::Entry>,
+        branches: HashMap<PathBuf, PathBuf>,
+    ) {
+        // La clave cambia de branch/... a changes/... al aparecer la propuesta.
+        // Seguir solo el borrador seleccionado, nunca el último agente iniciado.
+        let selected = self
+            .catalog
+            .current()
+            .filter(|e| e.kind == catalog::Kind::Draft)
+            .and_then(|e| self.branches.get(&e.key))
+            .and_then(|root| branches.iter().find(|(_, path)| *path == root))
+            .map(|(key, _)| key.clone());
+        self.planning.retain(|root| {
+            entries
+                .iter()
+                .any(|e| e.kind == catalog::Kind::Draft && branches.get(&e.key) == Some(root))
+        });
+        self.branches = branches;
+        self.catalog.replace(entries);
+        if let Some(key) = selected
+            && let Some(index) = self.catalog.position(&key)
+        {
+            self.catalog.select(index);
+        }
+    }
+
+    #[cfg(feature = "gpui")]
+    pub(crate) fn select_plan(&mut self, folder: &Path) -> bool {
+        self.planning.insert(folder.to_owned());
+        self.reload();
+        let Some((key, _)) = self.branches.iter().find(|(_, path)| *path == folder) else {
+            return false;
+        };
+        if self.catalog.position(key).is_none() {
+            self.catalog.search(Filter::All, String::new());
+        }
+        let Some(index) = self.catalog.position(key) else {
+            return false;
+        };
+        self.catalog.select(index);
+        self.worktree() == Some(folder)
+    }
+
     pub fn reload(&mut self) {
         if !self.is_project() {
             return;
@@ -326,10 +376,10 @@ impl Project {
             &self.database,
             &self.server,
             &self.monitor.remote,
+            &self.planning,
         ) {
             Ok((entries, branches)) => {
-                self.branches = branches;
-                self.catalog.replace(entries);
+                self.replace_snapshot(entries, branches);
                 self.warning = None;
             }
             Err(e) => self.warning = Some(e.to_string()),
@@ -542,8 +592,13 @@ impl Workspace {
             return Ok(i);
         }
         let database = self.profile.home.join("trama.db");
-        let (entries, branches) =
-            snapshot(&path, &database, &self.profile.server, &Default::default())?;
+        let (entries, branches) = snapshot(
+            &path,
+            &database,
+            &self.profile.server,
+            &Default::default(),
+            &HashSet::new(),
+        )?;
         let mut catalog = Catalog {
             entries,
             ..Default::default()
@@ -590,6 +645,7 @@ impl Workspace {
             catalog,
             files: Default::default(),
             branches,
+            planning: HashSet::new(),
             database,
             server: self.profile.server.clone(),
             loading: None,
@@ -635,6 +691,7 @@ impl Workspace {
             catalog,
             files: Default::default(),
             branches,
+            planning: HashSet::new(),
             database,
             server: self.profile.server.clone(),
             loading: None,

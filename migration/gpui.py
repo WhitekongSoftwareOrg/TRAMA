@@ -303,7 +303,7 @@ class Projects(unittest.TestCase):
         title("b.rs — Trama")
         xdo("key","ctrl+a")
         xdo("type","second draft")
-        click(123,366)
+        click(123,330)
         title("Brisa — Trama")
         xdo("key","F7","Down","Return")
         title("a.rs — Trama")
@@ -313,12 +313,12 @@ class Projects(unittest.TestCase):
         time.sleep(.3)
         self.assertEqual((t.second/"a.rs").read_text(),"green")
         self.assertEqual((t.first/"a.rs").read_text(),"one")
-        click(123,289)
+        click(123,250)
         title("b.rs — Trama")
         xdo("key","ctrl+s")
         time.sleep(.25)
         self.assertEqual((t.first/"b.rs").read_text(),"second draft")
-        click(399,67)
+        click(439,67)
         title("a.rs — Trama")
         xdo("key","ctrl+s")
         time.sleep(.25)
@@ -736,7 +736,17 @@ esac
         self.assertIn("# original", (location / "openspec/config.yaml").read_text())
         self.assertTrue((location / ".agents/skills/openspec-propose/SKILL.md").is_file())
         self.assertFalse((t.second / ".agents").exists())
-        xdo("key", "F2", "alt+2", "b")
+        # Incluso tras un refresco con el agente inactivo, B en el borrador
+        # sin documentos no debe aislar la propuesta que estaba abierta.
+        time.sleep(1.4)
+        xdo("key", "F2", "b")
+        time.sleep(.6)
+        with closing(sqlite3.connect(t.home / "data/trama/trama.db")) as db:
+            self.assertEqual(db.execute("SELECT folder FROM branches WHERE project=?",
+                                        (str(t.second),)).fetchall(), [(str(location),)])
+        xdo("key", "alt+2", "ctrl+f")
+        xdo("type", "azul")
+        xdo("key", "Return", "b")
         for _ in range(120):
             with closing(sqlite3.connect(t.home / "data/trama/trama.db")) as db:
                 row = db.execute("SELECT folder FROM branches WHERE project=? AND origin='changes/azul'",
@@ -1033,10 +1043,10 @@ esac
         xdo("key","F2","d","F2")
         time.sleep(.3)
         self.starts(1)
-        click(753,155)
+        click(526,117)
         second=self.starts(2)
         self.assertEqual(second[:3],["opencode",["--auto"],str(t.first)])
-        click(498,155)
+        click(419,117)
         time.sleep(.3)
         self.starts(2)
         xdo("key","F2","F5")
