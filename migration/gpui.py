@@ -1389,10 +1389,18 @@ else:
         def click(a,b):
             x("mousemove","--window",win,str(a),str(b),"click","1")
             time.sleep(.35)
-        click(123,366)
-        title("Brisa — Trama")
-        click(427,67)
-        self.assertIn("Claude Code",x("getwindowname",win))
+        def spec_visible():
+            strip = subprocess.check_output(["import", "-window", win, "-crop",
+                                             "30x3+330+92", "-depth", "8", "rgb:-"])
+            return bytes.fromhex("60adff") in strip
+        # Reabrir la misma entrada también debe sacar el foco de la sesión.
+        for _ in range(2):
+            click(123,366)
+            title("Brisa — Trama")
+            self.assertTrue(spec_visible())
+            click(50,67)
+            self.assertIn("Claude Code",x("getwindowname",win))
+            self.assertFalse(spec_visible())
         # La primera sesión sigue activa al abrir la segunda en el mismo proyecto.
         x("key","ctrl+n")
         title("Sesión libre")
@@ -1400,7 +1408,7 @@ else:
         self.assertEqual(self.starts(2)[2],str(t.second))
         x("key","ctrl+w")
         title("Brisa — Trama")
-        click(427,67)
+        click(50,67)
         self.assertIn("Claude Code",x("getwindowname",win))
         x("key","ctrl+w")
         title("Brisa — Trama")

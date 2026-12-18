@@ -18,7 +18,7 @@
   <a href="openspec/README.md">OpenSpec de Trama</a>
 </p>
 
-**Trama 1.0.11** abre una ventana nativa de Linux con Rust y GPUI Kit. Tras instalarla, busca **Trama** en el menú de aplicaciones. El botón **Atajos** reúne las combinaciones de teclado. La [nota de versión](migration/1.0.11.md) explica cómo retomar el desarrollo de una especificación con el agente original. La comprobación de paridad sigue abierta.
+**Trama 1.0.12** abre una ventana nativa de Linux con Rust y GPUI Kit. Tras instalarla, busca **Trama** en el menú de aplicaciones. El botón **Atajos** reúne las combinaciones de teclado. La [nota de versión](migration/1.0.12.md) explica cómo alternar entre sesiones libres y especificaciones. La comprobación de paridad sigue abierta.
 
 ![Trama con la propuesta de reserva de butacas, su rama Git y tres de cinco tareas completadas](docs/especificacion.png)
 
@@ -244,6 +244,8 @@ Pulsa **＋ Sesión libre** o **Ctrl+N** para abrir una conversación independie
 - Desde un proyecto o una de sus sesiones libres, confirma con un clic o con las flechas e **Intro** en **Proyecto actual** (la raíz del proyecto, incluso si la propuesta tiene su propia copia de trabajo) o **Carpeta de Trama** (la raíz de la instalación).
 - Desde Inicio o una sesión libre global, revisa la ruta fija de la instalación y confirma con **Abrir** o **Intro**.
 - **Tab** alterna entre el agente y la confirmación. **Esc** cancela sin cambiar la preferencia.
+
+Al elegir una sesión libre o una incidencia del proyecto, se ocultan el panel y las pestañas de la especificación. Pulsa una entrada de **Actividad** para volver a abrirla, aunque sea la misma que estabas viendo. La sesión sigue abierta en su pestaña.
 
 Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina su proceso. **F3** permite recuperar la conversación si el agente guardó el historial. Salir con **F10** conserva las pestañas libres abiertas.
 

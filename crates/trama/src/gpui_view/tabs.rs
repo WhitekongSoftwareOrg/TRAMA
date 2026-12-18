@@ -204,6 +204,7 @@ impl Desktop {
     }
     pub(super) fn project_session(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
         self.content(w, cx);
+        self.desk.show_side = false;
         let p = self.workspace.tabs[i].borrow();
         if let Some(s) = &p.session {
             match pty::Panel::attach(&s.shell) {
@@ -291,20 +292,21 @@ impl Desktop {
         }
         changed
     }
+    pub(super) fn project_session_active(&self) -> bool {
+        self.terminal.as_ref().is_some_and(|t| {
+            self.session_index(&t.name)
+                .and_then(|i| self.owner_of(i))
+                .is_some()
+        })
+    }
     fn active_tab(&self) -> Option<Tab> {
         let d = self.desk.current()?;
         if let Some(t) = &self.terminal {
-            return Some(
-                if self
-                    .session_index(&t.name)
-                    .and_then(|i| self.owner_of(i))
-                    .is_some()
-                {
-                    Tab::ProjectSession(t.name.clone())
-                } else {
-                    Tab::Shell(t.name.clone())
-                },
-            );
+            return Some(if self.project_session_active() {
+                Tab::ProjectSession(t.name.clone())
+            } else {
+                Tab::Shell(t.name.clone())
+            });
         }
         if let Some(id) = &d.panel {
             return Some(id.clone());

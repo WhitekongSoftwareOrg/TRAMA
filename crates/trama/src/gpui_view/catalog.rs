@@ -248,6 +248,7 @@ impl Desktop {
         i: usize,
         p: &crate::workspace::Project,
         filters: Div,
+        session_active: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let c = &p.catalog;
@@ -291,15 +292,16 @@ impl Desktop {
             .gap_1()
             .child(kicker(p.tr("ACTIVIDAD", "ACTIVITY")))
             .child(div().flex_1())
-            .child(kicker(format!(
-                "{} / {}",
-                if c.visible.is_empty() {
+            .child(kicker(if session_active {
+                c.visible.len().to_string()
+            } else {
+                let position = if c.visible.is_empty() {
                     0
                 } else {
                     c.selected + 1
-                },
-                c.visible.len()
-            )));
+                };
+                format!("{position} / {}", c.visible.len())
+            }));
         if c.visible.len() > PAGE {
             for (k, d) in [
                 ("chevron-left", -(PAGE as isize)),

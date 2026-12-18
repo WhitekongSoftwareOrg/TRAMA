@@ -229,6 +229,10 @@ impl Desktop {
             self.find(w, cx);
             self.focus.focus(w, cx);
         }
+        // Filtering the catalog must not replace a project session with a spec desk.
+        if self.project_session_active() {
+            return;
+        }
         let mut p = self.workspace.tabs[i].borrow_mut();
         let k = key(&p);
         if self.desk.active.as_ref() != Some(&k) {
@@ -381,13 +385,30 @@ impl Desktop {
                     .on_click(cx.listener(|this, _, w, cx| this.document_action("issue", w, cx))),
             )
     }
+    fn with_activity_button(&self, bar: Div, cx: &mut Context<Self>) -> Div {
+        if self.desk.compact {
+            bar.child(
+                action_button("activity")
+                    .small()
+                    .ghost()
+                    .icon(hero("bars-3"))
+                    .accessibility_label(self.workspace.tr("Actividad", "Activity"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.desk.show_side = true;
+                        cx.notify()
+                    })),
+            )
+        } else {
+            bar
+        }
+    }
     pub(super) fn project_bar(&self, i: usize, cx: &mut Context<Self>) -> Option<Div> {
         let sessions = self.desk.project_tabs(&self.workspace, i);
         if sessions.is_empty() {
             return None;
         }
         Some(
-            row()
+            self.with_activity_button(row(), cx)
                 .w_full()
                 .h(px(39.))
                 .flex_shrink_0()
@@ -410,18 +431,8 @@ impl Desktop {
             .h(px(39.))
             .flex_shrink_0()
             .bg(rgb(PANEL));
-        if self.desk.compact {
-            bar = bar.child(
-                action_button("activity")
-                    .small()
-                    .ghost()
-                    .icon(hero("bars-3"))
-                    .accessibility_label(tr("Actividad", "Activity"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.desk.show_side = true;
-                        cx.notify()
-                    })),
-            );
+        if !has_sessions {
+            bar = self.with_activity_button(bar, cx);
         }
         if let Some(entry) = p.catalog.current() {
             bar = bar.child(self.spec_link(entry.title.clone(), cx));

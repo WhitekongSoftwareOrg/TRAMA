@@ -1013,7 +1013,18 @@ impl Desktop {
             )
             .child(list.h_full())
     }
-    fn sidebar(&self, i: usize, cx: &mut Context<Self>) -> Div {
+    fn select_entry(&mut self, i: usize, pos: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.workspace.tabs[i].borrow_mut().catalog.select(pos);
+        self.desk.show_side = false;
+        if self.project_session_active() {
+            // The previous entry may still have the same desk key.
+            self.content(w, cx);
+        } else {
+            self.focus.focus(w, cx);
+            cx.notify();
+        }
+    }
+    fn sidebar(&self, i: usize, session_active: bool, cx: &mut Context<Self>) -> Div {
         let project = self.workspace.tabs[i].borrow();
         let c = &project.catalog;
         let options = [Filter::All, Filter::Changes, Filter::Specs, Filter::Pending];
@@ -1062,7 +1073,9 @@ impl Desktop {
                     .p_3()
                     .rounded_md()
                     .gap_1()
-                    .when(c.selected == pos, |s| s.bg(self.selection()))
+                    .when(!session_active && c.selected == pos, |s| {
+                        s.bg(self.selection())
+                    })
                     .hover(|s| s.bg(rgb(EDGE)))
                     .child(
                         div()
@@ -1071,12 +1084,7 @@ impl Desktop {
                             .child(entry.title.clone()),
                     )
                     .child(kicker(project.entry_status(entry)))
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        this.workspace.tabs[i].borrow_mut().catalog.select(pos);
-                        this.desk.show_side = false;
-                        this.focus.focus(w, cx);
-                        cx.notify()
-                    })),
+                    .on_click(cx.listener(move |this, _, w, cx| this.select_entry(i, pos, w, cx))),
             );
         }
         col()
@@ -1086,14 +1094,15 @@ impl Desktop {
             .bg(rgb(PANEL))
             .border_r_1()
             .border_color(rgb(EDGE))
-            .child(self.query_bar(i, &project, filters, cx))
+            .child(self.query_bar(i, &project, filters, session_active, cx))
             .child(list)
-            .child(self.activity_map(i, &project, cx))
+            .child(self.activity_map(i, &project, session_active, cx))
     }
     fn activity_map(
         &self,
         i: usize,
         project: &crate::workspace::Project,
+        session_active: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let collapsed = crate::settings::activity_map_collapsed(&self.workspace.profile);
@@ -1159,15 +1168,13 @@ impl Desktop {
                         .size(px(14.))
                         .rounded_sm()
                         .bg(rgb(u32::from_be_bytes([0, r, g, b])))
-                        .when(c.pinned.is_none() && pos == c.selected, |s| {
-                            s.border_2().border_color(rgb(0xffffff))
-                        })
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            this.workspace.tabs[i].borrow_mut().catalog.select(pos);
-                            this.desk.show_side = false;
-                            this.focus.focus(w, cx);
-                            cx.notify()
-                        })),
+                        .when(
+                            !session_active && c.pinned.is_none() && pos == c.selected,
+                            |s| s.border_2().border_color(rgb(0xffffff)),
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, w, cx| this.select_entry(i, pos, w, cx)),
+                        ),
                 );
             }
             grid = grid.child(line)
@@ -1636,7 +1643,8 @@ impl Render for Desktop {
         self.desk
             .widths
             .fit(f32::from(window.viewport_size().width));
-        let sidebar = project.map(|i| self.sidebar(i, cx));
+        let session_active = self.project_session_active();
+        let sidebar = project.map(|i| self.sidebar(i, session_active, cx));
         let compact = window.viewport_size().width < px(760.);
         self.desk.compact = compact;
         let header = top.child(
@@ -1646,7 +1654,7 @@ impl Render for Desktop {
         );
         let project_bar = project.and_then(|i| self.project_bar(i, cx));
         let mut root = col().flex_1().min_w_0().h_full().overflow_hidden();
-        if let Some(i) = project {
+        if let Some(i) = project.filter(|_| !session_active) {
             root = root.child(self.inner_bar(i, project_bar.is_some(), cx))
         } else if self.current.is_none() {
             root = root.child(
