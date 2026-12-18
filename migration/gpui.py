@@ -1455,6 +1455,52 @@ else:
         xdo("key","F10")
         self.assertEqual(child.wait(timeout=5),0)
 
+    def test_home_history(self):
+        t = self.route
+        profile = self.agents()
+        child, xdo, win, title = t.desktop()
+        xdo("windowsize", win, "1280", "800")
+        with closing(sqlite3.connect(profile / "trama.db")) as db, db:
+            db.executemany("INSERT INTO agy_history VALUES(?,?,?,?)", [
+                (f"recent-{n}", str(t.second), "Actual", 100 + n) for n in range(6)
+            ] + [("old-agy", str(t.first), "Revisión", 1)])
+        xdo("type", "brisa")
+        xdo("key", "Return")
+        title("Brisa — Trama")
+        xdo("key", "F1")
+        title("Trama")
+        xdo("type", "bri")
+        xdo("windowsize", win, "640", "480")
+        time.sleep(.4)
+        # Una carpeta coincidente, el botón de F3 y el campo de sesiones.
+        xdo("key", "--delay", "120", "Tab", "Tab", "Tab")
+        xdo("type", "inexistente")
+        xdo("key", "Return")
+        time.sleep(.3)
+        title("Trama")
+        self.assertFalse((t.home / "starts").exists())
+        xdo("key", "ctrl+a", "BackSpace")
+        xdo("type", "revision LUMBRE")
+        xdo("key", "F3")
+        title("Sesiones")
+        xdo("key", "F4", "Escape")
+        title("Trama")
+        xdo("key", "Return")
+        tool, args, folder, *_ = self.starts(1)
+        self.assertEqual((tool, args[-2:], folder),
+                         ("agy", ["--conversation", "old-agy"], str(t.first)))
+        xdo("key", "F1")
+        title("Trama")
+        xdo("windowsize", win, "1280", "800")
+        time.sleep(.7)
+        # El hilo vivo y su registro guardado comparten una fila.
+        xdo("mousemove", "--window", win, "450", "515", "click", "1")
+        time.sleep(.6)
+        self.assertNotEqual(xdo("getwindowname", win), "Trama")
+        self.starts(1)
+        xdo("key", "F10")
+        self.assertEqual(child.wait(timeout=5), 0)
+
     def test_native_history(self):
         import json
         from migration.reference import ROOT

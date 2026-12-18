@@ -139,6 +139,12 @@ mod tests {
         folders.query = root.path().join("otros").display().to_string();
         folders.filter()?;
         assert_eq!(name(&folders.choice().unwrap()), "otros");
+        std::fs::create_dir(root.path().join("Lumbre"))?;
+        std::fs::write(root.path().join("Lumbre.txt"), "")?;
+        folders.navigate(root.path())?;
+        folders.query = "lumbre".into();
+        folders.filter()?;
+        assert_eq!(folders.matches, [root.path().join("Lumbre")]);
         folders.query = "missing".into();
         folders.filter()?;
         assert!(folders.choice().is_none());

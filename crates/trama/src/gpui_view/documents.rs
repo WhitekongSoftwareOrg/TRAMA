@@ -86,6 +86,7 @@ impl Desktop {
     }
 
     pub(super) fn conversations_dialog(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.home.restore = w.focused(cx);
         self.conversations = Default::default();
         self.conversations.refresh(&self.workspace);
         let input = cx.new(|cx| {
@@ -108,7 +109,12 @@ impl Desktop {
         cx.notify();
     }
     pub(super) fn resume(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some((i, shell)) = self.conversations.open(&mut self.workspace) {
+        let history = if self.dialog.is_some() {
+            &mut self.conversations
+        } else {
+            &mut self.home.history
+        };
+        if let Some((i, shell)) = history.open(&mut self.workspace) {
             self.dialog = None;
             self.switch(Some(i), w, cx);
             if self.workspace.tabs[i].borrow().is_project() {
@@ -126,7 +132,7 @@ impl Desktop {
                 }
             }
         } else {
-            self.notice = self.conversations.error.clone()
+            self.notice = history.error.clone()
         }
         cx.notify()
     }
@@ -419,7 +425,7 @@ impl Desktop {
                 match k {
                     "escape" | "f3" => {
                         self.dialog = None;
-                        self.switch(self.current, w, cx)
+                        self.dismiss_to_workspace(w, cx)
                     }
                     "up" => self.conversations.step(-1),
                     "down" => self.conversations.step(1),

@@ -14,7 +14,15 @@ Desde esta carpeta ejecuta `./trama`. También puedes ejecutar `/ruta/a/TRAMA/tr
 
 En otra máquina necesitas Linux, Bash, Git con soporte para `worktree`, Node.js 22.20 o posterior con npm y al menos uno de los agentes compatibles en el `PATH`. Para Codex se requiere soporte para `--no-daemon`. La primera ejecución instala las dependencias de los archivos de bloqueo en la propia carpeta. Si Codex aún no tiene cuenta, ejecuta `codex login`.
 
+## Inicio de escritorio
+
+Con **F1** vuelves a Inicio. Pulsa una fila de **Recientes** para abrir ese proyecto o escribe en **Abrir proyecto** para filtrar carpetas. También puedes pegar una ruta. **↑** y **↓** eligen una fila. **Intro** o un clic en el nombre abre el proyecto. Para explorar sin abrirlo, usa **→** o el botón de la derecha. Sube con **Alt+↑** o con la flecha junto a la ruta.
+
+Usa **Tab** y **Mayús+Tab** para recorrer los controles. **Clonar** o **Ctrl+Mayús+O** abre el formulario. **Esc** lo cancela. En ventanas estrechas desplaza el panel con la rueda para ver los demás bloques. La barra global queda fuera del panel.
+
 ## Historial y sesiones recientes
+
+En el escritorio, el campo inferior de Inicio muestra las seis sesiones más recientes. Escribe para buscar en todo el historial sin modificar la búsqueda de carpetas. Con **↑** y **↓** elige una conversación y pulsa **Intro**, o haz clic en la fila. Borra la consulta para volver a las recientes. **F3** abre una búsqueda independiente. Prueba **F4** para cambiar de cliente y **Esc** para regresar al campo con la consulta anterior.
 
 Pulsa [**F3 Sesiones**](historial.png) en inicio, en un proyecto o durante una conversación para buscar en el historial local de Codex, Claude Code, Pi y OpenCode. Escribe parte del título, el agente, la ruta, el proyecto, la especificación o el identificador de sesión. Puedes combinar palabras sin distinguir mayúsculas ni tildes. Usa **↑** y **↓** para elegir, **Intro** o un clic para abrir y **Esc** o **F3** para cerrar.
 
@@ -261,7 +269,9 @@ La segunda variante incluye una terminal y agentes simulados en un servidor temp
 
 ## Fondos del selector de proyectos
 
-Las pantallas de proyectos, selección de carpeta y clonación muestran las 15 escenas de [bas3line/ascii](https://github.com/bas3line/ascii) incluidas en `ascii.rest` 0.4.0, bajo [licencia MIT](../panel/scenes/LICENSE). Cambian cada diez segundos, con el nombre de la escena y el crédito en la esquina inferior derecha. La animación se detiene dentro del proyecto.
+En Inicio de escritorio, una banda de Möbius azul hielo se dibuja localmente detrás del panel translúcido. La cuadrícula y los bordes discontinuos se mueven en bucle sin conexión. Al abrir un proyecto se detiene el dibujo y **F1** lo reanuda.
+
+En modo terminal, las pantallas de proyectos, selección de carpeta y clonación muestran las 15 escenas de [bas3line/ascii](https://github.com/bas3line/ascii) incluidas en `ascii.rest` 0.4.0, bajo [licencia MIT](../panel/scenes/LICENSE). Cambian cada diez segundos, con el nombre de la escena y el crédito en la esquina inferior derecha. La animación se detiene dentro del proyecto.
 
 El selector permanece centrado al cambiar el tamaño de la terminal. El fondo se transparenta en el panel y se atenúa más en las listas para mantener el texto opaco y legible. En ventanas pequeñas se acortan los botones y se ocultan detalles secundarios.
 

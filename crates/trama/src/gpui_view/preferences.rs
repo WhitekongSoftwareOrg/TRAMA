@@ -1,63 +1,9 @@
 use super::*;
+use crate::settings::Settings;
 use crate::settings::{ACCENTS, FONTS, PALETTES};
-use crate::{scenes::Scene, settings::Settings};
 use gpui_kit::component::setting::{
     SettingField, SettingGroup, SettingItem, SettingPage, Settings as KitSettings, SettingsState,
 };
-use std::{sync::Arc, time::Instant};
-
-pub(super) struct Landscape {
-    scene: Scene,
-    image: Arc<RenderImage>,
-    start: Instant,
-}
-impl Landscape {
-    pub fn new() -> Option<Self> {
-        let scene = Scene::first().ok()?;
-        Some(Self {
-            image: scene.image(),
-            scene,
-            start: Instant::now(),
-        })
-    }
-    pub fn tick(&mut self, cx: &mut App) -> bool {
-        if self.start.elapsed() < Duration::from_secs(10) {
-            return false;
-        }
-        self.start = Instant::now();
-        if self.scene.next_landscape().is_err() {
-            return false;
-        }
-        cx.drop_image(std::mem::replace(&mut self.image, self.scene.image()), None);
-        true
-    }
-    pub fn banner(&self) -> Div {
-        div()
-            .relative()
-            .h(px(124.))
-            .w_full()
-            .flex_shrink_0()
-            .rounded_lg()
-            .overflow_hidden()
-            .child(
-                img(self.image.clone())
-                    .size_full()
-                    .object_fit(ObjectFit::Cover),
-            )
-            .child(
-                div()
-                    .absolute()
-                    .bottom_1()
-                    .right_1()
-                    .rounded_md()
-                    .bg(rgba(0x000000cc))
-                    .px_2()
-                    .text_xs()
-                    .text_color(rgb(0xffffff))
-                    .child(self.scene.credit()),
-            )
-    }
-}
 pub(super) struct Preferences {
     pub values: Settings,
     state: Entity<SettingsState>,
@@ -147,6 +93,25 @@ impl Desktop {
                         return;
                     }
                     self.saved = p.values.clone();
+                    self.home.refresh_projects(&self.workspace);
+                    self.input.update(cx, |f, cx| {
+                        f.set_placeholder(
+                            self.workspace.tr(
+                                "Buscar una carpeta o pegar una ruta",
+                                "Find a folder or paste a path",
+                            ),
+                            w,
+                            cx,
+                        )
+                    });
+                    self.home.input.update(cx, |f, cx| {
+                        f.set_placeholder(
+                            self.workspace
+                                .tr("Buscar conversaciones", "Search conversations"),
+                            w,
+                            cx,
+                        )
+                    });
                 }
                 self.prefs = None;
                 self.notice.clear();
