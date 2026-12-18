@@ -724,7 +724,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.dashboard()
             return
         self.branches = self.store.branches(self.project)
-        self.items = self.store.catalog(self.project, self.branches)
+        self.items = self.store.catalog(self.project, self.branches,
+                                        active_keys={a.key for a in self.local_agents})
         self.update_git()
         if self.active_page.git_tree:
             self.refresh_git_tree()

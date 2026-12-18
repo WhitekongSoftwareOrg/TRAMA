@@ -223,22 +223,25 @@ class Store:
                 for name, tree, folder, origin, initial, generated, seed, base, ref in rows}
 
     @staticmethod
-    def branch_item(branch, *, include_tasks=False):
+    def branch_item(branch, *, include_tasks=False, catalog_entry=False):
         contents = specs.scan(branch.folder, include_tasks=include_tasks) if branch.folder.is_dir() else []
         item = specs.locate(contents, branch.origin)
         if not branch.origin or branch.origin.startswith("specs/"):
             new = [s for s in contents if s.kind in ("changes", "archive") and s.key not in branch.initial]
             item = _assigned_change(branch, new) or item
+            if catalog_entry and new and not item:
+                # Preserve ambiguous worktrees for inspection even without a live session.
+                return specs.Spec("draft", branch.name, branch.folder / "openspec")
         return item
 
-    def catalog(self, project, branches, *, include_tasks=True):
+    def catalog(self, project, branches, *, include_tasks=True, active_keys=()):
         """Only show the assigned change from each worktree, not its siblings from HEAD."""
         base = specs.scan(project, include_tasks=include_tasks)
         if specs.read_only(project, base):
             return base
         managed, hidden = [], set()
         for branch in branches.values():
-            item = self.branch_item(branch, include_tasks=include_tasks)
+            item = self.branch_item(branch, include_tasks=include_tasks, catalog_entry=True)
             if item:
                 if (item.kind == "changes" and specs.locate(base, item.key)
                         and _integrated_copy(project, branch, item)):
@@ -246,6 +249,9 @@ class Store:
                 hidden.add(item.key)
                 if branch.origin.startswith("changes/"):
                     hidden.add(branch.origin)
+            elif not branch.origin and branch.key not in active_keys:
+                # An abandoned creation has only the documents inherited from its base.
+                continue
             else:
                 item = specs.Spec("draft", branch.origin.partition("/")[2] or branch.name,
                                   branch.folder / "openspec")

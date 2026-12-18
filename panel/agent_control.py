@@ -65,7 +65,8 @@ class Control(Actions):
         if not tab.path or not tab.path.is_dir():
             raise Rejected("project")
         store = self.app.store
-        entries = store.catalog(tab.path, store.branches(tab.path))
+        entries = store.catalog(tab.path, store.branches(tab.path),
+                                active_keys={a.key for a in self.app.agents if a.project == tab.path})
         return [item for item in entries if not link.key or item.key == link.key]
 
     def prepare(self, link, name, args):

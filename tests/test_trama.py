@@ -654,6 +654,35 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(app.w("complete").display)
                 self.assertTrue(app.w("resume").display)
 
+    async def test_empty_creation_only_visible_while_session_is_live(self):
+        app = self.app()
+        project = self.project
+        git.configure(project, "Demo", "demo@example.org")
+        write_change(project, "heredada")
+        git.git(project, "add", "openspec")
+        git.git(project, "commit", "-qm", "Base")
+        branch = git.create_branch(project, app.store.home)
+        app.store.save_branch(project, branch)
+        app.store.remember("draft-session", project, "create", branch.key, [], "pi")
+        sessions = {"draft-session"}
+        with patch.object(app.mux, "sessions", return_value=sessions), patch.object(app, "update_git"), \
+                patch("panel.activity.inspect_panes", return_value={}):
+            async with app.run_test(size=(120, 38)):
+                app.open_project(project)
+                app.filter_catalog("changes")
+                app.select(branch.key, resume=False)
+                self.assertEqual(app.current.kind, "draft")
+                sessions.clear()
+                app.poll()
+                self.assertEqual(app.current.name, "heredada")
+                for category in ("changes", "all", "pending"):
+                    app.filter_catalog(category)
+                    self.assertNotIn(branch.key, [s.key for s in app.listed])
+                self.assertIn(branch.name, app.store.branches(project))
+                write_change(branch.folder, "recuperada")
+                app.filter_catalog("all")
+                self.assertEqual(specs.locate(app.listed, branch.key).name, "recuperada")
+
     async def test_close_reused_branch_after_merge(self):
         app = self.app()
         project = self.project
