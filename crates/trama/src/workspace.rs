@@ -258,6 +258,7 @@ impl Project {
         self.next_scan = Instant::now();
         for link in self.graph.links.values_mut() {
             link.integrated = None;
+            link.merged_into_origin = false;
             link.verified = false;
         }
     }

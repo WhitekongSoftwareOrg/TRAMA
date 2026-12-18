@@ -922,6 +922,7 @@ impl Desktop {
             let pos = segment.pos;
             let entry = segment.entry;
             let status = project.entry_status(entry);
+            let copy = project.tr("Copiar nombre", "Copy name");
             let description = segment.description(project.english, &project.graph.base);
             let selected = !session_active && c.pinned.is_none() && c.selected == pos;
             list = list.child(
@@ -939,7 +940,17 @@ impl Desktop {
                         s.bg(self.selection())
                     })
                     .hover(|s| s.bg(rgb(EDGE)))
-                    .child(segment.margin())
+                    .child(
+                        div()
+                            .id(("branch-graph", pos))
+                            .flex()
+                            .self_stretch()
+                            .flex_shrink_0()
+                            .child(segment.margin())
+                            .tooltip(move |w, cx| {
+                                component::tooltip::Tooltip::new(description.clone()).build(w, cx)
+                            }),
+                    )
                     .child(
                         col()
                             .flex_1()
@@ -954,7 +965,30 @@ impl Desktop {
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .child(entry.title.clone()),
                             )
-                            .child(kicker(status)),
+                            .child(
+                                row()
+                                    .gap_1()
+                                    .when(
+                                        entry.agent == trama_core::catalog::AgentState::Working,
+                                        |r| {
+                                            r.child(
+                                                component::spinner::Spinner::new()
+                                                    .small()
+                                                    .color(rgb(0xf9b151).into()),
+                                            )
+                                        },
+                                    )
+                                    .child(kicker(status)),
+                            ),
+                    )
+                    .child(
+                        component::clipboard::Clipboard::new(format!(
+                            "copy-name-{}",
+                            entry.key.display()
+                        ))
+                        .value(entry.title.clone())
+                        .tooltip(copy)
+                        .accessibility_label(format!("{copy} · {}", entry.title)),
                     )
                     .when_some(
                         self.validate_button(&project, entry, ("validate-row", pos), true, cx),

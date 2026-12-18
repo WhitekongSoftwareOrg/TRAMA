@@ -36,6 +36,8 @@ pub(crate) struct Link {
     pub source: String,
     pub verified: bool,
     pub integrated: Option<bool>,
+    // Validar fusiona en la rama local de origen, aunque cambie la base seleccionada.
+    pub merged_into_origin: bool,
 }
 
 impl Graph {
@@ -64,6 +66,17 @@ impl Graph {
                     }
                 })
             };
+            link.merged_into_origin = !dirty
+                && link.verified
+                && crate::branches::local_base(&link.source).is_some_and(|name| {
+                    let reference = format!("refs/heads/{name}");
+                    if reference == self.base {
+                        return link.integrated == Some(true);
+                    }
+                    name != link.name
+                        && revision(path, &reference)
+                            .is_some_and(|oid| git::ancestor(path, &head, &oid) == Some(true))
+                });
             if git::local_state(&branch.root, &branch.name) != Some((head, dirty)) {
                 self.stale = true;
             }
@@ -80,7 +93,7 @@ impl Graph {
                 name: branch.name.clone(),
                 source: branch.source.clone(),
                 verified: false,
-                integrated: None,
+                ..Default::default()
             },
         );
     }
@@ -184,6 +197,12 @@ fn selected_base_and_exact_merge() -> trama_storage::Result<()> {
     let late = read("refs/heads/main")?;
     assert!(late.2.links[&key].verified);
     assert_eq!(late.2.links[&key].integrated, Some(true));
+    assert!(!late.2.links[&key].merged_into_origin);
+    git(&["branch", "-f", "develop", "HEAD"])?;
+    let nested = read("refs/heads/missing")?;
+    assert!(nested.2.links[&key].merged_into_origin);
+    assert_eq!(nested.2.links[&key].integrated, None);
+    git(&["branch", "-f", "develop", &base])?;
     let develop = read("refs/heads/develop")?;
     assert_eq!(develop.2.links[&key].integrated, Some(false));
     assert!(develop.0 == late.0);

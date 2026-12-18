@@ -202,6 +202,14 @@ El agente recibe las rutas de las copias. Codex recibe también los PNG, JPEG y 
 - Si GitHub pide credenciales HTTPS y ya tienes una clave SSH autorizada, abre **F9 → Git**, marca **Usar SSH solo para subir a GitHub** y pulsa **Guardar y comprobar**. Trama simula una subida antes de guardar el destino SSH en este repositorio. Las descargas siguen por HTTPS. Desmarca la opción para volver a subir por HTTPS. La opción aparece en remotos HTTPS de github.com sin un destino de subida personalizado. Si el primer intento ya creó un commit, vuelve a abrir **U** para enviarlo.
 - En **Archivos**, usa el interruptor **Rama / Proyecto**. En **Rama**, Trama consulta el remoto cada minuto mientras ves el árbol. Pulsa el nombre de la rama al pie para sincronizarla. **↑ Nueva** indica que falta publicar la rama y **\*** señala archivos sin commit. Si hay archivos pendientes y no hay commits por descargar, Trama abre la revisión de la subida. También puedes abrirla con **U**. **Subir rama** crea el commit de los archivos enumerados y envía la rama con sus commits. Si falla la subida, el commit queda en local para reintentar. No se fuerza la actualización. Revisa los archivos antes de publicar, incluidos los cambios generados por el agente.
 
+## Leer la lista de Actividad
+
+Pulsa el icono de los dos cuadrados para copiar el nombre de una especificación sin cambiar la selección. Una marca confirma la copia. El indicador naranja gira mientras el agente trabaja y desaparece cuando termina o necesita una respuesta.
+
+![Actividad en un proyecto de ejemplo con butacas integrada, entradas abierta y el agente trabajando en pagos](actividad.png)
+
+La línea azul representa la base seleccionada. Sigue la curva de color hasta el círculo de cada rama. Un círculo hueco indica que sigue abierta. Si hay un punto en el centro, Trama aún no ha podido verificar la integración. Cuando la rama se integra, el círculo se rellena y la curva vuelve a un anillo del color del destino. Si el destino es otra rama, sigue su línea lateral. Pasa el ratón por el gráfico para consultar los nombres y el estado.
+
 ## Validar y fusionar una especificación
 
 Si una especificación importada no tiene rama propia, usa **B** para crearla. En **Actividad**, pasa el ratón por el icono de verificación de la fila para ver la rama de destino. También encontrarás **Validar** en **Sigue la trama**, en la vista ampliada de progreso y junto a **Diferencias** en el árbol de la rama.
