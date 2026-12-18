@@ -146,6 +146,23 @@ impl View {
         }
         Ok(())
     }
+    #[cfg(feature = "gpui")]
+    pub fn reveal_selection(&self, project: &mut Project) {
+        let Some((path, _)) = self.files.get(self.index) else {
+            return;
+        };
+        let root = project.editor_root().to_owned();
+        let file = self.ctx.tree.join(path);
+        if !project.files.reveal(&root, &file) && project.files.error.is_empty() {
+            project.files.error = project
+                .tr(
+                    "Archivo fuera del árbol o eliminado",
+                    "File outside the tree or deleted",
+                )
+                .into();
+        }
+    }
+
     pub fn standalone(&self) -> bool {
         self.ctx.branch.is_empty()
     }

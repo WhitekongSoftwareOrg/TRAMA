@@ -25,13 +25,17 @@ pub struct Explorer {
 }
 
 impl Explorer {
-    pub fn load(&mut self, root: &Path) {
-        self.revision = self.revision.wrapping_add(1);
+    fn set_root(&mut self, root: &Path) {
         if self.root != root {
             self.root = root.to_owned();
             self.index = 0;
             self.expanded.clear();
         }
+    }
+
+    pub fn load(&mut self, root: &Path) {
+        self.revision = self.revision.wrapping_add(1);
+        self.set_root(root);
         let selected = self.rows.get(self.index).map(|p| p.0.clone());
         self.rows.clear();
         self.error = self
@@ -43,6 +47,40 @@ impl Explorer {
             .iter()
             .position(|row| Some(&row.0) == selected.as_ref())
             .unwrap_or_default();
+    }
+
+    #[cfg(feature = "gpui")]
+    pub fn reveal(&mut self, root: &Path, file: &Path) -> bool {
+        let Ok(relative) = file.strip_prefix(root) else {
+            return false;
+        };
+        if relative.as_os_str().is_empty()
+            || relative
+                .components()
+                .any(|part| !matches!(part, std::path::Component::Normal(name) if name != ".git"))
+        {
+            return false;
+        }
+        self.set_root(root);
+        self.visible = true;
+        self.original = false;
+        self.expanded.extend(
+            file.ancestors()
+                .skip(1)
+                .take_while(|p| *p != root)
+                .map(Path::to_owned),
+        );
+        self.load(root);
+        // A deletion can still be located by its closest surviving folder.
+        if let Some(index) = self
+            .rows
+            .iter()
+            .rposition(|(path, _)| file.starts_with(path))
+        {
+            self.index = index;
+            return self.rows[index].0 == file;
+        }
+        false
     }
 
     fn visit(&mut self, folder: &Path, depth: usize) -> io::Result<()> {
@@ -227,4 +265,31 @@ pub fn panel(state: &Rc<RefCell<Project>>, toggle: &gtk::Button, reader: &gtk::B
         }
     });
     Panel { pane, refresh }
+}
+
+#[cfg(all(test, feature = "gpui"))]
+#[test]
+fn reveal_diff_file() -> io::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let mut tree = Explorer {
+        original: true,
+        ..Default::default()
+    };
+    let a = root.join("one/src/shared.rs");
+    let b = root.join("two/src/shared.rs");
+    for file in [&a, &b] {
+        std::fs::create_dir_all(file.parent().unwrap())?;
+        std::fs::write(file, "test")?;
+        assert!(tree.reveal(root, file));
+        assert_eq!(&tree.rows[tree.index].0, file);
+    }
+    assert!(tree.visible && !tree.original);
+    assert!(tree.rows.iter().any(|(path, _)| path == &a));
+    std::fs::remove_file(&b)?;
+    assert!(!tree.reveal(root, &b));
+    assert_eq!(tree.rows[tree.index].0, b.parent().unwrap());
+    assert!(!tree.reveal(root, &root.join("../outside")));
+    assert!(!tree.reveal(root, &root.join(".git/config")));
+    Ok(())
 }

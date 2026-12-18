@@ -213,7 +213,11 @@ El agente recibe las rutas de las copias. Codex recibe también los PNG, JPEG y 
 
 ## Revisar diferencias
 
-Selecciona una especificación y pulsa **± Diff** o **F8**. Elige un archivo con el ratón o con las flechas e Intro. Las líneas con `−` corresponden al contenido anterior y las marcadas con `+` al nuevo. **↻** vuelve a leer los cambios sin cambiar la pestaña seleccionada y **Esc** cierra el visor.
+Selecciona una especificación y pulsa **Diferencias** al pie del árbol o **F8**. Arrastra el separador entre la lista de archivos y el código para cambiar el ancho. Pasa el puntero por una ruta para verla completa.
+
+Al seleccionar un archivo con el ratón o las flechas, **Archivos** despliega las carpetas y marca el archivo. Si la especificación tiene rama propia, el árbol cambia a **Rama**. Pulsa el archivo marcado en el árbol para abrirlo. Si se ha eliminado, Trama muestra un aviso y señala la carpeta más cercana que aún exista en el árbol.
+
+Las líneas con `−` corresponden al contenido anterior y las marcadas con `+` al nuevo. **↻** vuelve a leer los cambios sin cambiar la pestaña seleccionada y **Esc** cierra el visor.
 
 - **Rama completa** compara la copia de trabajo con el commit de partida. Incluye lo que ya se ha confirmado o subido. En ramas antiguas sin base registrada se usa la primera revisión disponible en el historial local de la rama.
 - **Sin commit** compara con el último commit de la rama. Incluye los cambios preparados, los pendientes y los archivos nuevos sin seguimiento.

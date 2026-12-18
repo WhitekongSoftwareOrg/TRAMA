@@ -9,6 +9,7 @@ use std::time::Instant;
 pub(super) enum Edge {
     Activity,
     Files,
+    Diff,
     Progress,
 }
 impl Render for Edge {
@@ -19,6 +20,7 @@ impl Render for Edge {
 pub(super) struct Widths {
     pub left: f32,
     pub files: f32,
+    pub diff: f32,
     pub right: f32,
 }
 impl Default for Widths {
@@ -26,6 +28,7 @@ impl Default for Widths {
         Self {
             left: 316.,
             files: 252.,
+            diff: 250.,
             right: 248.,
         }
     }
@@ -122,6 +125,7 @@ impl Desktop {
             Edge::Activity => "activity-edge",
             Edge::Progress => "progress-edge",
             Edge::Files => "files-edge",
+            Edge::Diff => "diff-edge",
         };
         resize_handle(id, Axis::Horizontal)
             .inside(if matches!(edge, Edge::Progress) {
@@ -143,6 +147,7 @@ impl Desktop {
         match e.drag(cx) {
             Edge::Activity => dims.left = x,
             Edge::Files => dims.files = x - dims.left,
+            Edge::Diff => return, // Measured inside the diff pane.
             Edge::Progress => dims.right = width - x,
         }
         dims.fit(width);

@@ -542,6 +542,11 @@ impl Desktop {
                 }
                 _ => {
                     v.action(k);
+                    if matches!(k, "up" | "down" | "left" | "right")
+                        && let Some(i) = self.current
+                    {
+                        v.reveal_selection(&mut self.workspace.tabs[i].borrow_mut());
+                    }
                     false
                 }
             },
@@ -1133,8 +1138,9 @@ impl Desktop {
                     )
                     .child(div().flex_1().truncate().child(v.caption()))
                     .child(button("escape", tr("Cerrar", "Close"), false));
-                let mut files = col().id("files").h_full().w(px(250.)).overflow_y_scroll();
+                let mut files = col().id("diff-files").size_full().overflow_y_scroll();
                 for (i, (path, k)) in v.files.iter().enumerate() {
+                    let full_path = path.clone();
                     files = files.child(
                         div()
                             .id(("patchfile", i))
@@ -1144,20 +1150,52 @@ impl Desktop {
                             .truncate()
                             .when(i == v.index, |s| s.bg(self.selection()))
                             .child(format!("{k}  {path}"))
+                            .tooltip(move |w, cx| {
+                                gpui_kit::component::tooltip::Tooltip::new(full_path.clone())
+                                    .build(w, cx)
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if let Some(Dialog::Diff(v)) =
                                     this.dialog.as_mut().or_else(|| this.desk.panel_mut())
                                 {
                                     v.index = i;
                                     v.action("r");
+                                    if let Some(tab) = this.current {
+                                        v.reveal_selection(
+                                            &mut this.workspace.tabs[tab].borrow_mut(),
+                                        );
+                                    }
                                     cx.notify()
                                 }
                             })),
                     )
                 }
                 let patch = self.patch_editor(&v.patch, w, cx);
-                body.child(bar)
-                    .child(row().flex_1().min_h_0().child(files).child(patch))
+                let paths = div()
+                    .relative()
+                    .h_full()
+                    .flex_shrink_0()
+                    .w(px(self.desk.widths.diff))
+                    .max_w(relative(0.75))
+                    .child(files.border_r_1().border_color(rgb(EDGE)))
+                    .child(self.edge(tabs::Edge::Diff));
+                body.child(bar).child(
+                    row()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .w_full()
+                        .child(paths)
+                        .child(patch)
+                        .on_drag_move(cx.listener(|this, e: &DragMoveEvent<tabs::Edge>, _, cx| {
+                            if matches!(e.drag(cx), tabs::Edge::Diff) {
+                                let x = f32::from(e.event.position.x - e.bounds.origin.x);
+                                let max = f32::from(e.bounds.size.width) * 0.75;
+                                this.desk.widths.diff = x.clamp(100., max.max(100.));
+                                cx.notify();
+                            }
+                        })),
+                )
             }
             Dialog::Git { form, name, email } => {
                 let mut fields = col()

@@ -893,13 +893,51 @@ esac
             xdo("key",*keys,"ctrl+c")
             self.wait_for_patch("-"+str(revision).zfill(40)+"\n+new")
         win = xdo("getwindowfocus")
-        pixels = subprocess.check_output(["import","-window",win,"-crop","120x180+750+188","-depth","8","rgb:-"])
-        for color in [(0x16,0x41,0x2f),(0x49,0x25,0x2e)]:
-            self.assertGreater(pixels.count(bytes(color)),500)
+        def patch_colors():
+            pixels = subprocess.check_output(["import","-window",win,"-crop","90x240+850+155","-depth","8","rgb:-"])
+            return [pixels.count(bytes.fromhex(c)) for c in ("16412f", "49252e")]
+
+        def resize(start, end):
+            xdo("mousemove","--window",win,str(start),"392","mousedown","1","sleep",".1",
+                "mousemove","--window",win,str(start+10),"392","sleep",".15",
+                "mousemove","--window",win,str(end),"392","sleep",".15","mouseup","1")
+            time.sleep(.25)
+
+        self.assertGreater(min(patch_colors()),500)
+        resize(833,960)
+        self.assertEqual(patch_colors(),[0,0])
+        resize(957,760)
+        self.assertGreater(min(patch_colors()),500)
         calls = (t.home/"calls").read_text().splitlines()
         self.assertTrue(all(call.startswith(str(t.first)+" ") for call in calls if " diff " in call))
         xdo("key","Escape","F10")
         self.assertEqual(child.wait(timeout=5),0)
+
+    def test_diff_reveals_nested_file(self):
+        t = self.route
+        child, xdo, click, title = self.managed_desktop(r"""
+ 'rev-parse --verify HEAD') printf '%040d' 1;;
+ 'diff --no-ext-diff --no-textconv --no-renames --name-status -z '*) printf 'M\0a.rs\0M\0src/nested/example.rs\0';;
+ 'ls-files -z --others --exclude-standard') exit 0;;
+ 'cat-file -s '*) echo 40;;
+ 'diff --no-color --no-ext-diff --no-textconv --no-renames '*) echo '+new';;
+""")
+        (t.first / "a.rs").write_text("new")
+        nested = t.first / "src/nested/example.rs"
+        nested.parent.mkdir(parents=True)
+        nested.write_text("new")
+        for i in range(50):
+            (t.first / f"folder-{i:02}").mkdir()
+        xdo("key", "F8")
+        diff_title = "Differences" if getattr(self, "language", "es") == "en" else "Diferencias"
+        title(diff_title)
+        click(495, 109)  # Project
+        click(692, 212)  # Second diff entry, outside the visible tree
+        title(diff_title)
+        click(465, 655)  # The tree now shows the branch and its last file
+        title("example.rs — Trama")
+        xdo("key", "F10")
+        self.assertEqual(child.wait(timeout=5), 0)
 
     def test_spec_update(self):
         t = self.route
@@ -921,6 +959,14 @@ esac
  '-c submodule.recurse=false merge --ff-only --no-squash --no-autostash --no-overwrite-ignore '*) echo "$root $*" >>"$HOME/merge";;
  'for-each-ref '*) printf 'refs/heads/main\t\nrefs/heads/develop\t\n';;
 """)
+        # Wait for the background check before clicking the disabled sync control.
+        for _ in range(50):
+            if f"{t.first} status --porcelain=v1 --no-renames" in (t.home/"calls").read_text():
+                time.sleep(.25)
+                break
+            time.sleep(.08)
+        else:
+            self.fail("La rama no terminó la comprobación inicial")
         result = t.home/"merge"
         for count, status in [("1 1",""),("0 1"," M local.md"),("0 1","")]:
             (t.home/"count").write_text(count)
