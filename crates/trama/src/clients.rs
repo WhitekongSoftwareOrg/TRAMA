@@ -126,7 +126,11 @@ fn supports(path: &Path, tool: &str, flag: &str, resume: bool) -> bool {
         cmd.arg("resume");
     }
     let Ok(out) = cmd
-        .arg(if tool == "pi" { "--version" } else { "--help" })
+        .arg(if tool == "pi" && flag.is_empty() {
+            "--version"
+        } else {
+            "--help"
+        })
         .output()
     else {
         return false;
@@ -138,7 +142,7 @@ fn supports(path: &Path, tool: &str, flag: &str, resume: bool) -> bool {
     if tool == "agy" {
         text.push_str(&String::from_utf8_lossy(&out.stderr))
     }
-    if tool == "pi" {
+    if tool == "pi" && flag.is_empty() {
         return text.trim() == "1.10.0";
     }
     let option = |want: &str| {
@@ -182,12 +186,18 @@ impl Launch<'_> {
         if !self.folder.is_dir() || self.folder.canonicalize()? != self.folder {
             return Err("Agent · folder".into());
         }
-        let prefix = if additional { "cx-extra-" } else { "cx-" };
+        let server = profile.server.clone();
+        let parallel = additional
+            || (self.mode == "develop"
+                && self.resume.is_some()
+                && profile
+                    .transaction(|tx| live(tx, &server, project, self.key))?
+                    .is_some());
+        let prefix = if parallel { "cx-extra-" } else { "cx-" };
         let name = format!(
             "{prefix}{}",
             &uuid::Uuid::new_v4().simple().to_string()[..16]
         );
-        let server = profile.server.clone();
         let flag = match tool {
             "codex" => "--dangerously-bypass-approvals-and-sandbox",
             "opencode" => "--auto",
@@ -287,6 +297,13 @@ impl Launch<'_> {
         if full && !flag.is_empty() {
             args.push(flag.into());
         }
+        let new_id = (self.resume.is_none()
+            && matches!(tool, "pi" | "claude")
+            && supports(&bin, tool, "--session-id", false))
+        .then(|| uuid::Uuid::new_v4().to_string());
+        if let Some(id) = &new_id {
+            args.extend(["--session-id".into(), id.clone()]);
+        }
         if let Some(id) = self.resume {
             if id.is_empty() || id.starts_with('-') || id.chars().any(char::is_control) {
                 return Err("Agent · id".into());
@@ -324,6 +341,7 @@ impl Launch<'_> {
         let mut started = false;
         let result = profile.transaction(|tx| {
             if self.mode == "develop"
+                && self.resume.is_none()
                 && !additional
                 && let Some(live) = live(tx, &server, project, self.key)?
             {
@@ -338,6 +356,7 @@ impl Launch<'_> {
                 rusqlite::params![
                     name,
                     self.resume
+                        .or(new_id.as_deref())
                         .map(|id| format!("{tool}:{id}"))
                         .unwrap_or_default()
                 ],

@@ -415,16 +415,15 @@ impl Monitor {
         let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         Ok(Self::new(selected(&conn, root)?))
     }
+    pub fn branch_name(&self) -> &str {
+        if self.selection.is_empty() {
+            "HEAD"
+        } else {
+            git::short(&self.selection)
+        }
+    }
     pub fn label(&self) -> String {
-        format!(
-            "{} {}",
-            if self.selection.is_empty() {
-                "HEAD"
-            } else {
-                git::short(&self.selection)
-            },
-            self.status
-        )
+        format!("{} {}", self.branch_name(), self.status)
     }
     pub fn poll(&mut self, path: &Path, db: &Path, en: bool, apply: bool) -> bool {
         self.poll_with_result(path, db, en, apply, None)

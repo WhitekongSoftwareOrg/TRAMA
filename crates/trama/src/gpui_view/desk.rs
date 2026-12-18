@@ -32,7 +32,7 @@ pub(super) struct Desk {
     doc: Option<usize>,
     pub(super) shells: Vec<(String, Shell)>,
     pub(super) selected: Option<usize>,
-    tree: crate::explorer::Explorer,
+    tree: Option<crate::explorer::Explorer>,
     update: Option<JoinHandle<String>>,
     status: String,
     pub(super) order: Vec<tabs::Tab>,
@@ -52,6 +52,9 @@ fn key(p: &Project) -> Key {
     )
 }
 impl Desks {
+    pub(super) fn files_expanded(&self, p: &Project) -> bool {
+        p.files.visible && (!self.compact || self.tree_focus)
+    }
     pub fn current(&self) -> Option<&Desk> {
         self.items.get(self.active.as_ref()?)
     }
@@ -192,9 +195,14 @@ impl Desktop {
             self.terminal = None;
             if self.desk.explorer.get(&p.id) != Some(&k) {
                 if let Some(old) = self.desk.explorer.insert(p.id.clone(), k.clone()) {
-                    self.desk.items.entry(old).or_default().tree = std::mem::take(&mut p.files);
-                    p.files =
-                        std::mem::take(&mut self.desk.items.entry(k.clone()).or_default().tree);
+                    self.desk.items.entry(old).or_default().tree =
+                        Some(std::mem::take(&mut p.files));
+                }
+                let saved = self.desk.items.entry(k.clone()).or_default().tree.take();
+                if let Some(tree) = saved {
+                    p.files = tree;
+                } else if p.catalog.current().is_some() {
+                    p.files.visible = true;
                 }
                 self.tree_version.borrow_mut().0.clear();
             }
@@ -389,14 +397,25 @@ impl Desktop {
                         .on_click(cx.listener(|this, _, w, cx| this.document_action("r", w, cx))),
                 )
             }
+            let expanded = self.desk.files_expanded(&p);
             controls = controls
                 .child(div().flex_1())
                 .child(
                     action_button("files")
                         .small()
-                        .icon(hero("folder"))
-                        .label(tr("Archivos", "Files"))
-                        .on_click(cx.listener(|this, _, w, cx| this.files(w, cx))),
+                        .icon(hero(if expanded {
+                            "chevron-left"
+                        } else {
+                            "chevron-right"
+                        }))
+                        .label(if expanded {
+                            tr("Contraer archivos", "Collapse files")
+                        } else {
+                            tr("Expandir archivos", "Expand files")
+                        })
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.set_files_visible(!expanded, w, cx)
+                        })),
                 )
                 .child(
                     action_button("terminal")

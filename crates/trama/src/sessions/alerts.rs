@@ -91,7 +91,13 @@ fn sample(home: PathBuf, server: String) -> Result<Vec<Sample>> {
     let db = Connection::open_with_flags(home.join("trama.db"), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     db.busy_timeout(Duration::from_millis(200))?;
     let live = mux::list_sessions(&server)?;
-    let mut q=db.prepare("SELECT a.name,a.tool,a.mode,a.project,a.spec,coalesce(o.folder,a.project),d.spec,d.prior FROM agents a LEFT JOIN agent_origins o USING(name) LEFT JOIN developments d USING(name) WHERE a.mode!='shell' AND d.finished IS NULL ORDER BY a.rowid")?;
+    let mut q = db.prepare(
+        "SELECT a.name,a.tool,a.mode,a.project,a.spec,coalesce(o.folder,a.project),
+                d.spec,d.prior,r.native
+         FROM agents a LEFT JOIN agent_runs r USING(name)
+         LEFT JOIN agent_origins o USING(name) LEFT JOIN developments d USING(name)
+         WHERE a.mode!='shell' AND d.finished IS NULL ORDER BY a.rowid",
+    )?;
     let mut rows = q.query([])?;
     let mut result = vec![];
     while let Some(row) = rows.next()? {
@@ -108,8 +114,18 @@ fn sample(home: PathBuf, server: String) -> Result<Vec<Sample>> {
         } else {
             false
         };
-        let active = live.iter().any(|s| s.name == n && !s.dead)
-            && crate::clients::alive(&db, &server, &n).unwrap_or(false);
+        let session = live.iter().find(|s| s.name == n && !s.dead);
+        let active = session.is_some() && crate::clients::alive(&db, &server, &n).unwrap_or(false);
+        if active
+            && get(1) == "codex"
+            && get(8).is_empty()
+            && let Some(id) = session.and_then(|s| super::sources::codex_thread(s.pid, &folder))
+        {
+            db.execute(
+                "UPDATE agent_runs SET native=? WHERE name=? AND native=''",
+                [format!("codex:{id}"), n.clone()],
+            )?;
+        }
         if !active && !finished {
             continue;
         }
@@ -179,6 +195,70 @@ impl Alert {
             crate::folders::name(&r.project),
             r.title
         )
+    }
+    fn resolve(&self, app: &mut Workspace) -> Result<Record> {
+        use rusqlite::OptionalExtension;
+        let mut record = self.record.clone();
+        let server = app.profile.server.clone();
+        let deleted = app.tr("Sesión eliminada", "Session deleted");
+        let native =
+            app.profile.transaction(|tx| {
+                let params = rusqlite::params![
+                    self.session(),
+                    record.tool,
+                    record.project.to_str(),
+                    record.key
+                ];
+                let native = tx.query_row(
+                "SELECT coalesce(r.native,'') FROM agents a LEFT JOIN agent_runs r USING(name)
+                 WHERE a.name=? AND a.tool=? AND a.project=? AND a.spec=?",
+                params,
+                |r| r.get::<_, String>(0),
+            ).optional()?.ok_or(deleted)?;
+                if crate::clients::alive(tx, &server, self.session())? {
+                    return Ok(None);
+                }
+                // A previous click may have resumed the same conversation in a new PTY.
+                let mut query = tx.prepare(
+                    "SELECT a.name FROM agents a JOIN agent_runs r USING(name)
+                 JOIN agent_origins o USING(name) WHERE r.native=? AND r.native!=''
+                 AND a.tool=? AND a.project=? AND a.spec=? AND o.folder=? ORDER BY a.rowid DESC",
+                )?;
+                let params = rusqlite::params![
+                    native,
+                    record.tool,
+                    record.project.to_str(),
+                    record.key,
+                    record.folder.to_str()
+                ];
+                for name in query.query_map(params, |row| row.get::<_, String>(0))? {
+                    let name = name?;
+                    if crate::clients::alive(tx, &server, &name)? {
+                        record.live = Some(name);
+                        return Ok(None);
+                    }
+                }
+                Ok(Some(native))
+            })?;
+        if let Some(native) = native {
+            let missing = app.tr(
+                "Sesión no disponible en el historial",
+                "Session unavailable in history",
+            );
+            let id = native
+                .split_once(':')
+                .filter(|(tool, id)| *tool == record.tool && super::recent::identifier(id))
+                .ok_or(missing)?
+                .1;
+            let saved = super::sources::collect_for(&app.profile.home, Some(&record.tool))
+                .into_iter()
+                .find(|r| r.tool == record.tool && r.folder == record.folder && r.id == id)
+                .ok_or(missing)?;
+            record.live = None;
+            record.id = saved.id;
+            record.file = saved.file;
+        }
+        Ok(record)
     }
     fn session(&self) -> &str {
         self.record.live.as_deref().unwrap_or("")
@@ -329,30 +409,10 @@ impl Alerts {
             .saturating_add_signed(delta)
             .min(self.rows().len().saturating_sub(1))
     }
-    pub fn open(
-        &mut self,
-        id: usize,
-        app: &mut Workspace,
-        read: bool,
-    ) -> Result<(usize, Option<Shell>)> {
+    pub fn open(&mut self, id: usize, app: &mut Workspace) -> Result<(usize, Shell)> {
         let item = self.items.get(id).ok_or("Alert")?;
-        let r = &item.record;
-        let server = app.profile.server.clone();
-        let live = app
-            .profile
-            .transaction(|tx| crate::clients::alive(tx, &server, item.session()))?;
-        let dest = if (read || !live)
-            && let Some(i) = r.context(app)?
-        {
-            (i, None)
-        } else if live {
-            let (i, shell) = r.open(app)?;
-            (i, Some(shell))
-        } else {
-            return Err(app
-                .tr("Destino no disponible", "Destination unavailable")
-                .into());
-        };
+        let record = item.resolve(app)?;
+        let dest = record.open_session(app, true)?;
         let n = item.session().to_owned();
         for item in &mut self.items {
             if item.session() == n {
@@ -368,6 +428,159 @@ impl Alerts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn search_includes_read_alerts_and_preserves_ids() {
+        let mut alerts = Alerts::default();
+        for (title, pending) in [("Sesión azul", false), ("Nueva", true)] {
+            alerts.items.push(Alert {
+                record: Record {
+                    title: title.into(),
+                    tool: "codex".into(),
+                    ..Default::default()
+                },
+                kind: Event::Turn,
+                time: chrono::Local::now(),
+                pending,
+            });
+        }
+        alerts.query = "CODEX sesion".into();
+        assert_eq!(alerts.rows().iter().map(|r| r.0).collect::<Vec<_>>(), [0]);
+        alerts.query.clear();
+        assert_eq!(
+            alerts.rows().iter().map(|r| r.0).collect::<Vec<_>>(),
+            [1, 0]
+        );
+    }
+
+    #[test]
+    fn reopen_exact_conversation() -> Result<()> {
+        use std::{fs, os::unix::fs::PermissionsExt};
+        // Isolate the fake client and history from the user's PATH and HOME.
+        if std::env::var_os("TRAMA_TEST_ALERT_CHILD").is_none() {
+            let tmp = tempfile::tempdir()?;
+            let bin = tmp.path().join("codex");
+            fs::write(
+                &bin,
+                "#!/bin/sh\necho \"$@\" >> resumed\nexec /bin/sleep 30\n",
+            )?;
+            fs::set_permissions(&bin, fs::Permissions::from_mode(0o755))?;
+            let status = Command::new(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "sessions::alerts::tests::reopen_exact_conversation",
+                ])
+                .env_clear()
+                .env("TRAMA_TEST_ALERT_CHILD", "1")
+                .env("HOME", tmp.path())
+                .env("PATH", tmp.path())
+                .env("XDG_RUNTIME_DIR", tmp.path())
+                .status()?;
+            assert!(status.success());
+            return Ok(());
+        }
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        let project = home.join("project");
+        let folder = home.join("worktree");
+        let change = folder.join("openspec/changes/azul");
+        fs::create_dir_all(&change)?;
+        fs::write(change.join("proposal.md"), "# Azul")?;
+        fs::create_dir_all(project.join("openspec/changes/otro"))?;
+        let logs = home.join(".codex/sessions");
+        fs::create_dir_all(&logs)?;
+        let log = logs.join("rollout-azul.jsonl");
+        fs::write(
+            &log,
+            serde_json::json!({"type":"session_meta","payload":{"id":"azul-123","cwd":folder}})
+                .to_string(),
+        )?;
+        let _file = fs::File::open(&log)?;
+        assert_eq!(
+            super::super::sources::codex_thread(std::process::id(), &folder).as_deref(),
+            Some("azul-123")
+        );
+        let profile = trama_storage::Profile::open(&home.join("data"))?;
+        let server = profile.server.clone();
+        let name = server.clone();
+        let handle = thread::spawn(move || {
+            let _ = mux::serve(&name);
+        });
+        let mut app = Workspace::new(profile, project.clone())?;
+        app.profile.transaction(|tx| {
+            tx.execute("INSERT INTO branches(name,project,origin,folder) VALUES ('spec/test',?,'changes/azul',?)",[project.to_str(),folder.to_str()])?;
+            tx.execute("INSERT INTO agents(name,project,mode,spec,tool) VALUES ('cx-old',?,'develop','branch/spec/test','codex')",[project.to_str()])?;
+            tx.execute("INSERT INTO agent_runs VALUES ('cx-old',0,'codex:azul-123')",[])?;
+            Ok(())
+        })?;
+        let mut alerts = Alerts::default();
+        alerts.items.push(Alert {
+            record: Record {
+                project: project.clone(),
+                folder: folder.clone(),
+                tool: "codex".into(),
+                mode: "develop".into(),
+                key: "branch/spec/test".into(),
+                live: Some("cx-old".into()),
+                ..Default::default()
+            },
+            kind: Event::Turn,
+            time: chrono::Local::now(),
+            pending: true,
+        });
+        let other = Launch {
+            folder: &folder,
+            tool: "codex",
+            mode: "develop",
+            key: "branch/spec/test",
+            message: String::new(),
+            images: &[],
+            resume: None,
+        }
+        .start(&mut app.profile, &project, false)?;
+        let (i, shell) = alerts.open(0, &mut app)?;
+        assert_ne!(other.name, shell.name);
+        assert_eq!(app.tabs[i].borrow().worktree(), Some(folder.as_path()));
+        assert_eq!(alerts.pending_count(), 0);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !fs::read_to_string(folder.join("resumed"))
+            .is_ok_and(|s| s.lines().any(|line| line.ends_with("azul-123")))
+            && Instant::now() < deadline
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            fs::read_to_string(folder.join("resumed"))?
+                .lines()
+                .any(|line| line.ends_with("azul-123"))
+        );
+        app.tabs[i]
+            .borrow_mut()
+            .catalog
+            .search(trama_core::catalog::Filter::Specs, "nada".into());
+        assert_eq!(alerts.open(0, &mut app)?.1.name, shell.name);
+        assert_eq!(app.tabs.len(), 1);
+        assert_eq!(app.tabs[i].borrow().worktree(), Some(folder.as_path()));
+        app.tabs.clear();
+        assert_eq!(alerts.open(0, &mut app)?.1.name, shell.name);
+        let archive = folder.join("openspec/changes/archive/2026-12-01-azul");
+        fs::create_dir_all(archive.parent().unwrap())?;
+        fs::rename(&change, &archive)?;
+        assert_eq!(alerts.open(0, &mut app)?.1.name, shell.name);
+        assert_eq!(
+            app.tabs[i].borrow().catalog.current().unwrap().kind,
+            trama_core::catalog::Kind::Archive
+        );
+        fs::remove_dir_all(&archive)?;
+        assert!(alerts.open(0, &mut app).is_err());
+        assert_eq!(app.tabs.len(), 1);
+        mux::kill_server(&server)?;
+        handle.join().unwrap();
+        fs::create_dir_all(&change)?;
+        fs::write(change.join("proposal.md"), "# Azul")?;
+        fs::remove_file(log)?;
+        assert!(alerts.open(0, &mut app).is_err());
+        Ok(())
+    }
+
     #[test]
     fn transitions() {
         let mut t = Track::default();

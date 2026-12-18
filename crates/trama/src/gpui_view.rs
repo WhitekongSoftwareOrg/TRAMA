@@ -580,7 +580,7 @@ impl Desktop {
                 if !k.modifiers.shift
                     && let Some(id) = self.alerts.priority()
                 {
-                    self.open_alert(id, false, window, cx)
+                    self.open_alert(id, window, cx)
                 } else {
                     self.alert_dialog(window, cx)
                 }
@@ -599,7 +599,7 @@ impl Desktop {
             "o" if ctrl && k.modifiers.shift => self.clone_dialog(window, cx),
             "f4" => self.document_action("progress", window, cx),
             "f8" => self.document_action("diff", window, cx),
-            "f7" => self.files(window, cx),
+            "f7" => self.set_files_visible(!self.desk.tree_focus, window, cx),
             "f1" => self.switch(None, window, cx),
             "f2" => {
                 self.content(window, cx);
@@ -1049,6 +1049,85 @@ impl Desktop {
             .p_2()
             .gap_1()
             .overflow_y_scroll();
+        for pos in c.page() {
+            let entry = &c.entries[c.visible[pos]];
+            list = list.child(
+                col()
+                    .id(("entry", pos))
+                    .cursor_pointer()
+                    .flex_shrink_0()
+                    .p_3()
+                    .rounded_md()
+                    .gap_1()
+                    .when(c.selected == pos, |s| s.bg(self.selection()))
+                    .hover(|s| s.bg(rgb(EDGE)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(entry.title.clone()),
+                    )
+                    .child(kicker(project.entry_status(entry)))
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.workspace.tabs[i].borrow_mut().catalog.select(pos);
+                        this.desk.show_side = false;
+                        this.focus.focus(w, cx);
+                        cx.notify()
+                    })),
+            );
+        }
+        col()
+            .w(px(self.desk.widths.left))
+            .h_full()
+            .flex_shrink_0()
+            .bg(rgb(PANEL))
+            .border_r_1()
+            .border_color(rgb(EDGE))
+            .child(self.query_bar(i, &project, filters, cx))
+            .child(list)
+            .child(self.activity_map(i, &project, cx))
+    }
+    fn activity_map(
+        &self,
+        i: usize,
+        project: &crate::workspace::Project,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let collapsed = crate::settings::activity_map_collapsed(&self.workspace.profile);
+        let panel = col()
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(rgb(EDGE))
+            .items_center()
+            .child(
+                action_button("toggle-activity-map")
+                    .small()
+                    .ghost()
+                    .w_full()
+                    .icon(hero(if collapsed {
+                        "chevron-right"
+                    } else {
+                        "chevron-down"
+                    }))
+                    .label(project.tr("Mapa de actividad", "Activity map"))
+                    .accessibility_label(if collapsed {
+                        project.tr("Mostrar mapa de actividad", "Show activity map")
+                    } else {
+                        project.tr("Minimizar mapa de actividad", "Collapse activity map")
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Err(e) =
+                            crate::settings::toggle_activity_map(&mut this.workspace.profile)
+                        {
+                            this.notice = e.to_string();
+                        }
+                        cx.notify();
+                    })),
+            );
+        if collapsed {
+            return panel;
+        }
+        let c = &project.catalog;
         let mut map = self.activity.borrow_mut();
         map.layout(c, 14, 5);
         let mut grid = col()
@@ -1090,56 +1169,12 @@ impl Desktop {
             }
             grid = grid.child(line)
         }
-        for pos in c.page() {
-            let entry = &c.entries[c.visible[pos]];
-            list = list.child(
-                col()
-                    .id(("entry", pos))
-                    .cursor_pointer()
-                    .flex_shrink_0()
-                    .p_3()
-                    .rounded_md()
-                    .gap_1()
-                    .when(c.selected == pos, |s| s.bg(self.selection()))
-                    .hover(|s| s.bg(rgb(EDGE)))
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(entry.title.clone()),
-                    )
-                    .child(kicker(project.entry_status(entry)))
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        this.workspace.tabs[i].borrow_mut().catalog.select(pos);
-                        this.desk.show_side = false;
-                        this.focus.focus(w, cx);
-                        cx.notify()
-                    })),
-            );
-        }
-        col()
-            .w(px(self.desk.widths.left))
-            .h_full()
-            .flex_shrink_0()
-            .bg(rgb(PANEL))
-            .border_r_1()
-            .border_color(rgb(EDGE))
-            .child(self.query_bar(i, &project, filters, cx))
-            .child(list)
-            .child(
-                col()
-                    .flex_shrink_0()
-                    .border_t_1()
-                    .border_color(rgb(EDGE))
-                    .p_3()
-                    .items_center()
-                    .child(grid),
-            )
+        panel.pb_3().child(grid)
     }
     fn project(&self, i: usize, w: &mut Window, cx: &mut Context<Self>) -> Div {
         let project = self.workspace.tabs[i].borrow();
         let c = &project.catalog;
-        if project.files.visible && self.desk.compact {
+        if self.desk.compact && self.desk.files_expanded(&project) {
             return self.explorer(i, &project, cx);
         }
         if let Some(panel) = self.desk.panel() {
@@ -1435,7 +1470,7 @@ impl Render for Desktop {
                     })
                 }
                 Some(Effect::Plan(_, form)) => {
-                    let field = documents::markdown(window, cx);
+                    let field = viewer::markdown(String::new(), window, cx);
                     field.update(cx, |field, cx| field.focus(window, cx));
                     window.set_window_title(form.title());
                     self.dialog = Some(documents::Dialog::Plan {
@@ -1483,6 +1518,7 @@ impl Render for Desktop {
                 d,
                 documents::Dialog::Plan { .. }
                     | documents::Dialog::Free(_)
+                    | documents::Dialog::Alerts(..)
                     | documents::Dialog::Connections
             )
         {
@@ -1491,9 +1527,10 @@ impl Render for Desktop {
         if self.shortcuts.is_none()
             && self.prefs.is_none()
             && self.cloning.is_none()
+            && self.dialog.is_none()
             && let Some(id) = self.alerts.action()
         {
-            self.open_alert(id, true, window, cx)
+            self.open_alert(id, window, cx)
         }
         let (bg, fg, accent) = self.palette();
         if let Some(path) = self.cloning.as_mut().and_then(|d| d.form.poll()) {
@@ -1743,16 +1780,47 @@ impl Render for Desktop {
                         PANEL
                     }))
                     .child(text)
-                    .on_click(cx.listener(move |this, _, w, cx| this.open_alert(id, true, w, cx))),
+                    .on_click(cx.listener(move |this, _, w, cx| this.open_alert(id, w, cx))),
             )
         }
-        let root = root.child(
+        let page = col()
+            .size_full()
+            .overflow_hidden()
+            .track_focus(&self.focus)
+            .bg(rgb(bg))
+            .text_color(rgb(fg))
+            .capture_key_down(cx.listener(Self::key))
+            .child(header);
+        let mut content = row().flex_1().min_h_0().w_full().overflow_hidden();
+        if let Some(side) = sidebar {
+            if !compact {
+                self.desk.show_side = false;
+                content = content.child(side.relative().child(self.edge(tabs::Edge::Activity)))
+            } else if self.desk.show_side
+                && self.dialog.is_none()
+                && self.prefs.is_none()
+                && self.shortcuts.is_none()
+            {
+                root = side.w_full();
+            }
+        }
+        let page = page
+            .relative()
+            .child(content.child(root))
+            .on_drag_move(cx.listener(Self::resize_side));
+        let mut page = page.child(
             row()
+                .w_full()
+                .border_t_1()
+                .border_color(rgb(EDGE))
                 .flex_shrink_0()
                 .h(px(28.))
                 .bg(rgb(PANEL))
                 .px_3()
                 .gap_2()
+                .when_some(project, |bar, i| {
+                    bar.child(self.base_indicator(i, &self.workspace.tabs[i].borrow(), cx))
+                })
                 .child(
                     kicker(if self.notice.is_empty() {
                         label
@@ -1824,31 +1892,6 @@ impl Render for Desktop {
                         })),
                 ),
         );
-        let page = col()
-            .size_full()
-            .overflow_hidden()
-            .track_focus(&self.focus)
-            .bg(rgb(bg))
-            .text_color(rgb(fg))
-            .capture_key_down(cx.listener(Self::key))
-            .child(header);
-        let mut content = row().flex_1().min_h_0().w_full().overflow_hidden();
-        if let Some(side) = sidebar {
-            if !compact {
-                self.desk.show_side = false;
-                content = content.child(side.relative().child(self.edge(tabs::Edge::Activity)))
-            } else if self.desk.show_side
-                && self.dialog.is_none()
-                && self.prefs.is_none()
-                && self.shortcuts.is_none()
-            {
-                return page.child(content.child(side.w_full()));
-            }
-        }
-        let mut page = page
-            .relative()
-            .child(content.child(root))
-            .on_drag_move(cx.listener(Self::resize_side));
         let modal = if self.shortcuts.is_some() {
             Some((650., 585., self.shortcut_view(cx)))
         } else if let Some(p) = &self.prefs {
@@ -1856,10 +1899,12 @@ impl Render for Desktop {
         } else if let Some(
             d @ (documents::Dialog::Plan { .. }
             | documents::Dialog::Free(_)
+            | documents::Dialog::Alerts(..)
             | documents::Dialog::Connections),
         ) = &self.dialog
         {
             let (width, height) = match d {
+                documents::Dialog::Alerts(..) => (720., 480.),
                 documents::Dialog::Connections => {
                     let lines = self
                         .connections
@@ -1874,7 +1919,7 @@ impl Render for Desktop {
                     156. + picker.folders.len() as f32 * 58.
                         + if picker.error.is_empty() { 0. } else { 40. },
                 ),
-                _ => (680., 475.),
+                _ => (840., 600.),
             };
             Some((width, height, self.dialog_view(d, window, cx)))
         } else {
@@ -1940,7 +1985,7 @@ impl Desktop {
             if let Some(j) = &p.jobs {
                 lines.push(format!("❯ {}▏", j.query));
                 lines.extend(j.rows.iter().flat_map(|r| r.lines().map(str::to_string)));
-            } else if p.files.visible {
+            } else if p.files.visible && self.desk.tree_focus {
                 lines.extend(p.files.rows.iter().map(|(_, label)| label.clone()))
             } else {
                 let c = &p.catalog;
@@ -1980,7 +2025,7 @@ impl Desktop {
                 } else if y >= offset && self.terminal.is_none() {
                     if let Some(i) = self.current {
                         let mut p = self.workspace.tabs[i].borrow_mut();
-                        if p.files.visible || !p.is_project() {
+                        if (p.files.visible && self.desk.tree_focus) || !p.is_project() {
                             return;
                         }
                         let c = &mut p.catalog;

@@ -10,6 +10,19 @@ use std::{
 };
 use trama_core::edit::Draft;
 
+pub(super) fn markdown(
+    text: String,
+    w: &mut Window,
+    cx: &mut Context<Desktop>,
+) -> Entity<EditorState> {
+    cx.new(|cx| {
+        EditorState::new(w, cx)
+            .language("markdown")
+            .line_number(true)
+            .default_value(text)
+    })
+}
+
 fn format(path: &Path) -> &'static str {
     match path
         .extension()
@@ -196,12 +209,7 @@ impl View {
         let text = draft
             .as_ref()
             .map_or_else(|| doc.text.clone(), |d| d.original.clone());
-        let field = cx.new(|cx| {
-            EditorState::new(w, cx)
-                .language("markdown")
-                .line_number(true)
-                .default_value(text)
-        });
+        let field = markdown(text, w, cx);
         Self {
             path: doc.path.clone(),
             source: doc.text.clone(),

@@ -16,6 +16,7 @@ heroicons!(
     "minus",
     "bell",
     "share",
+    "git-branch",
     "arrow-path",
     "x-mark",
     "folder",

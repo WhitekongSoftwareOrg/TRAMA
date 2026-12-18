@@ -98,16 +98,19 @@ impl Desktop {
             )
     }
 
-    pub(super) fn files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_files_visible(
+        &mut self,
+        visible: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(i) = self.current {
-            let visible = self.workspace.tabs[i].borrow().files.visible
-                && (self.desk.tree_focus || self.desk.current().is_none_or(|d| d.file.is_none()));
             if self.terminal.is_some() {
                 self.content(window, cx)
             }
-            self.desk.tree_focus = !visible;
+            self.desk.tree_focus = visible;
             let mut project = self.workspace.tabs[i].borrow_mut();
-            project.files.visible = !visible;
+            project.files.visible = visible;
             if project.files.visible {
                 project.refresh_files()
             }

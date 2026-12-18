@@ -147,6 +147,38 @@ fn log(path: &Path, tool: &str) -> Option<Record> {
     }
     Some(item)
 }
+// Codex keeps the current rollout open. Match its metadata to this process
+// instead of inferring the conversation from the newest file in a worktree.
+pub(super) fn codex_thread(pid: u32, folder: &Path) -> Option<String> {
+    // The npm launcher may own the PTY while the native client writes the log.
+    let children =
+        fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")).unwrap_or_default();
+    let clients = children
+        .split_whitespace()
+        .filter_map(|s| s.parse::<u32>().ok())
+        .filter(|child| {
+            fs::read_link(format!("/proc/{child}/exe"))
+                .is_ok_and(|exe| exe.file_name().is_some_and(|s| s == "codex"))
+        });
+    let mut ids = std::iter::once(pid)
+        .chain(clients)
+        .filter_map(|pid| fs::read_dir(format!("/proc/{pid}/fd")).ok())
+        .flatten()
+        .flatten()
+        .filter_map(|fd| fs::read_link(fd.path()).ok())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.starts_with("rollout-") && s.ends_with(".jsonl"))
+                && p.is_file()
+                && !p.is_symlink()
+        })
+        .filter_map(|p| log(&p, "codex"))
+        .filter(|r| r.folder == folder)
+        .map(|r| r.id);
+    let id = ids.next()?;
+    ids.all(|other| other == id).then_some(id)
+}
 fn walk(path: &Path, tool: &str, depth: usize, items: &mut Vec<Record>) {
     if depth == 0 || path.is_symlink() {
         return;
@@ -170,49 +202,65 @@ fn walk(path: &Path, tool: &str, depth: usize, items: &mut Vec<Record>) {
     }
 }
 pub(super) fn collect(store: &Path) -> Vec<Record> {
+    collect_for(store, None)
+}
+
+pub(super) fn collect_for(store: &Path, tool: Option<&str>) -> Vec<Record> {
     let mut items = vec![];
     let Some(home) = env::var_os("HOME").map(PathBuf::from) else {
         return items;
     };
-    let _ = sqlite(&store.join("trama.db"), "agy", &mut items);
-    let codex = root("CODEX_HOME", home.join(".codex"));
-    let mut states = fs::read_dir(root("CODEX_SQLITE_HOME", codex.clone()))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .is_some_and(|s| s.to_string_lossy().starts_with("state_"))
-                && p.extension().is_some_and(|s| s == "sqlite")
-        })
-        .collect::<Vec<_>>();
-    states.sort_by_cached_key(|p| std::cmp::Reverse(p.metadata().and_then(|m| m.modified()).ok()));
-    if !states
-        .iter()
-        .any(|p| sqlite(p, "codex", &mut items).is_ok())
-    {
-        walk(&codex.join("sessions"), "codex", 10, &mut items)
+    if tool.is_none_or(|t| t == "agy") {
+        let _ = sqlite(&store.join("trama.db"), "agy", &mut items);
     }
-    let oc = root("XDG_DATA_HOME", home.join(".local/share")).join("opencode");
-    if sqlite(&oc.join("opencode.db"), "opencode", &mut items).is_err() {
-        walk(&oc.join("storage/session"), "opencode", 2, &mut items)
+    if tool.is_none_or(|t| t == "codex") {
+        let codex = root("CODEX_HOME", home.join(".codex"));
+        let mut states = fs::read_dir(root("CODEX_SQLITE_HOME", codex.clone()))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|s| s.to_string_lossy().starts_with("state_"))
+                    && p.extension().is_some_and(|s| s == "sqlite")
+            })
+            .collect::<Vec<_>>();
+        states.sort_by_cached_key(|p| {
+            std::cmp::Reverse(p.metadata().and_then(|m| m.modified()).ok())
+        });
+        if !states
+            .iter()
+            .any(|p| sqlite(p, "codex", &mut items).is_ok())
+        {
+            walk(&codex.join("sessions"), "codex", 10, &mut items)
+        }
     }
-    walk(
-        &root("CLAUDE_CONFIG_DIR", home.join(".claude")).join("projects"),
-        "claude",
-        2,
-        &mut items,
-    );
-    walk(
-        &root(
-            "PI_CODING_AGENT_SESSION_DIR",
-            root("PI_CODING_AGENT_DIR", home.join(".pi/agent")).join("sessions"),
-        ),
-        "pi",
-        10,
-        &mut items,
-    );
+    if tool.is_none_or(|t| t == "opencode") {
+        let oc = root("XDG_DATA_HOME", home.join(".local/share")).join("opencode");
+        if sqlite(&oc.join("opencode.db"), "opencode", &mut items).is_err() {
+            walk(&oc.join("storage/session"), "opencode", 2, &mut items)
+        }
+    }
+    if tool.is_none_or(|t| t == "claude") {
+        walk(
+            &root("CLAUDE_CONFIG_DIR", home.join(".claude")).join("projects"),
+            "claude",
+            2,
+            &mut items,
+        );
+    }
+    if tool.is_none_or(|t| t == "pi") {
+        walk(
+            &root(
+                "PI_CODING_AGENT_SESSION_DIR",
+                root("PI_CODING_AGENT_DIR", home.join(".pi/agent")).join("sessions"),
+            ),
+            "pi",
+            10,
+            &mut items,
+        );
+    }
     items
 }
 pub(super) fn verify(path: &Path, id: &str, cwd: &Path) -> bool {

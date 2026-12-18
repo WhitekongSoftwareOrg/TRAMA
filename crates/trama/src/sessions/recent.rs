@@ -89,22 +89,33 @@ impl Record {
             else {
                 return Ok(None);
             };
-            let Some(entry) = branch.assigned()? else {
-                return Ok(None);
-            };
-            self.project.join(entry.key.strip_prefix(&self.folder)?)
+            match branch.assigned()? {
+                Some(entry) => self.project.join(entry.key.strip_prefix(&self.folder)?),
+                None if branch.origin.is_empty() && self.mode == "create" => {
+                    self.project.join("openspec").join(branch.key())
+                }
+                None => return Ok(None),
+            }
         } else if self.folder == self.project
-            && self.key.starts_with("changes/")
-            && self.key.split('/').count() == 2
+            && (self.key.starts_with("changes/") || self.key.starts_with("specs/"))
         {
             let key = self.project.join("openspec").join(&self.key);
-            if !trama_core::catalog::scan(&self.project)?
-                .iter()
-                .any(|e| e.key == key)
-            {
-                return Ok(None);
+            let entries = trama_core::catalog::scan(&self.project)?;
+            if entries.iter().any(|e| e.key == key) {
+                key
+            } else {
+                let mut archived = entries.into_iter().filter(|e| {
+                    e.kind == trama_core::catalog::Kind::Archive
+                        && self.key.strip_prefix("changes/") == Some(e.title.as_str())
+                });
+                let Some(entry) = archived.next() else {
+                    return Ok(None);
+                };
+                if archived.next().is_some() {
+                    return Ok(None);
+                }
+                entry.key
             }
-            key
         } else {
             return Ok(None);
         };
@@ -123,6 +134,13 @@ impl Record {
         Ok(Some(i))
     }
     pub fn open(&self, app: &mut Workspace) -> Result<(usize, Shell)> {
+        self.open_session(app, false)
+    }
+    pub(super) fn open_session(
+        &self,
+        app: &mut Workspace,
+        from_alert: bool,
+    ) -> Result<(usize, Shell)> {
         let server = app.profile.server.clone();
         let alive = if let Some(n) = &self.live {
             app.profile
@@ -134,6 +152,11 @@ impl Record {
             return Err(app.tr("Sesión finalizada", "Session ended").into());
         }
         let context = self.context(app)?;
+        if from_alert && !self.key.is_empty() && context.is_none() {
+            return Err(app
+                .tr("Especificación no disponible", "Specification unavailable")
+                .into());
+        }
         let folder = if self.folder.is_dir() && self.folder.canonicalize()? == self.folder {
             self.folder.clone()
         } else {

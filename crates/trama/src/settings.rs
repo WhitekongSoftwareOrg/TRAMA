@@ -1,7 +1,27 @@
 use crate::Workspace;
 use serde_json::{Map, Value, json};
 use std::{collections::BTreeMap, sync::LazyLock};
+#[cfg(feature = "gpui")]
+use trama_storage::Profile;
 use trama_storage::Result;
+
+#[cfg(feature = "gpui")]
+const ACTIVITY_MAP_COLLAPSED: &str = "activity_map_collapsed";
+
+#[cfg(feature = "gpui")]
+pub fn activity_map_collapsed(profile: &Profile) -> bool {
+    profile.settings().get(ACTIVITY_MAP_COLLAPSED) == Some(&Value::Bool(true))
+}
+
+#[cfg(feature = "gpui")]
+pub fn toggle_activity_map(profile: &mut Profile) -> Result<()> {
+    let mut data = profile.settings().clone();
+    data.insert(
+        ACTIVITY_MAP_COLLAPSED.into(),
+        json!(!activity_map_collapsed(profile)),
+    );
+    profile.save(data)
+}
 
 pub static PALETTES: LazyLock<BTreeMap<String, Vec<String>>> =
     LazyLock::new(|| serde_json::from_str(include_str!("../../../panel/palettes.json")).unwrap());
@@ -226,5 +246,23 @@ fn roundtrip() -> Result<()> {
     let profile = trama_storage::Profile::open(root.path())?;
     assert_eq!(profile.settings()["tool"], "pi");
     assert_eq!(Settings::load(profile.settings()), prefs);
+    Ok(())
+}
+
+#[cfg(feature = "gpui")]
+#[test]
+fn activity_map_remembers_both_states() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut profile = Profile::open(root.path())?;
+    assert!(!activity_map_collapsed(&profile));
+    toggle_activity_map(&mut profile)?;
+    drop(profile);
+
+    let mut profile = Profile::open(root.path())?;
+    assert!(activity_map_collapsed(&profile));
+    toggle_activity_map(&mut profile)?;
+    drop(profile);
+
+    assert!(!activity_map_collapsed(&Profile::open(root.path())?));
     Ok(())
 }

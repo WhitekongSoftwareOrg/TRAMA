@@ -259,10 +259,10 @@ pub fn run(mut app: Workspace) -> Result<()> {
             && cloning.is_none()
             && alerts.has_action()
         {
-            activation = alerts.action().map(|id| (id, true));
+            activation = alerts.action();
         }
-        if let Some((id, read)) = activation.take() {
-            match alerts.open(id, &mut app, read) {
+        if let Some(id) = activation.take() {
+            match alerts.open(id, &mut app) {
                 Ok((i, session)) => {
                     current = i + 1;
                     last = current;
@@ -271,7 +271,7 @@ pub fn run(mut app: Workspace) -> Result<()> {
                     while views.len() <= app.tabs.len() {
                         views.push(session_view(&app.tabs[views.len() - 1].borrow()))
                     }
-                    views[current].shell = session;
+                    views[current].shell = Some(session);
                     views[current].history = None;
                     views[current].nav.cursor = app.tabs[i].borrow().catalog.selected
                 }
@@ -775,7 +775,11 @@ pub fn run(mut app: Workspace) -> Result<()> {
  frame.render_stateful_widget(List::new(rows).block(Block::bordered().title(title)).highlight_style(Style::new().reversed()),area,&mut state);
  progress_hit=Some((state.offset(),heights))
  }else if showing_alerts{
- let [head,list,hint]=Layout::vertical([Constraint::Length(1),Constraint::Min(1),Constraint::Length(1)]).areas(frame.area());
+ let area=frame.area();
+ let width=area.width.saturating_sub(4).min(100);
+ let height=area.height.saturating_sub(2).min(22);
+ let popup=Rect::new(area.x+(area.width-width)/2,area.y+(area.height-height)/2,width,height);
+ let [head,list,hint]=Layout::vertical([Constraint::Length(1),Constraint::Min(1),Constraint::Length(1)]).areas(popup);
  let rows=alerts.rows();
  frame.render_widget(Paragraph::new(format!("{} {}   ❯ {}▏",alerts.bell(),app.tr("Avisos","Alerts"),alerts.query)),head);
  let mut state=ListState::default().with_selected(Some(alerts.index));
@@ -1118,7 +1122,7 @@ render(frame);
                 _ => (),
             }
             if choose {
-                activation = alerts.rows().get(alerts.index).map(|(i, _)| (*i, false))
+                activation = alerts.rows().get(alerts.index).map(|(i, _)| *i)
             }
             continue;
         }
@@ -1131,7 +1135,7 @@ render(frame);
                     if m.column >= area.x {
                         showing_alerts = true
                     } else if let Some((i, _)) = alerts.toast() {
-                        activation = Some((i, true));
+                        activation = Some(i);
                         continue;
                     }
                 }
@@ -1139,7 +1143,7 @@ render(frame);
                     if !k.modifiers.contains(event::KeyModifiers::SHIFT)
                         && let Some(i) = alerts.priority()
                     {
-                        activation = Some((i, false));
+                        activation = Some(i);
                         continue;
                     } else {
                         showing_alerts = true

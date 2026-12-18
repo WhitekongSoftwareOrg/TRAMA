@@ -3,18 +3,11 @@ use crate::{completion, deletion};
 use gpui_kit::component::input::{Editor, EditorState, Textarea, TextareaState};
 use trama_core::edit::Draft;
 
-pub(super) fn markdown(w: &mut Window, cx: &mut Context<Desktop>) -> Entity<EditorState> {
-    cx.new(|cx| {
-        EditorState::new(w, cx)
-            .language("markdown")
-            .line_number(false)
-    })
-}
 pub(super) enum Dialog {
     File(Box<viewer::View>),
     Connections,
     Progress(crate::activity::Progress),
-    Alerts(Entity<InputState>),
+    Alerts(Entity<InputState>, ScrollHandle),
     Services,
     Sessions(Entity<InputState>),
     Free(crate::sessions::Picker),
@@ -48,30 +41,16 @@ impl Desktop {
         cx.notify()
     }
 
-    pub(super) fn open_alert(
-        &mut self,
-        id: usize,
-        read: bool,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match self.alerts.open(id, &mut self.workspace, read) {
+    pub(super) fn open_alert(&mut self, id: usize, w: &mut Window, cx: &mut Context<Self>) {
+        match self.alerts.open(id, &mut self.workspace) {
             Ok((i, shell)) => {
                 self.dialog = None;
-                self.switch(Some(i), w, cx);
-                if self.workspace.tabs[i].borrow().is_project()
-                    && let Some(s) = shell
-                {
-                    self.bottom = s.bottom;
-                    match pty::Panel::attach(&s) {
-                        Ok(p) => {
-                            self.desk
-                                .record(&self.workspace.tabs[i].borrow(), s.name.clone(), s);
-                            self.terminal = Some(p)
-                        }
-                        Err(e) => self.notice = e.to_string(),
-                    }
+                if self.workspace.tabs[i].borrow().is_project() {
+                    // prepare() attaches the selected shell when switch resets the active desk.
+                    self.desk
+                        .record(&self.workspace.tabs[i].borrow(), shell.name.clone(), shell);
                 }
+                self.switch(Some(i), w, cx);
             }
             Err(e) => {
                 self.alerts.error = e.to_string();
@@ -91,13 +70,16 @@ impl Desktop {
             if matches!(event, InputEvent::Change) {
                 this.alerts.query = field.read(cx).value().to_string();
                 this.alerts.index = 0;
+                this.alerts.error.clear();
+                if let Some(Dialog::Alerts(_, scroll)) = &this.dialog {
+                    scroll.scroll_to_item(0);
+                }
                 cx.notify()
             }
         })
         .detach();
         input.update(cx, |field, cx| field.focus(w, cx));
-        w.set_window_title(self.workspace.tr("Avisos", "Alerts"));
-        self.dialog = Some(Dialog::Alerts(input));
+        self.dialog = Some(Dialog::Alerts(input, ScrollHandle::new()));
         cx.notify()
     }
 
@@ -202,7 +184,7 @@ impl Desktop {
                             form.issue = true;
                             form.tool = self.saved.agents.selected[0];
                         }
-                        let field = markdown(w, cx);
+                        let field = viewer::markdown(String::new(), w, cx);
                         field.update(cx, |field, cx| field.focus(w, cx));
                         w.set_window_title(form.title());
                         let dialog = Dialog::Plan {
@@ -315,6 +297,11 @@ impl Desktop {
             && let Some(id) = d.panel.take()
         {
             self.dialog = d.panels.remove(&id).map(|p| *p);
+            // Preserve Escape for the embedded modification tab only.
+            let k = match (&self.dialog, k) {
+                (Some(Dialog::Plan { path: None, .. }), "escape") => "cancel-plan",
+                _ => k,
+            };
             let handled = self.dialog_key(k, ctrl, w, cx);
             if let Some(dialog) = self.dialog.take() {
                 self.desk.show_panel(id, dialog)
@@ -377,25 +364,23 @@ impl Desktop {
                 cx.notify();
                 return true;
             }
-            Dialog::Alerts(_) => {
+            Dialog::Alerts(_, scroll) => {
                 match k {
                     "escape" => {
                         self.dialog = None;
-                        if let Some(i) = self.current {
-                            w.set_window_title(&format!(
-                                "{} — Trama",
-                                self.workspace.tabs[i].borrow().label()
-                            ));
+                        if self.current.is_some() {
                             self.focus.focus(w, cx)
                         } else {
-                            self.switch(None, w, cx)
+                            self.input.update(cx, |field, cx| field.focus(w, cx));
                         }
                     }
-                    "up" => self.alerts.select(-1),
-                    "down" => self.alerts.select(1),
+                    "up" | "down" => {
+                        self.alerts.select(if k == "up" { -1 } else { 1 });
+                        scroll.scroll_to_item(self.alerts.index);
+                    }
                     "enter" => {
                         if let Some((id, _)) = self.alerts.rows().get(self.alerts.index) {
-                            self.open_alert(*id, false, w, cx)
+                            self.open_alert(*id, w, cx)
                         }
                     }
                     _ => return false,
@@ -566,7 +551,9 @@ impl Desktop {
                 _ => return false,
             },
             Dialog::Plan { form, field, path } => {
-                if let Some(input) = path {
+                if let Some(input) = path
+                    && k != "cancel-plan"
+                {
                     match k {
                         "escape" => (),
                         "enter" => {
@@ -596,8 +583,8 @@ impl Desktop {
                     return true;
                 }
                 match (if k == "enter" && ctrl { "s" } else { k }, ctrl) {
-                    ("escape", _) => true,
-                    ("f10", _) => false,
+                    ("cancel-plan", _) => true,
+                    ("escape" | "f10", _) => false,
                     ("s", true) => {
                         let mut p = self.workspace.tabs[self.current.unwrap()].borrow_mut();
                         match form.submit_at(
@@ -759,7 +746,10 @@ impl Desktop {
                 !embedded
                     && !matches!(
                         dialog,
-                        Dialog::Plan { .. } | Dialog::Free(_) | Dialog::Connections
+                        Dialog::Plan { .. }
+                            | Dialog::Free(_)
+                            | Dialog::Alerts(..)
+                            | Dialog::Connections
                     ),
                 |body| {
                     body.track_focus(&self.focus)
@@ -840,10 +830,15 @@ impl Desktop {
                         .child(button("escape", tr("Cerrar", "Close"), false)),
                 )
             }
-            Dialog::Alerts(input) => {
+            Dialog::Alerts(input, scroll) => {
                 let h = &self.alerts;
                 let rows = h.rows();
-                let mut list = col().id("alerts-list").flex_1().overflow_y_scroll();
+                let mut list = col()
+                    .id("alerts-list")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(scroll);
                 if rows.is_empty() {
                     list = list.child(if h.query.is_empty() {
                         tr("Sin avisos", "No alerts")
@@ -851,28 +846,33 @@ impl Desktop {
                         tr("Sin resultados", "No matches")
                     })
                 }
-                for (i, (id, text)) in rows.into_iter().enumerate().skip(h.index.saturating_sub(3))
-                {
-                    list =
-                        list.child(
-                            div()
-                                .id(("alert", id))
-                                .cursor_pointer()
-                                .p_2()
-                                .rounded_md()
-                                .when(i == h.index, |s| s.bg(self.selection()))
-                                .hover(|s| s.bg(rgb(EDGE)))
-                                .child(text)
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.open_alert(id, false, w, cx)
-                                })),
-                        );
+                for (i, (id, text)) in rows.into_iter().enumerate() {
+                    list = list.child(
+                        div()
+                            .id(("alert", id))
+                            .flex_shrink_0()
+                            .cursor_pointer()
+                            .p_2()
+                            .rounded_md()
+                            .when(i == h.index, |s| s.bg(self.selection()))
+                            .hover(|s| s.bg(rgb(EDGE)))
+                            .child(text)
+                            .on_click(
+                                cx.listener(move |this, _, w, cx| this.open_alert(id, w, cx)),
+                            ),
+                    );
                 }
-                body.child(h.bell())
-                    .child(Input::new(input))
-                    .child(list)
-                    .child(kicker(h.error.clone()))
-                    .child(button("escape", tr("Cerrar", "Close"), false))
+                body.child(
+                    row()
+                        .justify_between()
+                        .child(div().text_xl().child(tr("Avisos", "Alerts")))
+                        .child(button("escape", tr("Cerrar", "Close"), false)),
+                )
+                .child(Input::new(input))
+                .child(list)
+                .when(!h.error.is_empty(), |body| {
+                    body.child(kicker(h.error.clone()))
+                })
             }
             Dialog::Services => {
                 let p = &self.services;
@@ -966,8 +966,9 @@ impl Desktop {
                 body.child(h.heading(self.workspace.english, false))
                     .child(Input::new(input))
                     .child(list)
-                    .child(kicker(h.error.clone()))
-                    .child(button("escape", tr("Cerrar", "Close"), false))
+                    .when(!h.error.is_empty(), |body| {
+                        body.child(kicker(h.error.clone()))
+                    })
             }
             Dialog::Free(picker) => {
                 let mut card = body
@@ -1221,7 +1222,7 @@ impl Desktop {
                         .child(
                             button("o", tr("Adjuntar", "Attach"), false).icon(hero("paper-clip")),
                         )
-                        .child(button("escape", tr("Cancelar", "Cancel"), false))
+                        .child(button("cancel-plan", tr("Cancelar", "Cancel"), false))
                         .child(
                             action_button("submit-plan")
                                 .primary()

@@ -118,56 +118,57 @@ impl Desktop {
             .pb_2()
             .child(bar.id("selection-actions").overflow_x_scroll())
     }
-    pub(super) fn query_bar(
+    pub(super) fn base_indicator(
         &self,
         i: usize,
         p: &crate::workspace::Project,
-        filters: Div,
         cx: &mut Context<Self>,
     ) -> Div {
-        let c = &p.catalog;
-        let new = action_button("new-spec")
-            .w_full()
-            .primary()
-            .icon(hero("document-plus"))
-            .label(p.tr("Nueva especificación", "New specification"))
-            .on_click(cx.listener(|this, _, w, cx| this.document_action("n", w, cx)));
-        let base = row()
-            .gap_1()
-            .child(kicker("Base"))
-            .child(
-                div().flex_1().min_w_0().overflow_hidden().child(
-                    action_button("base-selector")
-                        .compact()
-                        .icon(hero("share"))
-                        .label(p.base.label())
-                        .child(hero("chevron-down").small())
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.desk.bases = if this.desk.bases.is_some() {
-                                None
-                            } else {
-                                Some(crate::base::refs(&this.workspace.tabs[i].borrow().path))
-                            };
-                            cx.notify()
-                        })),
-                ),
-            )
-            .child(
+        let branch = p.base.branch_name();
+        let mut indicator = row().flex_shrink_0().child(
+            action_button("base-selector")
+                .ghost()
+                .compact()
+                .accessibility_label(format!("Base {branch}"))
+                .tooltip(p.tr(
+                    "La rama seleccionada se usará para crear las ramas de las especificaciones.",
+                    "The selected branch will be used to create branches for specifications.",
+                ))
+                .child(
+                    row()
+                        .gap_1()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child("Base")
+                        .child(hero("git-branch").small())
+                        .child(div().max_w(px(220.)).truncate().child(branch.to_owned())),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.desk.bases = if this.desk.bases.is_some() {
+                        None
+                    } else {
+                        Some(crate::base::refs(&this.workspace.tabs[i].borrow().path))
+                    };
+                    cx.notify()
+                })),
+        );
+        if let Some(bases) = &self.desk.bases {
+            let mut menu = col().id("bases").max_h(px(165.)).overflow_y_scroll();
+            if !p.base.status.is_empty() {
+                menu = menu.child(kicker(p.base.status.clone()).px_2().py_1());
+            }
+            menu = menu.child(
                 action_button("update-base")
+                    .ghost()
                     .compact()
                     .icon(hero("arrow-path"))
-                    .accessibility_label(p.tr("Actualizar rama base", "Update base branch"))
-                    .text_lg()
-                    .w(px(32.))
-                    .tooltip(p.tr("Actualizar rama base", "Update base branch"))
+                    .label(p.tr("Actualizar rama base", "Update base branch"))
                     .on_click(cx.listener(move |this, _, _, cx| {
+                        this.desk.bases = None;
                         this.workspace.tabs[i].borrow_mut().check_base(true);
                         cx.notify()
                     })),
             );
-        let mut tools = col().flex_shrink_0().gap_2().child(base);
-        if let Some(bases) = &self.desk.bases {
-            let mut menu = col().id("bases").max_h(px(165.)).overflow_y_scroll();
             for (id, reference) in bases.iter().cloned().enumerate() {
                 let label = if reference.is_empty() {
                     "HEAD"
@@ -200,12 +201,12 @@ impl Desktop {
                         })),
                 )
             }
-            tools = tools.relative().child(
+            indicator = indicator.relative().child(
                 deferred(
                     menu.absolute()
                         .left_0()
-                        .top(px(34.))
-                        .w_full()
+                        .bottom(px(28.))
+                        .w(px(280.))
                         .bg(rgb(PANEL))
                         .border_1()
                         .border_color(rgb(EDGE))
@@ -220,7 +221,24 @@ impl Desktop {
                 .with_priority(2),
             );
         }
-        tools = tools.child(filters).child(new);
+        indicator
+    }
+
+    pub(super) fn query_bar(
+        &self,
+        i: usize,
+        p: &crate::workspace::Project,
+        filters: Div,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let c = &p.catalog;
+        let new = action_button("new-spec")
+            .w_full()
+            .primary()
+            .icon(hero("document-plus"))
+            .label(p.tr("Nueva especificación", "New specification"))
+            .on_click(cx.listener(|this, _, w, cx| this.document_action("n", w, cx)));
+        let mut tools = col().flex_shrink_0().gap_2().child(filters).child(new);
         if let Some(field) = &self.search {
             tools = tools.child(Input::new(field))
         }
