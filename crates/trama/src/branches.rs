@@ -67,16 +67,18 @@ impl Branch {
                 .find(|e| e.kind == Kind::Archive && e.title == title));
         }
         let mut candidates = contents.iter().enumerate().filter(|(_, e)| {
-            let kind = match e.kind {
-                Kind::Archive => "archive",
-                Kind::Change => "changes",
-                _ => return false,
+            if !matches!(e.kind, Kind::Change | Kind::Archive) {
+                return false;
+            }
+            let Ok(key) = e.key.strip_prefix(&base) else {
+                return false;
             };
-            let key = format!(
-                "{kind}/{}",
-                e.key.file_name().unwrap_or_default().to_string_lossy()
-            );
-            !self.initial.contains(&key)
+            // Las ramas antiguas guardaban archive/... sin el prefijo changes/.
+            !self.initial.iter().any(|saved| {
+                key == Path::new(saved)
+                    || (e.kind == Kind::Archive
+                        && key.strip_prefix("changes").ok() == Some(Path::new(saved)))
+            })
         });
         if let Some((index, _)) = candidates.next() {
             if candidates.next().is_some() {
@@ -88,4 +90,40 @@ impl Branch {
             .into_iter()
             .find(|e| e.kind == Kind::Spec && e.key == base.join(&self.origin)))
     }
+}
+
+#[test]
+fn assigned_ignores_existing_archives_in_both_formats() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let changes = root.join("openspec/changes");
+    std::fs::create_dir_all(changes.join("archive/2026-12-01-anterior"))?;
+    std::fs::create_dir_all(changes.join("existente"))?;
+    let initial = crate::planning::keys(root)?;
+    let legacy = initial.replace("changes/archive/", "archive/");
+    let new = changes.join("nueva");
+    std::fs::create_dir(&new)?;
+    std::fs::write(new.join("proposal.md"), "# Nueva")?;
+    let mut branch = Branch {
+        name: "spec/test".into(),
+        root: root.into(),
+        origin: String::new(),
+        base: String::new(),
+        source: String::new(),
+        initial: vec![],
+        identity: vec![],
+    };
+    let archived = changes.join("archive/2026-12-02-nueva");
+    for expected in [&new, &archived] {
+        for saved in [&initial, &legacy] {
+            branch.initial = serde_json::from_str(saved)?;
+            assert_eq!(&branch.assigned()?.unwrap().key, expected);
+        }
+        if expected == &new {
+            std::fs::rename(&new, &archived)?;
+        }
+    }
+    std::fs::create_dir(changes.join("otra"))?;
+    assert!(branch.assigned().is_err());
+    Ok(())
 }
