@@ -400,3 +400,24 @@ fn turn_and_repository_identity() {
     assert_eq!(github("https://github.com.evil/org/project"), None);
     assert_eq!(github("https://github.com/a/b/../c"), None);
 }
+
+#[cfg(test)]
+impl Remote {
+    pub(crate) fn confirmed(url: String, name: String, head: String, merge: String) -> Self {
+        Self {
+            url,
+            heads: [(name.clone(), head.clone()), ("main".into(), merge.clone())].into(),
+            reviews: [(
+                name,
+                Review {
+                    target: Some("main".into()),
+                    number: 1,
+                    conflict: false,
+                    merged: Some((head, merge)),
+                },
+            )]
+            .into(),
+            ..Default::default()
+        }
+    }
+}
