@@ -251,7 +251,13 @@ impl Remote {
                     && git::ancestor(&branch.root, merge, target) == Some(true)
             })
     }
-    pub fn describe(&self, branch: &Branch, base: &str, entry: &mut trama_core::catalog::Entry) {
+    pub fn describe(
+        &self,
+        branch: &Branch,
+        base: &str,
+        entry: &mut trama_core::catalog::Entry,
+        local: Option<(String, bool)>,
+    ) {
         let info = entry.git.insert(trama_core::catalog::GitInfo {
             name: branch.name.clone(),
             source: branch.source.clone(),
@@ -264,7 +270,7 @@ impl Remote {
             integrated: None,
             review: None,
         });
-        let Some((head, dirty)) = git::local_state(&branch.root, &branch.name) else {
+        let Some((head, dirty)) = local else {
             return;
         };
         if dirty {
@@ -366,4 +372,102 @@ fn turn_and_repository_identity() {
     assert_eq!(github("git@github.com:org/prueba.git"), Some("org/prueba"));
     assert_eq!(github("https://github.com.evil/org/project"), None);
     assert_eq!(github("https://github.com/a/b/../c"), None);
+}
+
+#[test]
+fn graph_integration_is_independent_of_review() -> Result<()> {
+    use crate::{base::run, branch_graph::Node};
+    use trama_core::catalog::{Entry, Kind};
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path();
+    let cmd = |args: &[&str]| run(root, args);
+    cmd(&["init", "-b", "main"])?;
+    cmd(&["config", "user.name", "Test"])?;
+    cmd(&["config", "user.email", "test@example.org"])?;
+    cmd(&["remote", "add", "origin", "https://example.org/test"])?;
+    let commit = |msg: &str| -> Result<String> {
+        cmd(&["commit", "--allow-empty", "-m", msg])?;
+        cmd(&["rev-parse", "HEAD"])
+    };
+    let start = commit("start")?;
+    cmd(&["branch", "develop"])?;
+    let merge = commit("squash")?;
+    cmd(&["switch", "-c", "spec/a", "develop"])?;
+    let head = commit("feature")?;
+    let mut profile = trama_storage::Profile::open(&root.join(".git/data"))?;
+    let mut branch = profile.transaction(|tx| {
+        tx.execute(
+            "INSERT INTO branches (name,project,folder,base) VALUES ('spec/a',?,?,?)",
+            [root.to_str(), root.to_str(), Some(&start)],
+        )?;
+        Ok(crate::branches::list(tx, root)?.remove(0))
+    })?;
+    use crate::branch_graph::Origin;
+    let origin = |branch: &Branch| {
+        let mut node = Node::new(branch);
+        node.verify_origin(branch, &head, "refs/heads/develop");
+        node.origin
+    };
+    assert_eq!(origin(&branch), Origin::Unknown);
+    branch.source = "refs/heads/develop".into();
+    assert_eq!(origin(&branch), Origin::Base);
+    cmd(&["branch", "spec/parent", "develop"])?;
+    branch.source = "refs/heads/spec/parent".into();
+    assert_eq!(origin(&branch), Origin::Branch("spec/parent".into()));
+    branch.base = head.clone();
+    assert_eq!(origin(&branch), Origin::Unknown);
+    branch.base = start;
+    let remote = Remote {
+        url: git::origin(root).unwrap(),
+        heads: [
+            ("main".into(), merge.clone()),
+            ("spec/a".into(), head.clone()),
+        ]
+        .into(),
+        reviews: [(
+            "spec/a".into(),
+            Review {
+                target: Some("main".into()),
+                number: 7,
+                conflict: false,
+                merged: Some((head.clone(), merge.clone())),
+            },
+        )]
+        .into(),
+        ..Default::default()
+    };
+    let mut entry = Entry::new(root.into(), Kind::Change, "a".into(), vec![]);
+    remote.describe(
+        &branch,
+        "develop",
+        &mut entry,
+        git::local_state(root, "spec/a"),
+    );
+    let compare = |base: &str| {
+        let mut node = Node::new(&branch);
+        node.compare(
+            &branch,
+            git::local_state(root, "spec/a").as_ref(),
+            crate::branch_graph::revision(root, base).as_deref(),
+            &remote,
+        );
+        node.integrated
+    };
+    assert_eq!(git::ancestor(root, &head, &merge), Some(false));
+    assert_eq!(compare("main"), Some(true));
+    assert_eq!(compare("develop"), Some(false));
+    assert_eq!(compare("absent"), None);
+    let info = entry.git.unwrap();
+    assert!(info.synced);
+    assert_eq!(info.integrated, Some(true));
+    assert_eq!(info.target, "main");
+    assert_eq!(entry.publication, Publication::Unknown);
+    std::fs::write(root.join("pending"), "work")?;
+    assert_eq!(compare("main"), Some(false));
+    std::fs::remove_file(root.join("pending"))?;
+    let later = commit("later")?;
+    assert_eq!(compare("main"), Some(false));
+    std::fs::write(root.join(".git/shallow"), format!("{later}\n"))?;
+    assert_eq!(compare("main"), None);
+    Ok(())
 }

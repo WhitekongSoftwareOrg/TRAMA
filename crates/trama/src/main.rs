@@ -1,6 +1,7 @@
 mod activity;
 mod agent;
 mod base;
+mod branch_graph;
 mod branches;
 mod clients;
 mod clone;

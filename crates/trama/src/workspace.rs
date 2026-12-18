@@ -4,18 +4,20 @@ use std::{
     rc::Rc,
 };
 
+use crate::branch_graph::{Graph, Node};
 use std::{
     collections::HashMap,
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-type Snapshot = (Vec<catalog::Entry>, HashMap<PathBuf, PathBuf>);
+type Snapshot = (Vec<catalog::Entry>, HashMap<PathBuf, PathBuf>, Graph);
 
 fn snapshot(
     path: &Path,
     database: &Path,
     server: &str,
     remote: &crate::status::Remote,
+    compare: bool,
 ) -> Result<Snapshot> {
     let mut entries = catalog::scan(path)?;
     let db = rusqlite::Connection::open_with_flags(
@@ -23,11 +25,12 @@ fn snapshot(
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )?;
     let mut branches = HashMap::new();
+    let mut graph = Graph::new();
     if entries
         .iter()
         .any(|e| e.documents.iter().any(|d| d.revision.is_some()))
     {
-        return Ok((entries, branches));
+        return Ok((entries, branches, graph));
     }
     let agents = crate::status::agents(&db, path, server)?;
     for item in &mut entries {
@@ -52,6 +55,9 @@ fn snapshot(
         .or_else(|| trama_core::git::current(path))
         .unwrap_or_default()
     };
+    let target = (compare && !managed.is_empty())
+        .then(|| crate::branch_graph::revision(path, &base))
+        .flatten();
     for branch in managed {
         let agent = agents.get(branch.key().to_string_lossy().as_ref()).copied();
         let root = &branch.root;
@@ -85,12 +91,31 @@ fn snapshot(
                 .or_else(|| agents.get(&branch.origin).copied())
                 .unwrap_or_default();
         }
+        let local = if entry.kind != catalog::Kind::Spec || compare {
+            trama_core::git::local_state(root, &branch.name)
+        } else {
+            None
+        };
+        let mut node = Node::new(&branch);
+        if compare {
+            node.compare(&branch, local.as_ref(), target.as_deref(), remote);
+            if let Some((head, _)) = &local {
+                node.verify_origin(&branch, head, &base);
+                if trama_core::git::current(root).as_deref()
+                    != Some(&format!("refs/heads/{}", branch.name))
+                    || crate::branch_graph::revision(root, "HEAD").as_ref() != Some(head)
+                {
+                    node = Node::new(&branch);
+                }
+            }
+        }
         if entry.kind != catalog::Kind::Spec {
-            remote.describe(&branch, trama_core::git::short(&base), &mut entry);
+            remote.describe(&branch, trama_core::git::short(&base), &mut entry, local);
             if entry.kind == catalog::Kind::Archive {
                 entry.publication = catalog::Publication::Unknown;
             }
         }
+        graph.insert(entry.key.clone(), node);
         branches.insert(entry.key.clone(), root.clone());
         if let Some(old) = entries.iter_mut().find(|e| e.key == entry.key) {
             *old = entry
@@ -98,7 +123,13 @@ fn snapshot(
             entries.push(entry)
         }
     }
-    Ok((entries, branches))
+    if target.is_some() && target != crate::branch_graph::revision(path, &base) {
+        for node in graph.values_mut() {
+            node.integrated = None;
+            node.origin = crate::branch_graph::Origin::Unknown;
+        }
+    }
+    Ok((entries, branches, graph))
 }
 
 pub struct Project {
@@ -117,6 +148,7 @@ pub struct Project {
     pub outcome: Option<String>,
     pub path: PathBuf,
     pub catalog: Catalog,
+    pub graph: Graph,
     pub files: crate::explorer::Explorer,
     pub(crate) branches: std::collections::HashMap<PathBuf, PathBuf>,
     pub english: bool,
@@ -215,6 +247,19 @@ impl Project {
 
     /// Solo la pestaña visible solicita trabajo. Cada resultado vuelve a su propietario.
     pub fn poll_catalog(&mut self) -> bool {
+        self.poll_snapshot(false)
+    }
+
+    pub fn invalidate_graph(&mut self) {
+        self.loading = None;
+        self.next_scan = Instant::now();
+        for node in self.graph.values_mut() {
+            node.integrated = None;
+            node.origin = crate::branch_graph::Origin::Unknown;
+        }
+    }
+
+    pub fn poll_snapshot(&mut self, compare: bool) -> bool {
         if let Some(view) = &mut self.jobs {
             return view.poll(&self.database, self.english);
         }
@@ -273,10 +318,12 @@ impl Project {
                 .join()
                 .unwrap_or_else(|_| Err("OpenSpec".into()));
             match result {
-                Ok((entries, branches)) => {
+                Ok((entries, branches, graph)) => {
                     let recovered = self.warning.take().is_some();
+                    let graph_changed = self.graph != graph;
+                    self.graph = graph;
                     if self.catalog.entries == entries && self.branches == branches {
-                        return recovered;
+                        return recovered || graph_changed;
                     }
                     self.branches = branches;
                     self.catalog.replace(entries);
@@ -298,9 +345,9 @@ impl Project {
             let db = self.database.clone();
             let server = self.server.clone();
             let remote = self.monitor.remote.clone();
-            match std::thread::Builder::new()
-                .spawn(move || snapshot(&path, &db, &server, &remote).map_err(|e| e.to_string()))
-            {
+            match std::thread::Builder::new().spawn(move || {
+                snapshot(&path, &db, &server, &remote, compare).map_err(|e| e.to_string())
+            }) {
                 Ok(job) => self.loading = Some(job),
                 Err(e) => {
                     self.warning = Some(e.to_string());
@@ -326,8 +373,10 @@ impl Project {
             &self.database,
             &self.server,
             &self.monitor.remote,
+            false,
         ) {
-            Ok((entries, branches)) => {
+            Ok((entries, branches, graph)) => {
+                self.graph = graph;
                 self.branches = branches;
                 self.catalog.replace(entries);
                 self.warning = None;
@@ -542,8 +591,13 @@ impl Workspace {
             return Ok(i);
         }
         let database = self.profile.home.join("trama.db");
-        let (entries, branches) =
-            snapshot(&path, &database, &self.profile.server, &Default::default())?;
+        let (entries, branches, graph) = snapshot(
+            &path,
+            &database,
+            &self.profile.server,
+            &Default::default(),
+            false,
+        )?;
         let mut catalog = Catalog {
             entries,
             ..Default::default()
@@ -588,6 +642,7 @@ impl Workspace {
             base: crate::base::Monitor::load(&path, &database)?,
             path,
             catalog,
+            graph,
             files: Default::default(),
             branches,
             database,
@@ -623,6 +678,7 @@ impl Workspace {
         session: Option<crate::sessions::Session>,
     ) -> usize {
         let catalog = Catalog::default();
+        let graph = Graph::default();
         let branches = Default::default();
         let database = self.profile.home.join("trama.db");
         let index = self.tabs.len();
@@ -633,6 +689,7 @@ impl Workspace {
             base: Default::default(),
             path,
             catalog,
+            graph,
             files: Default::default(),
             branches,
             database,
@@ -737,5 +794,74 @@ fn branch_files() -> Result<()> {
         );
         tab.files.activate(false)?;
     }
+    Ok(())
+}
+
+#[test]
+fn graph_associations_by_key() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let project = tmp.path().join("project");
+    let archive = tmp.path().join("archive");
+    let copy = tmp.path().join("copy");
+    let active = "openspec/changes/new";
+    let archived = "openspec/changes/archive/2026-01-01-blue";
+    let external = project.join("openspec/specs/blue");
+    std::fs::create_dir_all(&external)?;
+    std::fs::write(external.join("spec.md"), "blue")?;
+    std::fs::create_dir_all(archive.join(archived))?;
+    for root in [&project, &copy] {
+        std::fs::create_dir_all(root.join(active))?;
+    }
+    let mut profile = Profile::open(&tmp.path().join("data"))?;
+    let associate = |profile: &mut Profile, name: &str, origin: &str, root: &Path| {
+        profile.transaction(|tx| {
+            tx.execute(
+                "INSERT INTO branches (name,project,origin,folder) VALUES (?,?,?,?)",
+                [Some(name), project.to_str(), Some(origin), root.to_str()],
+            )?;
+            Ok(())
+        })
+    };
+    associate(&mut profile, "spec/old", "changes/blue", &archive)?;
+    let mut app = Workspace::new(profile, project.clone())?;
+    app.open(project.clone())?;
+    let mut tab = app.tabs[0].borrow_mut();
+    assert_eq!(tab.catalog.entries.len(), 3);
+    assert_eq!(tab.graph.len(), 1);
+    assert_eq!(tab.graph[&project.join(archived)].name, "spec/old");
+    associate(&mut app.profile, "spec/new", "changes/new", &copy)?;
+    tab.reload();
+    assert_eq!(tab.catalog.entries.len(), 3);
+    assert_eq!(tab.graph[&project.join(active)].name, "spec/new");
+    assert!(!tab.graph.contains_key(&external));
+    Ok(())
+}
+
+#[test]
+fn graph_discards_previous_base() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let path = tmp.path().join("project");
+    std::fs::create_dir_all(path.join("openspec/changes/a"))?;
+    let mut app = Workspace::new(Profile::open(&tmp.path().join("data"))?, path.clone())?;
+    app.open(path.clone())?;
+    let mut tab = app.tabs[0].borrow_mut();
+    let key = tab.catalog.current().unwrap().key.clone();
+    let node = |integrated| Node {
+        name: "spec/a".into(),
+        source: "main".into(),
+        origin: crate::branch_graph::Origin::Unknown,
+        integrated: Some(integrated),
+    };
+    let old = (
+        catalog::scan(&path)?,
+        HashMap::new(),
+        Graph::from([(key.clone(), node(true))]),
+    );
+    tab.loading = Some(std::thread::spawn(move || Ok(old)));
+    tab.invalidate_graph();
+    tab.graph.insert(key.clone(), node(false));
+    tab.next_scan = Instant::now() + Duration::from_secs(60);
+    tab.poll_snapshot(true);
+    assert_eq!(tab.graph[&key].integrated, Some(false));
     Ok(())
 }

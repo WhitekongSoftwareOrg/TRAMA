@@ -1,5 +1,6 @@
 //! Ventana en evaluación. Comparte proyectos, catálogo, perfil y sesiones con Ratatui.
 mod catalog;
+mod graph;
 mod icons;
 mod shortcuts;
 use icons::hero;
@@ -223,7 +224,8 @@ impl Desktop {
                         }
                         if let Some(i) = this.current {
                             let mut p = this.workspace.tabs[i].borrow_mut();
-                            changed |= p.poll_catalog();
+                            p.monitor.tree_visible |= !p.graph.is_empty();
+                            changed |= p.poll_snapshot(true);
                             if let Some(documents::Dialog::Progress(view)) = &mut this.dialog {
                                 p.monitor.tree_visible = true;
                                 if changed {
@@ -1043,11 +1045,11 @@ impl Desktop {
         );
         let mut list = col()
             .id(("catalog", i))
+            .role(Role::List)
             .flex_1()
             .min_h_0()
             .bg(rgb(PANEL))
             .p_2()
-            .gap_1()
             .overflow_y_scroll();
         let mut map = self.activity.borrow_mut();
         map.layout(c, 14, 5);
@@ -1090,25 +1092,44 @@ impl Desktop {
             }
             grid = grid.child(line)
         }
-        for pos in c.page() {
+        for segment in graph::page(c, &project.graph) {
+            let pos = segment.pos;
             let entry = &c.entries[c.visible[pos]];
+            let status = project.entry_status(entry);
+            let description = segment.label(project.english, project.graph.get(&entry.key));
             list = list.child(
-                col()
+                div()
+                    .flex()
+                    .flex_row()
                     .id(("entry", pos))
+                    .role(Role::ListItem)
+                    .aria_selected(c.selected == pos && c.pinned.is_none())
+                    .aria_label(format!("{}, {status}, {description}", entry.title))
                     .cursor_pointer()
                     .flex_shrink_0()
-                    .p_3()
                     .rounded_md()
-                    .gap_1()
+                    .when(c.selected == pos && c.pinned.is_none(), |s| {
+                        s.aria_active_descendant()
+                    })
                     .when(c.selected == pos, |s| s.bg(self.selection()))
                     .hover(|s| s.bg(rgb(EDGE)))
+                    .child(segment.margin())
                     .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(entry.title.clone()),
+                        col()
+                            .flex_1()
+                            .min_w_0()
+                            .py_3()
+                            .pr_3()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .line_height(rems(1.25))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(entry.title.clone()),
+                            )
+                            .child(kicker(status)),
                     )
-                    .child(kicker(project.entry_status(entry)))
                     .on_click(cx.listener(move |this, _, w, cx| {
                         this.workspace.tabs[i].borrow_mut().catalog.select(pos);
                         this.desk.show_side = false;
