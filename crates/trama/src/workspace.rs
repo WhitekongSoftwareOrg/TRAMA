@@ -56,15 +56,17 @@ fn snapshot(
     for branch in managed {
         let agent = agents.get(branch.key().to_string_lossy().as_ref()).copied();
         let root = &branch.root;
-        let mut entry = match branch.assigned() {
-            Ok(Some(mut item)) => {
+        let (mut entry, specs) = match branch.catalog_entries() {
+            Ok((Some(mut item), specs)) => {
                 item.key = path.join(item.key.strip_prefix(root)?);
                 if branch.origin.starts_with("changes/") && item.kind == catalog::Kind::Archive {
                     entries.retain(|e| e.key != path.join("openspec").join(&branch.origin));
                 }
-                item
+                (item, specs)
             }
-            Ok(None) if branch.origin.is_empty() && agent.is_none() && !planning.contains(root) => {
+            Ok((None, _))
+                if branch.origin.is_empty() && agent.is_none() && !planning.contains(root) =>
+            {
                 continue;
             }
             _ => {
@@ -72,10 +74,13 @@ fn snapshot(
                     .origin
                     .split_once('/')
                     .map_or(&*branch.name, |(_, n)| n);
-                catalog::Entry::new(
-                    path.join("openspec").join(branch.key()),
-                    catalog::Kind::Draft,
-                    name.to_owned(),
+                (
+                    catalog::Entry::new(
+                        path.join("openspec").join(branch.key()),
+                        catalog::Kind::Draft,
+                        name.to_owned(),
+                        vec![],
+                    ),
                     vec![],
                 )
             }
@@ -89,9 +94,28 @@ fn snapshot(
                 .unwrap_or_default();
         }
         if entry.kind != catalog::Kind::Spec {
-            remote.describe(&branch, trama_core::git::short(&base), &mut entry);
+            remote.describe(
+                &branch,
+                trama_core::git::short(&base),
+                &mut entry,
+                path,
+                database,
+            );
             if entry.kind == catalog::Kind::Archive {
                 entry.publication = catalog::Publication::Unknown;
+                // Una capacidad aún sin integrar pertenece a la copia que la cerró.
+                // No ocultar la versión de la base ni importar otras capacidades de la rama.
+                if !entries.iter().any(|e| e.key == entry.key) {
+                    for mut spec in specs {
+                        spec.key = path
+                            .join("openspec")
+                            .join(branch.key())
+                            .join(spec.key.strip_prefix(root.join("openspec"))?);
+                        spec.git = entry.git.clone();
+                        branches.insert(spec.key.clone(), root.clone());
+                        entries.push(spec);
+                    }
+                }
             }
         }
         branches.insert(entry.key.clone(), root.clone());
@@ -253,14 +277,17 @@ impl Project {
                 .unwrap()
                 .join()
                 .unwrap_or_else(|_| Err("OpenSpec".into()));
+            self.reload();
             self.outcome = Some(match result {
-                Ok(path) => format!("{} · {}", self.tr("Archivado", "Archived"), path.display()),
+                Ok(path) => {
+                    self.show_completed(&path);
+                    format!("{} · {}", self.tr("Archivado", "Archived"), path.display())
+                }
                 Err(error) => format!(
                     "{} · {error}",
                     self.tr("No se pudo completar", "Could not complete")
                 ),
             });
-            self.reload();
             return true;
         }
         if self
@@ -314,6 +341,22 @@ impl Project {
             }
         }
         false
+    }
+
+    fn show_completed(&mut self, archive: &Path) {
+        let Some(key) = self
+            .catalog
+            .entries
+            .iter()
+            .find(|e| e.archives.iter().any(|path| path == archive))
+            .map(|e| e.key.clone())
+        else {
+            return;
+        };
+        self.catalog.search(Filter::Specs, String::new());
+        if let Some(index) = self.catalog.position(&key) {
+            self.catalog.select(index);
+        }
     }
 
     pub fn editor_root(&self) -> &Path {
@@ -397,10 +440,14 @@ impl Project {
             fields.push(self.tr("Por subir", "Pending push").into())
         }
         fields.push(
-            match info.integrated {
-                Some(true) => self.tr("Integrada", "Integrated"),
-                Some(false) => self.tr("Sin integrar", "Not integrated"),
-                None => self.tr("Sin verificar", "Unverified"),
+            if info.local_merged {
+                self.tr("Integrada localmente", "Merged locally")
+            } else {
+                match info.integrated {
+                    Some(true) => self.tr("Integrada", "Integrated"),
+                    Some(false) => self.tr("Sin integrar", "Not integrated"),
+                    None => self.tr("Sin verificar", "Unverified"),
+                }
             }
             .into(),
         );
@@ -440,7 +487,21 @@ impl Project {
     pub fn entry_status(&self, entry: &catalog::Entry) -> String {
         let (done, total) = entry.tasks();
         let state = self.state_label(entry);
-        if total > 0 {
+        if entry.kind == catalog::Kind::Spec {
+            let mut label = state.to_owned();
+            if let Some(info) = &entry.git {
+                label.push_str(&format!(" · {}", info.name));
+            }
+            let needle = self.catalog.query.trim().to_lowercase();
+            if !needle.is_empty()
+                && let Some(name) = entry
+                    .change_names()
+                    .find(|name| name.to_lowercase().contains(&needle))
+            {
+                label.push_str(&format!(" · {name}"));
+            }
+            label
+        } else if total > 0 {
             format!("{state}  {done}/{total}")
         } else {
             state.into()
@@ -453,6 +514,9 @@ impl Project {
             _ if entry.agent == catalog::AgentState::Working => self.tr("En curso", "In progress"),
             _ if entry.agent == catalog::AgentState::Waiting => {
                 self.tr("Espera respuesta", "Awaiting input")
+            }
+            Kind::Change | Kind::Archive if entry.git.as_ref().is_some_and(|g| g.local_merged) => {
+                self.tr("Integrada", "Integrated")
             }
             Kind::Draft => self.tr("Borrador", "Draft"),
             Kind::Archive => self.tr("Hecha", "Done"),
@@ -793,6 +857,62 @@ fn branch_files() -> Result<()> {
                 .any(|(path, _)| path.ends_with("changes"))
         );
         tab.files.activate(false)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn completed_specs_follow_the_archive() -> Result<()> {
+    for managed in [false, true] {
+        let tmp = tempfile::tempdir()?;
+        let project = tmp.path().join("original");
+        let copy = tmp.path().join("copy");
+        let root = if managed { &copy } else { &project };
+        let mut profile = Profile::open(&tmp.path().join("data"))?;
+        let base = project.join("openspec/specs/informes");
+        std::fs::create_dir_all(&base)?;
+        std::fs::write(base.join("spec.md"), "Anterior")?;
+        if managed {
+            profile.transaction(|tx| {
+                tx.execute("INSERT INTO branches (name,project,origin,folder) VALUES ('spec/test',?,'changes/exportar',?)",[project.to_str(),copy.to_str()])?;
+                Ok(())
+            })?;
+        }
+        let archive = root.join("openspec/changes/archive/2026-12-18-exportar");
+        for name in ["datos/lista", "informes", "ajena"] {
+            let path = root.join("openspec/specs").join(name);
+            std::fs::create_dir_all(&path)?;
+            std::fs::write(path.join("spec.md"), "Actual")?;
+            if name != "ajena" {
+                let delta = archive.join("specs").join(name);
+                std::fs::create_dir_all(&delta)?;
+                std::fs::write(delta.join("spec.md"), "Delta")?;
+            }
+        }
+        std::fs::write(archive.join("tasks.md"), "- [x] Listo")?;
+        let mut app = Workspace::new(profile, project.clone())?;
+        app.open(project.clone())?;
+        let mut tab = app.tabs[0].borrow_mut();
+        tab.catalog.search(Filter::Changes, "sin resultados".into());
+        tab.show_completed(&archive);
+        assert_eq!(tab.catalog.filter, Filter::Specs);
+        assert_eq!(tab.editor_root(), root);
+        assert_eq!(tab.catalog.read().unwrap().text, "Actual");
+        tab.reload();
+        tab.catalog.search(Filter::Specs, "EXPORTAR".into());
+        assert_eq!(tab.catalog.visible.len(), 2);
+        for &i in &tab.catalog.visible {
+            let e = &tab.catalog.entries[i];
+            assert_eq!(e.kind, catalog::Kind::Spec);
+            assert!(tab.entry_status(e).contains("exportar"));
+            assert_eq!(e.documents[0].text, "Actual");
+        }
+        if managed {
+            tab.catalog.search(Filter::Specs, "ajena".into());
+            assert!(tab.catalog.visible.is_empty());
+            tab.catalog.search(Filter::Specs, "Anterior".into());
+            assert_eq!(tab.editor_root(), project);
+        }
     }
     Ok(())
 }

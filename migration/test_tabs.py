@@ -209,13 +209,13 @@ class Tabs(unittest.TestCase):
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
 
-        def expect(text):
+        def expect(text, *also):
             output = bytearray()
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline and child.poll() is None:
                 if select.select([master], [], [], .1)[0]:
                     output.extend(os.read(master, 65536))
-                if text in output:
+                if text in output and all(item in output for item in also):
                     return
             self.fail(output[:500])
 
@@ -558,14 +558,12 @@ class Tabs(unittest.TestCase):
         self.assertFalse((isolated / "openspec/specs/datos").exists())
         delta.write_text(valid)
         os.write(master, b"\x0b\x0b")
-        expect(b"Archivado")
+        expect(b"Archivado", b"datos/lista", b"Vigente")
         self.assertFalse(folder.exists())
         self.assertEqual(len(list((folder.parent / "archive").glob("*-exportar"))), 1)
         self.assertIn("JSON", current.read_text())
         self.assertIn("Histórico", current.read_text())
         self.assertTrue((isolated / "openspec/specs/datos/lista/spec.md").is_file())
-        os.write(master, b"\t")
-        expect(b"datos/lista")
         os.write(master, b"\x1b[21~")
         self.assertEqual(child.wait(timeout=5), 0)
 

@@ -53,13 +53,26 @@ impl Branch {
         Path::new("branch").join(&self.name)
     }
     pub fn assigned(&self) -> Result<Option<Entry>> {
-        let mut entries = self.candidates()?;
+        self.catalog_entries().map(|(entry, _)| entry)
+    }
+    pub fn catalog_entries(&self) -> Result<(Option<Entry>, Vec<Entry>)> {
+        let mut specs = vec![];
+        let mut entries = self.collect_candidates(&mut specs)?;
         if entries.len() > 1 {
             return Err(format!("OpenSpec · {}", self.name).into());
         }
-        Ok(entries.pop())
+        let entry = entries.pop();
+        specs.retain(|spec| {
+            entry
+                .as_ref()
+                .is_some_and(|e| e.kind == Kind::Archive && spec.archives.contains(&e.key))
+        });
+        Ok((entry, specs))
     }
     pub fn candidates(&self) -> Result<Vec<Entry>> {
+        self.collect_candidates(&mut vec![])
+    }
+    fn collect_candidates(&self, specs: &mut Vec<Entry>) -> Result<Vec<Entry>> {
         let base = self.root.join("openspec");
         if base.is_symlink() || base.join("changes").is_symlink() {
             return Err("OpenSpec".into());
@@ -67,7 +80,10 @@ impl Branch {
         if let Some(entry) = catalog::active_copy(&self.root, Path::new(&self.origin))? {
             return Ok(vec![entry]);
         }
-        let contents = catalog::scan(&self.root)?;
+        let (current, contents): (Vec<_>, Vec<_>) = catalog::scan(&self.root)?
+            .into_iter()
+            .partition(|e| e.kind == Kind::Spec);
+        *specs = current;
         if let Some(title) = self.origin.strip_prefix("changes/") {
             return Ok(contents
                 .into_iter()
@@ -77,9 +93,6 @@ impl Branch {
         let mut candidates: Vec<_> = contents
             .into_iter()
             .filter(|e| {
-                if !matches!(e.kind, Kind::Change | Kind::Archive) {
-                    return e.kind == Kind::Spec && e.key == base.join(&self.origin);
-                }
                 let Ok(key) = e.key.strip_prefix(&base) else {
                     return false;
                 };
@@ -91,8 +104,10 @@ impl Branch {
                 })
             })
             .collect();
-        if candidates.iter().any(|e| e.kind != Kind::Spec) {
-            candidates.retain(|e| e.kind != Kind::Spec);
+        if candidates.is_empty()
+            && let Some(i) = specs.iter().position(|e| e.key == base.join(&self.origin))
+        {
+            candidates.push(specs.swap_remove(i));
         }
         Ok(candidates)
     }
@@ -132,4 +147,13 @@ fn assigned_ignores_existing_archives_in_both_formats() -> Result<()> {
     std::fs::create_dir(changes.join("otra"))?;
     assert!(branch.assigned().is_err());
     Ok(())
+}
+
+pub fn local_base(reference: &str) -> Option<&str> {
+    let name = if let Some(remote) = reference.strip_prefix("refs/remotes/") {
+        remote.split_once('/')?.1
+    } else {
+        reference.strip_prefix("refs/heads/").unwrap_or(reference)
+    };
+    (!name.is_empty() && name != "HEAD" && !name.starts_with('-')).then_some(name)
 }

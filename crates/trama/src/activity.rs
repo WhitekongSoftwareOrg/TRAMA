@@ -222,7 +222,6 @@ pub struct Progress {
     pub lines: Vec<String>,
     pub links: Vec<(usize, usize)>,
     pub selected: usize,
-    pub pr: bool,
     key: std::path::PathBuf,
 }
 impl Progress {
@@ -273,9 +272,8 @@ impl Progress {
         let unknown = tr("Sin verificar", "Unverified");
         let mut target = String::new();
         let mut publication = unknown;
-        let mut pr = String::from("○  Pull request");
+        let mut pr = None;
         let mut integrated = unknown;
-        self.pr = e.publication == trama_core::catalog::Publication::Pr;
         if let Some(g) = &e.git {
             lines.push(format!(
                 "✓  {} · {} ← {}",
@@ -296,22 +294,27 @@ impl Progress {
             };
             target = g.target.clone();
             if let Some((number, conflict)) = g.review {
-                pr = format!(
+                pr = Some(format!(
                     "✓  Pull request #{number} {}",
                     if conflict {
                         tr("Conflicto", "Conflict")
                     } else {
                         ""
                     }
-                )
-            } else if self.pr {
-                pr = tr("P  Crear pull request", "P  Create pull request").into()
+                ))
             }
-            integrated = match g.integrated {
-                Some(true) => tr("✓  Integrada", "✓  Integrated"),
-                Some(false) => tr("○  Sin integrar", "○  Not integrated"),
-                None => unknown,
-            };
+            if g.local_merged {
+                target = crate::branches::local_base(&g.source)
+                    .unwrap_or(&g.source)
+                    .to_owned();
+                integrated = tr("✓  Integrada localmente", "✓  Merged locally");
+            } else {
+                integrated = match g.integrated {
+                    Some(true) => tr("✓  Integrada", "✓  Integrated"),
+                    Some(false) => tr("○  Sin integrar", "○  Not integrated"),
+                    None => unknown,
+                };
+            }
         } else {
             lines.push(tr("○  Sin rama propia", "○  No dedicated branch").into())
         }
@@ -333,7 +336,7 @@ impl Progress {
             "│  {} · {publication}",
             tr("Publicación", "Publication")
         ));
-        lines.push(pr);
+        lines.extend(pr);
         lines.push(format!("└  {integrated} · {target}"));
         lines.push(if let Some(percent) = (done * 100).checked_div(total) {
             format!(

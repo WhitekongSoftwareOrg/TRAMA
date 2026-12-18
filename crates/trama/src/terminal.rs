@@ -1059,14 +1059,6 @@ render(frame);
                     KeyCode::PageUp => view.step(-10),
                     KeyCode::PageDown => view.step(10),
                     KeyCode::Enter => view.jump(),
-                    KeyCode::Char('p') if view.pr => {
-                        let mut tab = app.tabs[current - 1].borrow_mut();
-                        match crate::publication::Panel::new(&tab, true) {
-                            Ok(panel) => publication = Some(panel),
-                            Err(e) => tab.outcome = Some(e.to_string()),
-                        }
-                        progress = None
-                    }
                     _ => (),
                 },
                 Event::Mouse(m) => match m.kind {

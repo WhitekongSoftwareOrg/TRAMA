@@ -184,3 +184,35 @@ pub fn line(screen: &vt100::Screen, row: u16) -> gpui_kit::StyledText {
     }
     StyledText::new(text).with_highlights(runs)
 }
+
+pub(super) fn grid_size(
+    width: f32,
+    height: f32,
+    advance: f32,
+    line_height: f32,
+) -> Option<(u16, u16)> {
+    let rows = (height / line_height) as u16;
+    let cols = (width / advance) as u16;
+    (rows > 0 && cols > 0).then_some((rows.min(60), cols.min(350)))
+}
+
+#[cfg(test)]
+mod grid_tests {
+    use super::grid_size;
+
+    #[test]
+    fn only_complete_cells_fit_above_the_status_bar() {
+        assert_eq!(grid_size(801., 540., 8., 18.), Some((30, 100)));
+        assert_eq!(grid_size(799., 539., 8., 18.), Some((29, 99)));
+        // La barra de sesiones ocupa 39 píxeles.
+        assert_eq!(grid_size(801., 540. - 39., 8., 18.), Some((27, 100)));
+        assert_eq!(grid_size(801., 501., 9.5, 22.), Some((22, 84)));
+    }
+
+    #[test]
+    fn tiny_panels_do_not_force_three_rows_or_send_zero_sizes() {
+        assert_eq!(grid_size(200., 35., 8., 18.), Some((1, 25)));
+        assert_eq!(grid_size(200., 17., 8., 18.), None);
+        assert_eq!(grid_size(0., 180., 8., 18.), None);
+    }
+}

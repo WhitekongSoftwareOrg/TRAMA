@@ -271,7 +271,7 @@ impl Desktop {
                         KitTab::new()
                             .label(match g {
                                 Group::Push => p.tr("Por subir", "To push"),
-                                Group::Pr => p.tr("Crear PR", "Create PR"),
+                                Group::Pr => p.tr("Sin PR", "No PR"),
                                 _ => g.label(p.english),
                             })
                             .cursor_pointer()
@@ -331,5 +331,92 @@ impl Desktop {
             .border_color(rgb(EDGE))
             .child(bar.h(px(40.)))
             .child(tools)
+    }
+}
+
+impl Desktop {
+    pub(super) fn validate_button(
+        &self,
+        p: &crate::workspace::Project,
+        e: &trama_core::catalog::Entry,
+        id: impl Into<ElementId>,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> Option<Button> {
+        use crate::integration::{Request, complete};
+        let request = Request::new(p, e)?;
+        let target = request.target();
+        let merged = e.git.as_ref()?.local_merged;
+        let label = if merged {
+            p.tr("Integrada", "Integrated")
+        } else {
+            p.tr("Validar", "Validate")
+        };
+        let tip = if merged {
+            format!(
+                "{} {target}",
+                p.tr("Ya integrada en", "Already merged into")
+            )
+        } else if !complete(e) {
+            format!(
+                "{} {target}",
+                p.tr(
+                    "Completa todas las tareas para validar y fusionar en",
+                    "Complete all tasks to validate and merge into"
+                )
+            )
+        } else {
+            format!(
+                "{} {target}",
+                p.tr(
+                    "Validar y fusionar con Git en",
+                    "Validate and merge with Git into"
+                )
+            )
+        };
+        let key = e.key.clone();
+        let enabled = !merged && complete(e);
+        let button = action_button(id)
+            .small()
+            .icon(hero("check-circle"))
+            .when(compact, |b| b.ghost().compact())
+            .when(!compact, |b| b.label(label).outline())
+            .accessibility_label(tip.clone())
+            .tooltip(tip)
+            .disabled(!enabled);
+        Some(button.on_click(cx.listener(move |this, _, w, cx| {
+            cx.stop_propagation();
+            let Some(i) = this.current else { return };
+            let p = this.workspace.tabs[i].borrow();
+            let Some(pos) = p.catalog.position(&key) else {
+                return;
+            };
+            let entry = &p.catalog.entries[p.catalog.visible[pos]];
+            if !enabled || !complete(entry) || Request::new(&p, entry).as_ref() != Some(&request) {
+                return;
+            }
+            let blocked = p.closing.is_some()
+                || p.branches
+                    .get(&key)
+                    .and_then(|root| this.desk.items.get(&(p.id.clone(), root.clone())))
+                    .is_some_and(|d| d.has_drafts(cx) || d.applying);
+            let dialog = if blocked {
+                let message = p.tr(
+                    "Guarda los borradores y espera a que terminen las operaciones en curso.",
+                    "Save drafts and wait for ongoing operations to finish.",
+                );
+                documents::Dialog::MergeError(message.into())
+            } else {
+                documents::Dialog::Merging(request.clone().start())
+            };
+            drop(p);
+            this.select_entry(i, pos, w, cx);
+            this.notice.clear();
+            this.dialog = Some(dialog);
+            // Bind the terminal to the clicked specification before opening an agent.
+            this.prepare(i, w, cx);
+            this.focus.focus(w, cx);
+            cx.notify()
+        })))
     }
 }

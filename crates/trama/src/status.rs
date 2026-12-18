@@ -251,7 +251,14 @@ impl Remote {
                     && git::ancestor(&branch.root, merge, target) == Some(true)
             })
     }
-    pub fn describe(&self, branch: &Branch, base: &str, entry: &mut trama_core::catalog::Entry) {
+    pub fn describe(
+        &self,
+        branch: &Branch,
+        base: &str,
+        entry: &mut trama_core::catalog::Entry,
+        project: &Path,
+        database: &Path,
+    ) {
         let info = entry.git.insert(trama_core::catalog::GitInfo {
             name: branch.name.clone(),
             source: branch.source.clone(),
@@ -259,14 +266,40 @@ impl Remote {
                 .reviews
                 .get(&branch.name)
                 .and_then(|r| r.target.clone())
-                .unwrap_or_else(|| base.to_owned()),
+                .unwrap_or_else(|| {
+                    crate::branches::local_base(&branch.source)
+                        .unwrap_or(base)
+                        .to_owned()
+                }),
             synced: false,
             integrated: None,
+            local_merged: false,
             review: None,
         });
         let Some((head, dirty)) = git::local_state(&branch.root, &branch.name) else {
             return;
         };
+        if head != branch.base
+            && let Some(name) = crate::branches::local_base(&branch.source)
+        {
+            info.local_merged = git::git(&branch.root)
+                .args([
+                    "merge-base",
+                    "--is-ancestor",
+                    &head,
+                    &format!("refs/heads/{name}"),
+                ])
+                .output()
+                .is_ok_and(|out| out.status.success());
+        }
+        let dirty = if dirty && info.local_merged {
+            crate::differences::Context::from_paths(project, database, Some(&branch.root))
+                .and_then(|ctx| crate::differences::pending(&ctx.tree, Some(&ctx)))
+                .unwrap_or(true)
+        } else {
+            dirty
+        };
+        info.local_merged &= !dirty;
         if dirty {
             entry.publication = Publication::Push;
             info.integrated = Some(false)

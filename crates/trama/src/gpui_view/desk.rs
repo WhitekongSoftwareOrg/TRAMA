@@ -33,7 +33,7 @@ pub(super) struct Desk {
     tree: Option<crate::explorer::Explorer>,
     pub(super) update: Option<JoinHandle<(String, String, bool)>>,
     pub(super) due: Option<std::time::Instant>,
-    applying: bool,
+    pub(super) applying: bool,
     pub(super) branch: String,
     pub(super) status: String,
     review: bool,

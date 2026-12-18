@@ -322,3 +322,22 @@ impl View {
         }
     }
 }
+
+// Los archivos auxiliares que Trama instala en una copia aislada no forman
+// parte del cambio. Las modificaciones de archivos rastreados siempre cuentan.
+pub(crate) fn pending(root: &Path, ctx: Option<&Context>) -> Result<bool> {
+    let status = crate::base::run(
+        root,
+        &[
+            "status",
+            "--porcelain=v1",
+            "--no-renames",
+            "-z",
+            "-uall",
+            "--ignore-submodules=none",
+        ],
+    )?;
+    Ok(status.split_terminator('\0').any(|line| {
+        !line.starts_with("?? ") || ctx.is_none_or(|c| c.include(Path::new(&line[3..])))
+    }))
+}

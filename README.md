@@ -5,7 +5,7 @@
 <h1 align="center">Trama</h1>
 
 <p align="center">
-  <strong>De una idea a una pull request, desde la terminal.</strong><br>
+  <strong>De una idea a un cambio integrado con Git.</strong><br>
   Proyectos, especificaciones OpenSpec y agentes de IA en un mismo espacio de trabajo para Linux.
 </p>
 
@@ -34,7 +34,7 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 | OpenSpec | Leer requisitos, propuestas, diseños y tareas. Importar especificaciones, crear cambios y documentar con Codex lo que ya existe. |
 | Agentes | Elegir entre Codex, Claude Code, Pi, OpenCode y Google Antigravity. Desarrollar en paralelo, retomar conversaciones y abrir sesiones libres. |
 | Seguimiento | Ver tareas, porcentaje y mapa de actividad. Recibir avisos de preguntas, fin de turno y archivado. |
-| Git | Elegir rama de origen, aislar cambios en `worktrees`, consultar diferencias, subir ramas y abrir pull requests. |
+| Git | Elegir rama de origen, aislar cambios en `worktrees`, consultar diferencias, subir ramas y fusionarlas localmente. |
 | Entorno | Abrir una shell, explorar archivos, liberar puertos y detener contenedores Docker. |
 | Interfaz | Usar teclado y ratón, redimensionar paneles, cambiar tema, acento, idioma, fuente y tamaño. |
 
@@ -125,7 +125,7 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 | Consultar y liberar puertos | `ss` de iproute2. Para detener un proceso propio se necesita acceso a `/proc`, soporte de `pidfd` en Linux y permiso para enviar `SIGTERM`. |
 | Consultar y detener contenedores | CLI opcional de Docker con acceso al motor. La parada requiere permisos de consulta (`context`, `info`, `ps`, `inspect`) y de `docker stop`. |
 | Avisos del escritorio y sonido | `notify-send`, sonidos freedesktop y `pw-play` o `paplay` |
-| Crear solicitudes por API | `gh` para GitHub.com o `glab` para GitLab.com, con sesión iniciada |
+| Consultar solicitudes existentes en GitHub.com | `gh` con sesión iniciada |
 | Elegir fuente y tamaño en una ventana nueva | Foot en Wayland, Kitty, Ghostty o Alacritty |
 
 </details>
@@ -139,7 +139,7 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 3. **Escribe la propuesta.** Pulsa **N**, describe el objetivo y envíalo con **Ctrl+S** o **Ctrl+Intro**. Puedes pegar texto o imágenes con **Ctrl+V** y adjuntar documentos con **Ctrl+O**. Trama prepara los archivos de OpenSpec que falten y pide al agente que se limite a planificar.
 4. **Lee y ajusta.** Usa las pestañas de la especificación para editar Markdown y guarda con **Ctrl+S**.
 5. **Desarrolla.** Pulsa **D** para iniciar directamente la implementación. La confianza en la carpeta y los permisos de las herramientas dependen de la CLI. El agente recibe instrucciones para probar, actualizar las tareas, validar y archivar el cambio.
-6. **Revisa.** Abre **F8**, selecciona un archivo y comprueba el diff. **U** abre la revisión de subida. **P** prepara una pull request. Confirmar la publicación es una acción explícita.
+6. **Revisa y valida.** Comprueba las diferencias con **F8**. Cuando todas las tareas estén hechas y los cambios tengan commit, pulsa **Validar** en Actividad o en el panel de la especificación para fusionar la rama en su base local.
 
 > **Ejemplo de petición**
 >
@@ -210,12 +210,10 @@ Por ejemplo, si **Reservar butacas** y **Avisar de vacantes** ya están archivad
 
 1. **F8 · Rama completa.** Comprueba los archivos y el parche desde el inicio de la rama. Revisa también los requisitos y las pruebas. **Sin commit** acota la vista a los archivos pendientes.
 2. **Prueba la copia correcta.** **F5** abre la raíz del proyecto. Ejecuta `git worktree list` y entra con `cd` en la ruta de la rama que revisas. En Lumbre, simula dos reservas simultáneas, deja expirar el bloqueo y comprueba que la lista tiene prioridad.
-3. **P · Pull request.** Revisa los archivos, el título y la rama de destino. El destino sugerido puede ser la rama predeterminada del remoto. En el ejemplo, selecciona `develop`. Confirma **Subir y crear PR** o usa el formulario web disponible. Si Trama ya conoce una solicitud de esa rama en GitHub.com o GitLab.com, verás su enlace **PR #…** y se desactivará **P**. Con **U** puedes publicar solo la rama.
-4. **Merge en GitHub.** Abre la solicitud, revisa las comprobaciones y consigue las aprobaciones requeridas. Selecciona **Merge pull request** y confirma con **Confirm merge** si el repositorio admite ese método. Consulta las [opciones de fusión de GitHub](https://docs.github.com/es/pull-requests/collaborating-with-pull-requests/incorporating-changes-from-a-pull-request/merging-a-pull-request). Si otra propuesta cambió las mismas reglas, actualiza la rama y repite las pruebas antes de fusionar.
+3. **Valida la propuesta.** Comprueba que todas las tareas estén marcadas en `tasks.md` y guarda el trabajo en un commit. Pasa el ratón sobre el icono de verificación de **Actividad** para ver el destino. En este ejemplo, **Validar** ejecuta `git merge` en `develop`. También puedes pulsarlo en **Sigue la trama**.
+4. **Resuelve los conflictos si aparecen.** Trama muestra los archivos afectados y ofrece **Resolver con Codex** o con el agente configurado para conflictos en **F9**. El agente trabaja en la copia de la rama base y pide confirmación antes del commit.
 
-La lista de especificaciones distingue el estado de subida, la integración en `main` y la PR. **Sincronizada** indica que la rama coincide con su copia remota. **En main** indica que sus cambios ya están integrados.
-
-En una PR abierta, pulsa **Comprobar conflictos**. Git simula la fusión y muestra los archivos afectados sin iniciar un agente ni modificar tu copia de trabajo. Si elegiste OpenCode en **F9 → Agente para conflictos de Git** y hay conflictos, verás **Abrir con OpenCode**. Solo al pulsarlo se abre la conversación en la copia de la propuesta. OpenCode recibe la comparación y la instrucción de esperar tus indicaciones antes de modificar o publicar.
+**Integrada** indica que la rama base local contiene los commits de la propuesta. La validación no publica cambios. **U** permite subir la rama por separado.
 
 ## Resolver una incidencia
 
@@ -225,7 +223,7 @@ En la pestaña del proyecto, pulsa **Resolver incidencia** junto a **＋ Sesión
 2. Pulsa **Enviar a** junto al nombre del agente, **Ctrl+S** o **Ctrl+Intro**. **Esc** y **Cancelar** vuelven al proyecto sin enviar. Trama guarda las copias de los adjuntos fuera del repositorio y abre una pestaña independiente por informe. **F3** recupera la conversación activa.
 3. Revisa el diagnóstico. El agente recibe el encargo de contrastar las evidencias con los requisitos, los cambios activos, la configuración, el código y las pruebas. Si falta OpenSpec, puede continuar con los datos disponibles. Debe explicar la causa probable, indicar qué información falta y proponer una corrección con pasos para verificarla. Se le pide esperar instrucciones antes de intervenir. Siguen vigentes los permisos de **F9**.
 
-Puedes informar de un fallo sin seleccionar una especificación ni tener una PR. Usa **N** para crear una propuesta, **Ctrl+N** para elegir agente y carpeta en una sesión libre, y **Comprobar conflictos** para revisar la fusión de una PR en la copia de su propuesta.
+Puedes informar de un fallo sin seleccionar una especificación. Usa **N** para crear una propuesta o **Ctrl+N** para elegir agente y carpeta en una sesión libre.
 
 ### Filtrar Cambios por estado
 
@@ -233,7 +231,7 @@ Cada vez que entras en **Cambios**, **Todos** muestra los borradores y las propu
 
 - **Trabajando** muestra los cambios con un agente activo. Si Claude Code está editando *Reservar butacas*, también verás esa rama en **Pendientes de subir**.
 - **Pendientes de subir** incluye las ediciones locales y los commits que quedan por publicar. Una rama que solo está atrasada queda fuera.
-- **Por crear PR** muestra ramas sincronizadas con trabajo pendiente de integrar cuando el proveedor confirma que no tienen solicitud asociada. Si *Avisar de vacantes* cumple esas condiciones y *Validar entradas* ya tiene una PR abierta, solo aparece la primera. Una solicitud cerrada sin fusionar tampoco cuenta como ausencia.
+- **Sin PR** muestra ramas sincronizadas con trabajo pendiente de integrar cuando el proveedor confirma que no tienen solicitud asociada. Si *Avisar de vacantes* cumple esas condiciones y *Validar entradas* ya tiene una PR abierta, solo aparece la primera. Una solicitud cerrada sin fusionar tampoco cuenta como ausencia.
 
 Si falla la consulta al proveedor, puedes seguir leyendo todos los cambios en **Todos**.
 
@@ -269,7 +267,7 @@ La **campana 🔔** del pie muestra el número de sesiones pendientes y se vuelv
 
 **Cancelar** tiene el foco inicial. Pulsa **Esc** o elige **Cancelar** para salir sin borrar nada. Si confirmas con **Borrar**, Trama no puede deshacer la operación. Las demás copias, las ramas, las sesiones y el histórico se conservan.
 
-**Cerrar un cambio importado.** Si sincronizas una propuesta con 3/3 tareas marcadas, en **Cambios** aparecerá **En revisión**. Abre su detalle en una copia editable y pulsa **Marcar como completada**. Trama vuelve a leer las tareas, valida el cambio y ensaya la sincronización. Si todo encaja, OpenSpec incorpora los requisitos a **Vigentes** y archiva la propuesta. Desaparece de **Cambios** y puedes consultarla en **Todas** como **Hecha**. No hace falta una rama propia ni una sesión de agente. Si hay un conflicto, corrige el delta y vuelve a intentarlo.
+**Cerrar un cambio importado.** Si sincronizas una propuesta con 3/3 tareas marcadas, en **Cambios** aparecerá **En revisión**. Abre su detalle en una copia editable y pulsa **Marcar como completada**. Trama vuelve a leer las tareas, valida el cambio y ensaya la sincronización. Si todo encaja, OpenSpec incorpora los requisitos a **Vigentes** y archiva la propuesta. Trama abre **Vigentes** y selecciona la primera capacidad actualizada. Busca el nombre de la propuesta en esa pestaña para ver todas las capacidades que modificó. Si el cierre se hizo en una rama pendiente de integración, su versión aparece identificada con el nombre de la rama. La propuesta sale de **Cambios** y se conserva en **Todas** como **Hecha**. No hace falta una rama propia ni una sesión de agente. Si hay un conflicto, corrige el delta y vuelve a intentarlo.
 
 La detección de preguntas y actividad depende del texto visible en cada terminal. Los avisos de escritorio y sonido requieren las herramientas opcionales. El archivado se comprueba por separado y puede generar un sonido incluso después de salir de Trama.
 
@@ -293,10 +291,9 @@ Cada cambio tiene una rama `spec/<nombre>-<id>` o `spec/<id>` y su propio direct
 ![Visor de diferencias de Lumbre con la reserva temporal de una butaca](docs/diff.png)
 
 - **Rama completa** compara con el commit de partida. **Sin commit** compara con el último commit de la rama. Sin rama propia, el visor muestra los cambios de todo el proyecto.
-- En **Archivos**, selecciona **Rama** y pulsa el nombre de la rama al pie del árbol para sincronizar. Si quedan archivos por confirmar, revisa la subida antes de publicar. A la derecha tienes **Diferencias** y **PR**. Para sincronizar la base del proyecto, pulsa **↻** en la barra inferior.
-- **Pull request** permite revisar destino, título y descripción. Trama reutiliza una solicitud abierta equivalente o crea una mediante la CLI del proveedor. En proveedores compatibles también ofrece el formulario web. La fusión queda a cargo del equipo.
+- En **Archivos**, selecciona **Rama** y pulsa el nombre de la rama al pie del árbol para sincronizar. Si quedan archivos por confirmar, revisa la subida antes de publicar. A la derecha tienes **Diferencias** y **Validar**. Para sincronizar la base del proyecto, pulsa **↻** en la barra inferior.
 
-Consulta el [flujo de publicación y las limitaciones de cada proveedor](docs/manual.md#crear-ramas-y-pull-requests).
+Consulta [cómo validar una especificación y resolver conflictos](docs/manual.md#validar-y-fusionar-una-especificación).
 
 ## Archivos, servicios y aspecto
 
@@ -365,7 +362,7 @@ En el escritorio, consulta **Atajos** en la esquina inferior derecha. La referen
 | Ctrl+T / Ctrl+W | Abrir o cerrar pestaña | Ctrl+N | Nueva sesión libre |
 | Ctrl+Re Pág / Av Pág | Cambiar pestaña | Esc | Volver o cerrar un diálogo |
 | A / C / S | Añadir carpeta, clonar o ver sesiones recientes | R | Revisar el proyecto con Codex |
-| N / M / D | Crear, modificar o desarrollar | B / U / P | Crear rama, subir o abrir PR |
+| N / M / D | Crear, modificar o desarrollar | B / U | Crear rama o subirla |
 
 Para [pegar una captura en la terminal de un agente](docs/manual.md#pegar-contenido-y-adjuntar-archivos), pulsa **Ctrl+V**. Trama pega la ruta de una copia temporal que Codex reconoce como imagen.
 

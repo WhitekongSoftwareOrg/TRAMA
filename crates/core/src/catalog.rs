@@ -58,13 +58,14 @@ pub struct Document {
     pub revision: Option<String>,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct GitInfo {
     pub source: String,
     pub target: String,
     pub name: String,
     pub synced: bool,
     pub integrated: Option<bool>,
+    pub local_merged: bool,
     pub review: Option<(u64, bool)>,
 }
 #[derive(PartialEq, Eq)]
@@ -73,6 +74,7 @@ pub struct Entry {
     pub key: PathBuf,
     pub title: String,
     pub documents: Vec<Document>,
+    pub archives: Vec<PathBuf>,
     tasks: (usize, usize),
     pub agent: AgentState,
     pub publication: Publication,
@@ -100,11 +102,17 @@ impl Entry {
             kind,
             title,
             documents,
+            archives: Vec::new(),
             tasks,
             agent: AgentState::Idle,
             publication: Publication::Unknown,
             git: None,
         }
+    }
+    pub fn change_names(&self) -> impl Iterator<Item = &str> {
+        self.archives
+            .iter()
+            .filter_map(|path| path.file_name()?.to_str().map(archive_title))
     }
     pub fn tasks(&self) -> (usize, usize) {
         self.tasks
@@ -277,6 +285,19 @@ pub fn scan(project: &Path) -> io::Result<Vec<Entry>> {
             }
         }
     }
+    // El nombre de la propuesta puede diferir de todas sus capacidades.
+    let mut changes = std::collections::HashMap::<PathBuf, Vec<PathBuf>>::new();
+    for archive in entries.iter().filter(|e| e.kind == Kind::Archive) {
+        let deltas = archive.key.join("specs");
+        for doc in &archive.documents {
+            if let Ok(relative) = doc.path.strip_prefix(&deltas) {
+                changes
+                    .entry(relative.to_owned())
+                    .or_default()
+                    .push(archive.key.clone());
+            }
+        }
+    }
     let base = root.join("specs");
     let mut docs = Vec::new();
     specs(&base, &mut docs)?;
@@ -287,7 +308,12 @@ pub fn scan(project: &Path) -> io::Result<Vec<Entry>> {
             .unwrap()
             .to_string_lossy()
             .into_owned();
-        entries.push(Entry::new(key, Kind::Spec, title, vec![doc]));
+        let archives = changes
+            .remove(doc.path.strip_prefix(&base).unwrap())
+            .unwrap_or_default();
+        let mut spec = Entry::new(key, Kind::Spec, title, vec![doc]);
+        spec.archives = archives;
+        entries.push(spec);
     }
     Ok(entries)
 }
@@ -417,7 +443,11 @@ impl Catalog {
             {
                 continue;
             }
-            if e.title.to_lowercase().contains(&needle) {
+            if e.title.to_lowercase().contains(&needle)
+                || (filter == Filter::Specs
+                    && e.change_names()
+                        .any(|name| name.to_lowercase().contains(&needle)))
+            {
                 names.push(i)
             } else if e
                 .documents

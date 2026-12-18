@@ -15,6 +15,8 @@ mod folders;
 #[cfg(feature = "gpui")]
 mod gpui_view;
 mod history;
+#[cfg(feature = "gpui")]
+mod integration;
 mod inventory;
 mod jobs;
 mod mux;

@@ -348,26 +348,23 @@ impl Desktop {
                         cx.notify()
                     })),
             );
-        for (key, label, icon) in [
-            (
-                "diff",
-                p.tr("Diferencias", "Differences"),
-                "arrows-right-left",
-            ),
-            ("pr", "PR", "share"),
-        ] {
-            footer = footer.child(
-                action_button(key)
-                    .small()
-                    .compact()
-                    .ghost()
-                    .icon(hero(icon))
-                    .tooltip(label)
-                    .accessibility_label(label)
-                    .on_click(cx.listener(move |this, _, w, cx| this.document_action(key, w, cx))),
-            );
-        }
-        footer
+        let diff = p.tr("Diferencias", "Differences");
+        footer = footer.child(
+            action_button("diff")
+                .small()
+                .compact()
+                .ghost()
+                .icon(hero("arrows-right-left"))
+                .tooltip(diff)
+                .accessibility_label(diff)
+                .on_click(cx.listener(|this, _, w, cx| this.document_action("diff", w, cx))),
+        );
+        footer.when_some(
+            p.catalog
+                .current()
+                .and_then(|e| self.validate_button(p, e, "validate-footer", true, cx)),
+            |s, b| s.child(b),
+        )
     }
     pub(super) fn open_entry(
         &mut self,

@@ -28,6 +28,9 @@ pub(super) enum Dialog {
         field: Entity<TextareaState>,
         asking: bool,
     },
+    Merging(crate::integration::Job),
+    MergeError(String),
+    Conflicts(Box<crate::integration::Conflict>),
     DeleteBlocked(String),
     Deleting(std::thread::JoinHandle<std::result::Result<String, String>>),
     Delete {
@@ -241,15 +244,11 @@ impl Desktop {
                 }
                 Err(e) => self.notice = e.to_string(),
             },
-            "publish" | "pr" => match crate::publication::Panel::new(&p, key == "pr") {
+            "publish" => match crate::publication::Panel::new(&p, false) {
                 Ok(panel) => {
                     self.dialog = Some(Dialog::Publication(Box::new(panel)));
                     self.focus.focus(w, cx);
-                    w.set_window_title(if key == "pr" {
-                        "PR"
-                    } else {
-                        p.tr("Revisar subida", "Review push")
-                    })
+                    w.set_window_title(p.tr("Revisar subida", "Review push"))
                 }
                 Err(e) => self.notice = e.to_string(),
             },
@@ -369,7 +368,6 @@ impl Desktop {
                     "pageup" => view.step(-10),
                     "pagedown" => view.step(10),
                     "enter" => view.jump(),
-                    "p" if view.pr => self.document_action("pr", w, cx),
                     _ => (),
                 }
                 cx.notify();
@@ -701,7 +699,32 @@ impl Desktop {
                     return false;
                 }
             }
-            Dialog::Deleting(_) => false,
+            Dialog::Merging(_) | Dialog::Deleting(_) => false,
+            Dialog::MergeError(_) => matches!(k, "escape" | "enter"),
+            Dialog::Conflicts(conflict) => match k {
+                "escape" => true,
+                "resolve" => {
+                    let p = self.workspace.tabs[self.current.unwrap()].borrow();
+                    let tool = self.saved.agents.selected[3];
+                    match conflict
+                        .assist(&p, &mut self.workspace.profile, tool)
+                        .and_then(|s| Ok((pty::Panel::attach(&s)?, s)))
+                    {
+                        Ok((output, shell)) => {
+                            self.desk
+                                .record(&p, crate::clients::name(tool).into(), shell);
+                            self.bottom = self.saved.bottom;
+                            self.terminal = Some(output);
+                            true
+                        }
+                        Err(e) => {
+                            self.notice = e.to_string();
+                            false
+                        }
+                    }
+                }
+                _ => false,
+            },
             Dialog::DeleteBlocked(_) => matches!(k, "escape" | "enter"),
             Dialog::Delete { confirm, .. } => match k {
                 "tab" | "left" | "right" => {
@@ -843,13 +866,19 @@ impl Desktop {
                 body.child(list).child(
                     row()
                         .gap_2()
-                        .when(view.pr, |s| {
-                            s.child(button(
-                                "p",
-                                tr("Crear pull request", "Create pull request"),
-                                true,
-                            ))
-                        })
+                        .when_some(
+                            self.current.and_then(|i| {
+                                let p = self.workspace.tabs[i].borrow();
+                                self.validate_button(
+                                    &p,
+                                    p.catalog.current()?,
+                                    "validate-progress",
+                                    false,
+                                    cx,
+                                )
+                            }),
+                            |s, b| s.child(b),
+                        )
                         .child(button("escape", tr("Cerrar", "Close"), false)),
                 )
             }
@@ -1072,11 +1101,7 @@ impl Desktop {
                     }))
             }
             Dialog::Publication(panel) => body
-                .child(div().text_xl().child(if panel.pr {
-                    "PR"
-                } else {
-                    tr("Revisar subida", "Review push")
-                }))
+                .child(div().text_xl().child(tr("Revisar subida", "Review push")))
                 .child(
                     div()
                         .id("review")
@@ -1100,15 +1125,7 @@ impl Desktop {
                             s.child(button("a", tr("Consultar al agente", "Ask agent"), false))
                         })
                         .when(panel.ready, |s| {
-                            s.child(button(
-                                "s",
-                                if panel.pr {
-                                    tr("Subir y crear PR", "Push and open PR")
-                                } else {
-                                    tr("Confirmar subida", "Confirm push")
-                                },
-                                true,
-                            ))
+                            s.child(button("s", tr("Confirmar subida", "Confirm push"), true))
                         }),
                 ),
             Dialog::Diff(v) => {
@@ -1321,6 +1338,66 @@ impl Desktop {
                     )
                     .child(kicker(self.notice.clone()))
                     .child(bar)
+            }
+            Dialog::Merging(_) => body.child(tr(
+                "Validando tareas y fusionando con Git…",
+                "Validating tasks and merging with Git…",
+            )),
+            Dialog::MergeError(reason) => body
+                .child(
+                    div()
+                        .text_xl()
+                        .child(tr("No se pudo integrar la rama", "Could not merge branch")),
+                )
+                .child(
+                    div()
+                        .id("merge-error")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .child(reason.clone()),
+                )
+                .child(button("escape", tr("Cerrar", "Close"), true)),
+            Dialog::Conflicts(conflict) => {
+                let tool = self.saved.agents.selected[3];
+                let title = format!(
+                    "{} · {} → {}",
+                    tr("Conflictos de Git", "Git conflicts"),
+                    conflict.branch,
+                    conflict.target
+                );
+                let hint = tr(
+                    "Cerrar deja el merge pendiente. Puedes resolverlo manualmente o cancelarlo con git merge --abort.",
+                    "Closing leaves the merge in progress. Resolve it manually or run git merge --abort.",
+                );
+                let actions = row()
+                    .gap_2()
+                    .child(button("escape", tr("Cerrar", "Close"), false))
+                    .when(!tool.is_empty(), |r| {
+                        r.child(
+                            action_button("resolve")
+                                .primary()
+                                .label(format!(
+                                    "{} {}",
+                                    tr("Resolver con", "Resolve with"),
+                                    crate::clients::name(tool)
+                                ))
+                                .on_click(cx.listener(|this, _, w, cx| {
+                                    this.dialog_key("resolve", false, w, cx);
+                                })),
+                        )
+                    });
+                body.child(div().text_xl().child(title))
+                    .child(kicker(conflict.folder.display().to_string()))
+                    .child(
+                        div()
+                            .id("merge-files")
+                            .flex_1()
+                            .overflow_y_scroll()
+                            .child(conflict.files.clone()),
+                    )
+                    .child(hint)
+                    .child(kicker(self.notice.clone()))
+                    .child(actions)
             }
             Dialog::Deleting(_) => body.child(tr(
                 "Aplicando el borrado confirmado…",

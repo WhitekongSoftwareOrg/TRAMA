@@ -83,7 +83,6 @@ const GROUPS: &[(&str, &str, &[Shortcut])] = &[
             ("Ctrl+U", "Actualizar rama base", "Update base branch"),
             ("R", "Revisar con Codex", "Review with Codex"),
             ("U", "Subir", "Push"),
-            ("P", "Crear PR", "Create PR"),
             (
                 "F2",
                 "Volver a la especificación",
@@ -175,7 +174,6 @@ const GROUPS: &[(&str, &str, &[Shortcut])] = &[
                 "Filter sessions by agent",
             ),
             ("PageUp / PageDown", "Desplazar progreso", "Scroll progress"),
-            ("P", "Crear PR desde progreso", "Create PR from progress"),
             ("Ctrl+S", "Programar desde Tareas", "Schedule from Jobs"),
         ],
     ),
@@ -202,7 +200,7 @@ const GROUPS: &[(&str, &str, &[Shortcut])] = &[
                 "Consultar conflictos al agente",
                 "Ask agent about conflicts",
             ),
-            ("Ctrl+S", "Confirmar subida o PR", "Confirm push or PR"),
+            ("Ctrl+S", "Confirmar subida", "Confirm push"),
         ],
     ),
     (

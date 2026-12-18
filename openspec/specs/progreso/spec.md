@@ -54,7 +54,7 @@ Trama debe (SHALL) mostrar un gráfico vertical compacto entre la leyenda de Act
 #### Scenario: Recorrido de un cambio activo o archivado
 - **WHEN** se selecciona el cambio `reservar-butacas` en la lista o en el mapa
 - **THEN** «Sigue la trama» comienza con «Especificación creada» marcado y el nombre `reservar-butacas`
-- **AND** siguen, en orden descendente, la rama propia con su origen, el desarrollo, las tareas individuales, la publicación, la pull request y la integración en la rama base
+- **AND** siguen, en orden descendente, la rama propia con su origen, el desarrollo, las tareas individuales, la publicación, la pull request si existe y la integración en la rama base
 - **AND** se conservan el mapa, el resumen, el porcentaje cuando corresponde y la lista detallada.
 
 #### Scenario: Cambio de idioma y terminal estrecha
@@ -138,26 +138,23 @@ Trama debe (SHALL) mostrar si el trabajo actual de la rama está solo en local, 
 - **WHEN** no se obtiene respuesta del remoto configurado
 - **THEN** se indica que el estado remoto está sin comprobar, se conserva la información local disponible y se puede navegar a las tareas.
 
-### Requirement: Acceder a la pull request desde el recorrido
+### Requirement: Validar y fusionar desde Actividad y el recorrido
 
-Trama debe (SHALL) ofrecer «Crear pull request» desde el gráfico con las mismas condiciones y revisión que el acceso existente con P. Solo debe mostrar una solicitud como creada cuando se confirme su asociación al repositorio, la rama del cambio y el destino correspondientes.
+Trama debe (SHALL) ofrecer «Validar» en la fila de Actividad y en el panel de un cambio con rama propia y base conocida. Al pasar el ratón debe indicar que validará y fusionará en la base de esa rama. La interfaz de escritorio deja de ofrecer la creación de pull requests.
 
-#### Scenario: Revisión desde el gráfico
-- **WHEN** se activa «Crear pull request» con clic o Intro en un cambio que permite revisar el envío
-- **THEN** se abre la misma revisión de archivos, rama, destino, título y descripción que con P, que sigue disponible
-- **AND** si se cancela antes de confirmar, no se realiza ningún commit, subida ni creación de solicitud.
+#### Scenario: Tareas pendientes o inexistentes
+- **WHEN** la lista está vacía o queda alguna tarea sin marcar
+- **THEN** la acción se desactiva y no se intenta el merge.
 
-#### Scenario: Solicitud confirmada o reutilizada
-- **WHEN** se confirma una solicitud nueva o se encuentra una abierta equivalente desde cualquiera de los accesos
-- **THEN** el punto muestra la pull request creada con su estado, destino y enlace verificado, sin ofrecer crear un duplicado de la abierta.
+#### Scenario: Integración local
+- **WHEN** el usuario valida una rama con todas las tareas completadas
+- **THEN** Trama comprueba de nuevo la asociación, las tareas de la copia y el commit, y que no haya cambios pendientes
+- **AND** ejecuta un merge normal de Git en la base local de origen sin publicar ni archivar el cambio.
 
-#### Scenario: Formulario web o proveedor sin respuesta
-- **WHEN** se ha subido la rama pero solo se dispone de un formulario web o falla la comprobación de la solicitud
-- **THEN** el gráfico conserva la subida confirmada y muestra la solicitud sin comprobar hasta que se acredite su creación.
-
-#### Scenario: Consulta de solo lectura
-- **WHEN** se abre un cambio desde un clon de solo lectura
-- **THEN** se pueden consultar los hitos y navegar a las tareas disponibles sin habilitar el envío ni la creación de solicitudes.
+#### Scenario: Conflictos en la base
+- **WHEN** Git deja archivos sin fusionar
+- **THEN** Trama muestra los archivos y ofrece resolver con el agente configurado para conflictos
+- **AND** solo al aceptar abre el agente en la copia de la base con el merge en curso.
 
 ### Requirement: Verificar la integración en la rama base
 

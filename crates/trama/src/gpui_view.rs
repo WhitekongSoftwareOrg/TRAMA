@@ -223,7 +223,11 @@ impl Desktop {
                         }
                         if let Some(i) = this.current {
                             let mut p = this.workspace.tabs[i].borrow_mut();
+                            let searching = !p.catalog.query.is_empty();
                             changed |= p.poll_catalog();
+                            if searching && p.catalog.query.is_empty() {
+                                this.search = None;
+                            }
                             if let Some(documents::Dialog::Progress(view)) = &mut this.dialog {
                                 p.monitor.tree_visible = true;
                                 if changed {
@@ -231,7 +235,8 @@ impl Desktop {
                                 }
                             }
                         }
-                        if matches!(&this.dialog,Some(documents::Dialog::Deleting(job)) if job.is_finished()){
+                        if matches!(&this.dialog,Some(documents::Dialog::Deleting(job)) if job.is_finished())
+                            || matches!(&this.dialog,Some(documents::Dialog::Merging(job)) if job.is_finished()){
                             changed=true;
                         }
                         changed |= this.poll_updates();
@@ -761,7 +766,7 @@ impl Desktop {
                     cx.notify();
                     return;
                 }
-                if matches!(key, "n" | "m" | "u" | "p" | "d")
+                if matches!(key, "n" | "m" | "u" | "d")
                     && !ctrl
                     && self
                         .search
@@ -773,7 +778,6 @@ impl Desktop {
                         match key {
                             "d" => "d",
                             "u" => "publish",
-                            "p" => "pr",
                             "n" => "n",
                             _ => "p",
                         },
@@ -1083,7 +1087,21 @@ impl Desktop {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(entry.title.clone()),
                     )
-                    .child(kicker(project.entry_status(entry)))
+                    .child(
+                        row()
+                            .justify_between()
+                            .child(kicker(project.entry_status(entry)))
+                            .when_some(
+                                self.validate_button(
+                                    &project,
+                                    entry,
+                                    ("validate-row", pos),
+                                    true,
+                                    cx,
+                                ),
+                                |row, b| row.child(b),
+                            ),
+                    )
                     .on_click(cx.listener(move |this, _, w, cx| this.select_entry(i, pos, w, cx))),
             );
         }
@@ -1334,6 +1352,10 @@ impl Desktop {
                             ),
                     )
                 })
+                .when_some(
+                    self.validate_button(&project, entry, "validate-side", false, cx),
+                    |s, b| s.child(b),
+                )
                 .child(steps);
             body = body.child(side.relative().child(self.edge(tabs::Edge::Progress)))
         }
@@ -1531,6 +1553,27 @@ impl Render for Desktop {
         }
         if self.web.as_ref().is_some_and(|web| web.connected()) {
             self.browser(window, cx)
+        }
+        if matches!(&self.dialog,Some(documents::Dialog::Merging(job)) if job.is_finished())
+            && let Some(documents::Dialog::Merging(job)) = self.dialog.take()
+            && let Some(i) = self.current
+        {
+            use crate::integration::Outcome;
+            let mut p = self.workspace.tabs[i].borrow_mut();
+            p.reload();
+            match job.join().unwrap_or_else(|_| {
+                Err(p
+                    .tr("Operación interrumpida", "Operation interrupted")
+                    .into())
+            }) {
+                Ok(Outcome::Done(message)) => p.outcome = Some(message),
+                Ok(Outcome::Conflicts(conflict)) => {
+                    self.dialog = Some(documents::Dialog::Conflicts(Box::new(conflict)))
+                }
+                Err(message) => self.dialog = Some(documents::Dialog::MergeError(message)),
+            }
+            window.set_window_title(&format!("{} — Trama", name(&p.path)));
+            self.focus.focus(window, cx);
         }
         if matches!(&self.dialog,Some(documents::Dialog::Deleting(job)) if job.is_finished())
             && let Some(documents::Dialog::Deleting(job)) = self.dialog.take()
@@ -1737,14 +1780,6 @@ impl Render for Desktop {
             });
         }
         if let Some(panel) = &mut self.terminal {
-            let size = window.viewport_size();
-            let width = f32::from(size.width)
-                - if project.is_some() && !compact {
-                    self.desk.widths.left
-                } else {
-                    0.
-                };
-            let height = f32::from(size.height);
             let settings = &self.saved;
             let family = settings.family().unwrap_or("DejaVu Sans Mono").to_owned();
             let font_size = if settings.size == 0 {
@@ -1760,20 +1795,14 @@ impl Render for Desktop {
                 .map(f32::from)
                 .unwrap_or(font_size * 0.6)
                 .max(1.);
-            let rows = (((if self.bottom {
-                height * 0.40
-            } else {
-                height - if project.is_some() { 122. } else { 112. }
-            }) / line_height) as u16)
-                .clamp(3, 60);
-            let cols = (((width - 30.) / advance) as u16).clamp(10, 350);
-            panel.resize(rows, cols);
             let screen = panel.screen();
+            let (rows, cols) = screen.size();
             let (y, x) = screen.cursor_position();
-            let mut terminal = col()
-                .relative()
-                .flex_shrink_0()
-                .h(px(line_height * f32::from(rows) + 36.))
+            let terminal = col()
+                .min_h_0()
+                .when(self.bottom, |panel| panel.h(relative(0.40)))
+                .when(!self.bottom, |panel| panel.flex_1())
+                .pb(px(5.))
                 .bg(rgb(0x0b0f13))
                 .border_t_1()
                 .border_color(rgb(EDGE))
@@ -1789,8 +1818,9 @@ impl Render for Desktop {
                         .child(kicker(format!("pty    {cols} × {rows}")))
                         .child(div().flex_1()),
                 );
+            let mut grid = col().relative().size_full().overflow_hidden();
             for index in 0..rows {
-                terminal = terminal.child(
+                grid = grid.child(
                     div()
                         .h(px(line_height))
                         .flex_shrink_0()
@@ -1802,17 +1832,43 @@ impl Render for Desktop {
                 );
             }
             if !screen.hide_cursor() && screen.scrollback() == 0 {
-                terminal = terminal.child(
+                grid = grid.child(
                     div()
                         .absolute()
-                        .left(px(12. + advance * f32::from(x)))
-                        .top(px(30. + line_height * f32::from(y)))
+                        .left(px(advance * f32::from(x)))
+                        .top(px(line_height * f32::from(y)))
                         .w(px(2.))
                         .h(px(line_height - 1.))
                         .bg(rgb(accent)),
                 )
             }
-            root = root.child(terminal);
+            // GPUI ya ha descontado las barras visibles, la cabecera y el margen inferior.
+            let view = cx.weak_entity();
+            let body = div().flex_1().min_h_0().child(grid).on_children_prepainted(
+                move |bounds, _, cx| {
+                    let Some(area) = bounds.first() else { return };
+                    let Some((new_rows, new_cols)) = pty::grid_size(
+                        area.size.width.into(),
+                        area.size.height.into(),
+                        advance,
+                        line_height,
+                    ) else {
+                        return;
+                    };
+                    if (new_rows, new_cols) != (rows, cols) {
+                        let view = view.clone();
+                        cx.defer(move |cx| {
+                            let _ = view.update(cx, |this, cx| {
+                                if let Some(panel) = &mut this.terminal {
+                                    panel.resize(new_rows, new_cols);
+                                    cx.notify();
+                                }
+                            });
+                        });
+                    }
+                },
+            );
+            root = root.child(terminal.child(body));
         }
         let label = self
             .current
