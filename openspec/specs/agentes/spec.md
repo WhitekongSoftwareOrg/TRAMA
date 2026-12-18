@@ -8,19 +8,24 @@ Usar las CLI disponibles para cada fase sin perder el contexto de la especificac
 
 ### Requirement: Detectar herramientas
 
-Trama debe (SHALL) identificar los ejecutables de Codex, Claude Code, Pi y OpenCode en el PATH.
+Trama debe (SHALL) identificar en el PATH los ejecutables de Codex, Claude Code, Pi, OpenCode y Google Antigravity CLI (`agy`). La detección no debe instalar clientes ni iniciar sesión.
 
 #### Scenario: Instalación parcial de las CLI
-- **WHEN** solo se encuentran dos de las cuatro herramientas
+- **WHEN** solo se encuentran dos de las herramientas compatibles
 - **THEN** los ajustes permiten seleccionar las instaladas.
+
+#### Scenario: Detección del cliente correcto
+- **WHEN** el PATH contiene `agy` como único cliente compatible
+- **THEN** los ajustes y el selector de sesiones libres ofrecen únicamente Google Antigravity
+- **AND** si se retira `agy`, la presencia de Gemini CLI o de la aplicación gráfica de Antigravity no hace que Google Antigravity se ofrezca en los selectores.
 
 ### Requirement: Elegir el arnés predeterminado por uso en F9
 
 Trama debe (SHALL) permitir elegir y guardar en F9 cuatro arneses predeterminados independientes para sesiones libres, creación y modificación de especificaciones, desarrollo y asistencia con conflictos de Git. Las preferencias son locales y comunes a todos los proyectos.
 
 #### Scenario: Selección en ambos idiomas
-- **WHEN** se abre F9 en español o inglés con Codex, Claude Code, Pi y OpenCode instalados
-- **THEN** se distinguen los cuatro usos en el idioma elegido y cada selector permite elegir cualquiera de los cuatro arneses, incluso si ya está elegido para otro uso.
+- **WHEN** se abre F9 en español o inglés con Codex, Claude Code, Pi, OpenCode y Google Antigravity instalados
+- **THEN** se distinguen los cuatro usos en el idioma elegido y cada selector permite elegir cualquiera de los cinco arneses, incluso si ya está elegido para otro uso.
 
 #### Scenario: Guardar y cambiar solo un uso
 - **WHEN** se guarda Pi para sesiones libres, Claude Code para planificación, Codex para desarrollo y OpenCode para conflictos, se reinicia Trama y se abre otro proyecto
@@ -38,13 +43,17 @@ Trama debe (SHALL) permitir elegir y guardar en F9 cuatro arneses predeterminado
 
 #### Scenario: Primera apertura o herramienta no disponible al cargar
 - **WHEN** no hay preferencias previas o una elección guardada es desconocida o ya no está instalada al arrancar Trama
-- **THEN** cada uso sin elección válida toma la primera herramienta instalada en el orden Codex, Claude Code, Pi y OpenCode
+- **THEN** cada uso sin elección válida toma la primera herramienta instalada en el orden Codex, Claude Code, Pi, OpenCode y Google Antigravity
 - **AND** cada selector ofrece solo las herramientas instaladas y conserva cualquier elección válida de su uso.
 
 #### Scenario: Ninguna herramienta instalada
 - **WHEN** se abre F9 sin ninguna CLI compatible en el PATH
 - **THEN** los cuatro selectores indican que no hay herramientas instaladas y quedan desactivados sin impedir editar los demás ajustes
 - **AND** se pueden consultar documentos y comprobar conflictos con Git sin un agente.
+
+#### Scenario: Preferencia para Google Antigravity
+- **WHEN** se guarda Google Antigravity solo para planificación y se reinicia Trama en otro proyecto con `agy` todavía disponible
+- **THEN** F9 conserva Google Antigravity para N y M y las demás preferencias no cambian.
 
 ### Requirement: Aplicar preferencias
 
@@ -142,7 +151,7 @@ Trama debe (SHALL) permitir guardar y desactivar en F9 una preferencia local de 
 Trama debe (SHALL) limitar la solicitud de permisos totales al proceso interactivo compatible, respetando las políticas del cliente y sin modificar la configuración de los proyectos ni la configuración global de las herramientas.
 
 #### Scenario: Cliente compatible
-- **WHEN** se inicia o reanuda con permisos totales una versión de Codex, Claude Code, OpenCode o Pi que admite ese modo para la operación elegida
+- **WHEN** se inicia o reanuda con permisos totales una versión de Codex, Claude Code, OpenCode, Pi o Google Antigravity que admite ese modo para la operación elegida
 - **THEN** se usa el mecanismo nativo correspondiente sin combinarlo con restricciones de arranque contradictorias ni transmitir opciones a otros procesos independientes.
 
 #### Scenario: Modo no disponible
@@ -159,7 +168,7 @@ Trama debe (SHALL) limitar la solicitud de permisos totales al proceso interacti
 
 ### Requirement: Facilitar el uso de Trama al agente interactivo
 
-Trama debe (SHALL) proporcionar a Codex, Claude Code, Pi y OpenCode en sesiones interactivas compatibles acceso a la CLI de su instalación y a una skill de uso en el idioma seleccionado. La ayuda de la CLI debe permitir seguir el mismo flujo cuando el cliente no cargue skills de forma nativa.
+Trama debe (SHALL) proporcionar a Codex, Claude Code, Pi, OpenCode y Google Antigravity en sesiones interactivas compatibles acceso a la CLI de su instalación y a una skill de uso en el idioma seleccionado. La ayuda de la CLI debe permitir seguir el mismo flujo cuando el cliente no cargue skills de forma nativa.
 
 #### Scenario: Primer uso desde una copia aislada
 - **WHEN** se abre una sesión de creación, modificación, desarrollo o resolución de conflictos desde una copia que no contiene el ejecutable de Trama
@@ -190,3 +199,26 @@ Trama debe (SHALL) vincular el control al origen y fase de cada sesión interact
 #### Scenario: Revisión inicial y shell
 - **WHEN** se inicia una revisión con R o una terminal con F5 desde un proyecto que tiene un agente vinculado
 - **THEN** ninguno de esos procesos hereda la autorización del agente y la revisión conserva el modo de solo lectura.
+
+### Requirement: Abrir Google Antigravity en modo interactivo
+
+Al elegir Google Antigravity, Trama debe (SHALL) iniciar `agy` de forma interactiva en el directorio correspondiente, con el mensaje inicial solo cuando el flujo lo requiera. Trama no debe autenticar al usuario, confirmar avisos del cliente ni cambiar su configuración persistente.
+
+#### Scenario: Sesión libre con selección explícita
+- **WHEN** F9 indica otro cliente y se confirma Google Antigravity en el selector de sesiones libres
+- **THEN** se abre una única terminal interactiva de Google Antigravity en la carpeta elegida, sin enviar un primer mensaje
+- **AND** la próxima sesión libre lo preselecciona si sigue disponible, sin cambiar F9 ni la sesión ya abierta.
+
+#### Scenario: Flujos de una especificación o de Git
+- **WHEN** Google Antigravity está configurado para el uso correspondiente y se inicia N, M, D o la asistencia explícita tras comprobar conflictos
+- **THEN** se abre una terminal interactiva en la copia de trabajo que corresponda y se entrega una sola vez el mensaje de esa fase, en el idioma activo y con sus restricciones
+- **AND** un mensaje multilínea conserva su contenido y las rutas de adjuntos apuntan a las copias locales, sin que estos elementos se interpreten como órdenes de shell.
+
+#### Scenario: Incidencias y conversación para programar
+- **WHEN** Google Antigravity está configurado en F9 para el uso que toman «Resolver incidencia» y «Programar tarea» y la persona activa cada flujo
+- **THEN** al confirmar la incidencia se abre `agy` en la raíz del proyecto con el informe y la instrucción de esperar antes de intervenir
+- **AND** «Programar tarea» abre `agy` en el destino de la conversación con el encargo de recabar datos y esperar, sin crear ni ejecutar por sí sola una tarea.
+
+#### Scenario: Autenticación pendiente o permisos habituales
+- **WHEN** se inicia `agy` sin permisos totales y su CLI solicita autenticación, confianza o una aprobación
+- **THEN** la solicitud nativa se mantiene visible para la persona y Trama no la contesta, no fuerza acceso adicional ni inicia otro cliente.

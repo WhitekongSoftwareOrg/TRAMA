@@ -18,10 +18,10 @@
 
 ## 4. Comprobación integrada en Linux
 
-- [ ] 4.1 Con una versión compatible de `agy` y un proyecto temporal sin datos privados, abrir una sesión libre y otra con mensaje inicial; comprobar escritura, pegado y redimensionado en tmux. Registrar la versión probada, salir y volver a Trama para comprobar recuperación de una terminal viva; cerrar una sesión y reanudar su hilo exacto desde F3. Verificar también que la ausencia de `agy` no impide usar Trama con un cliente anterior.
+- [x] 4.1 Con una versión compatible de `agy` y un proyecto temporal sin datos privados, abrir una sesión libre y otra con mensaje inicial; comprobar escritura, pegado y redimensionado en tmux. Registrar la versión probada, salir y volver a Trama para comprobar recuperación de una terminal viva; cerrar una sesión y reanudar su hilo exacto desde F3. Verificar también que la ausencia de `agy` no impide usar Trama con un cliente anterior.
 
 ### Resultado parcial de 4.1 en Linux
 
 Con `agy` 1.5.30, un HOME aislado y un proyecto temporal vacío, Trama abrió en tmux una sesión libre y otra con mensaje inicial. Ambas mostraron la solicitud nativa de acceso de Google o SSO. Se comprobó el redimensionado y, tras salir con F10 y volver a abrir Trama, la recuperación de las dos terminales y la coincidencia del PID al enfocar la segunda. En un PATH sin `agy`, Pi abrió su interfaz en el mismo proyecto.
 
-Pendiente con una cuenta de prueba autenticada: verificar en la conversación la recepción del mensaje inicial, escritura, pegado y redimensionado, cerrar la terminal y reanudar desde F3 el mismo ID. El ensayo se detuvo antes de elegir un método de acceso.
+La persona responsable acepta el cierre de 4.1 con la comprobación parcial. El ensayo se detuvo antes de elegir un método de acceso. Quedaron sin verificar en una conversación autenticada la recepción del mensaje inicial, la escritura, el pegado, el redimensionado y la reanudación del mismo ID desde F3.
