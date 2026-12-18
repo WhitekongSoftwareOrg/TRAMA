@@ -259,6 +259,7 @@ La **campana 🔔** del pie muestra el número de sesiones pendientes y se vuelv
 
 **Borrar una entrada local.** Abre la entrada y pulsa **Borrar** en su detalle, con un clic o con **Intro** sobre el botón. Comprueba el nombre, la copia de trabajo y la ruta del diálogo. El destino depende de la entrada abierta, aunque el cursor de la lista esté en otra fila.
 
+- En **Cambios → Todos**, los borradores sin sesión aparecen al final. Abre el **borrador** y pulsa **Borrar** para quitar su registro local de Trama. Se conservan la rama Git, la copia de trabajo y sus archivos. Si la sesión sigue abierta, ciérrala primero.
 - En un **cambio activo**, se elimina toda la carpeta `openspec/changes/<cambio>/`, incluidos los deltas, los archivos ocultos y los archivos sin seguimiento en Git, aunque queden tareas pendientes.
 - En **Vigentes**, solo se elimina `openspec/specs/<capacidad>/spec.md`. Se conservan los demás archivos, las capacidades hijas y los cambios que la mencionan.
 

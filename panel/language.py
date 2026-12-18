@@ -256,6 +256,12 @@ EN = {
     "El destino ha cambiado o ya no es editable.":"The target changed or is no longer editable.",
     "Error de entrada/salida.":"Input/output error.",
     "Borrado completado.":"Deletion complete.",
+    "Borrador":"Draft", "Borrar borrador":"Delete draft",
+    "Se quitará el borrador de Trama. Se conservarán la rama Git, la copia de trabajo y sus archivos.":
+        "The draft will be removed from Trama. The Git branch, working copy and its files will be kept.",
+    "Cierra la sesión del borrador antes de borrarlo.":"Close the draft session before deleting it.",
+    "No se pudo comprobar el estado de la sesión.":"Could not check the session status.",
+    "No se pudo borrar el borrador.":"Could not delete the draft.",
     "Borrar":"Delete", "Borrar cambio activo":"Delete active change",
     "Borrar especificación vigente":"Delete current specification",
     "Copia de trabajo":"Working copy", "Destino":"Target",

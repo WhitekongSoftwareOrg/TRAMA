@@ -19,7 +19,7 @@ from textual.widgets import Button, Input, Link, Static
 from . import completion, jobs, specs, repository as git
 from .git_ui import GitPanel
 from .spec_table import SpecList
-from .agents import Store, Tmux
+from .agents import DraftDeletion, Store, Tmux
 from .attachments import prepare_inputs
 from .widgets import Folder, FreeSessionFolder, IssueButton, NewSpec, Map, MapScroll, Console, Document, MarkdownEditor, DeleteSpec, short
 from .clipboard import Clipboard
@@ -725,7 +725,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             return
         self.branches = self.store.branches(self.project)
         self.items = self.store.catalog(self.project, self.branches,
-                                        active_keys={a.key for a in self.local_agents})
+                                        active_keys={a.key for a in self.local_agents},
+                                        include_inactive_drafts=self.category == "changes")
         self.update_git()
         if self.active_page.git_tree:
             self.refresh_git_tree()
@@ -826,7 +827,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             keys.append(s.key)
             state = states[i]
             agent = self.preferred_agent(s)
-            status = state
+            status = "Borrador" if s.kind == "draft" else state
             mark = {"Hecha": "✓", "Espera respuesta": "?"}.get(state, "●" if agent else "▪")
             color = self.state_colors[state]
             working = self.is_working(agent)
@@ -947,7 +948,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.render_tasks(item)
         can_close = bool(item and not locked and item.kind == "changes" and item.plan_complete)
         can_delete = bool(item and not locked and not self.agent
-                          and item.deletion_target(self.document_root(item)))
+                          and ((item.kind == "draft" and item.branch in self.branches)
+                               or item.deletion_target(self.document_root(item))))
         self.show(entry_actions=can_close or can_delete, complete=can_close, delete_spec=can_delete)
         if can_close:
             self.w("complete").disabled = item.path.parents[2].resolve() in self.closing_roots
@@ -1113,7 +1115,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.w("reader").scroll_home(animate=False)
         self.w("right").scroll_home(animate=False)
         self.poll()
-        if (resume and key == self.key and self.current and self.current.kind != "archive"
+        if (resume and key == self.key and self.current and self.current.kind not in ("archive", "draft")
                 and not self.current.plan_complete):
             agent = self.preferred_agent(self.current)
             if (agent and not self.checkable_review(self.current)
@@ -1533,6 +1535,13 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
     def delete_blocker(self, item, root):
         if root in self.closing_roots:
             return "Hay un cierre en curso en esta copia."
+        if item.kind == "draft":
+            try:
+                agents = self.store.active(self.mux.sessions())
+            except ERRORS:
+                return "No se pudo comprobar el estado de la sesión."
+            if any(a.key == item.key for a in agents):
+                return "Cierra la sesión del borrador antes de borrarlo."
         # Editors are modal across all project tabs. Match by path even when
         # another tab opened the worktree directly instead of via its branch.
         for screen in self.screen_stack:
@@ -1565,7 +1574,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         if len(self.screen_stack) != 1:
             return
         try:
-            request = specs.Deletion.prepare(item, self.document_root(item))
+            if item.kind == "draft":
+                request = DraftDeletion(self.store, self.project, self.branches[item.branch], item)
+            else:
+                request = specs.Deletion.prepare(item, self.document_root(item))
         except (OSError, specs.DocumentConflict):
             self.notify(self.tr("Revisa de nuevo el destino."), severity="error")
             self.poll()
@@ -1597,6 +1609,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         except specs.DocumentConflict:
             self.notify(f"{request.target} · {self.tr('El destino ha cambiado o ya no es editable.')} "
                         + self.tr("Revisa de nuevo el destino."), severity="error")
+        except sqlite3.Error as error:
+            self.notify(f"{request.target} · {self.tr('No se pudo borrar el borrador.')} {error}", severity="error")
         except OSError as error:
             path = error.filename or request.target
             reason = ("No se puede escribir en esta ruta. Comprueba los permisos."
@@ -1610,7 +1624,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 if page.path is None or page.jobs:
                     continue
                 key = self.key if page is self.active_page else page.key
-                if key.startswith("branch/"):
+                if isinstance(request, DraftDeletion):
+                    if page.path != request.project or key != request.item.key:
+                        continue
+                elif key.startswith("branch/"):
                     branch = self.store.branches(page.path).get(key.partition("/")[2])
                     if not branch or branch.folder != request.root:
                         continue

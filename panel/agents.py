@@ -100,6 +100,39 @@ def _integrated_copy(project, branch, item):
         return False
 
 
+@dataclass(frozen=True)
+class DraftDeletion:
+    store: "Store"
+    project: Path
+    branch: Branch
+    item: specs.Spec
+
+    @property
+    def root(self):
+        return self.branch.folder
+
+    @property
+    def target(self):
+        return self.branch.name
+
+    def delete(self):
+        # A draft has no file target. Only unregister this local worktree.
+        db = self.store.db
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            if (self.item.kind != "draft" or self.item.branch != self.branch.name
+                    or self.store.branches(self.project).get(self.target) != self.branch
+                    or self.store.branch_item(self.branch) is not None):
+                raise specs.DocumentConflict()
+            for table in ("branch_origins", "branches"):
+                db.execute(f"DELETE FROM {table} WHERE project=? AND name=?",
+                           (str(self.project), self.target))
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+
+
 class Store:
     def __init__(self, home):
         self.home = home.resolve()
@@ -234,7 +267,7 @@ class Store:
                 return specs.Spec("draft", branch.name, branch.folder / "openspec")
         return item
 
-    def catalog(self, project, branches, *, include_tasks=True, active_keys=()):
+    def catalog(self, project, branches, *, include_tasks=True, active_keys=(), include_inactive_drafts=False):
         """Only show the assigned change from each worktree, not its siblings from HEAD."""
         base = specs.scan(project, include_tasks=include_tasks)
         if specs.read_only(project, base):
@@ -249,7 +282,7 @@ class Store:
                 hidden.add(item.key)
                 if branch.origin.startswith("changes/"):
                     hidden.add(branch.origin)
-            elif not branch.origin and branch.key not in active_keys:
+            elif not include_inactive_drafts and not branch.origin and branch.key not in active_keys:
                 # An abandoned creation has only the documents inherited from its base.
                 continue
             else:

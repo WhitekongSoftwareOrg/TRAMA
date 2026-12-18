@@ -654,7 +654,7 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(app.w("complete").display)
                 self.assertTrue(app.w("resume").display)
 
-    async def test_empty_creation_only_visible_while_session_is_live(self):
+    async def test_inactive_draft_available_in_changes(self):
         app = self.app()
         project = self.project
         git.configure(project, "Demo", "demo@example.org")
@@ -672,16 +672,75 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
                 app.filter_catalog("changes")
                 app.select(branch.key, resume=False)
                 self.assertEqual(app.current.kind, "draft")
+                with patch.object(app, "notify") as notify:
+                    app.delete_spec()
+                    self.assertIn("Cierra la sesión", notify.call_args.args[0])
+                    self.assertIsNone(app.pending_delete)
                 sessions.clear()
                 app.poll()
-                self.assertEqual(app.current.name, "heredada")
-                for category in ("changes", "all", "pending"):
+                self.assertEqual(app.current.kind, "draft")
+                self.assertEqual(app.listed[-1].key, branch.key)
+                for category in ("all", "pending"):
                     app.filter_catalog(category)
                     self.assertNotIn(branch.key, [s.key for s in app.listed])
                 self.assertIn(branch.name, app.store.branches(project))
                 write_change(branch.folder, "recuperada")
                 app.filter_catalog("all")
                 self.assertEqual(specs.locate(app.listed, branch.key).name, "recuperada")
+
+    async def test_delete_inactive_draft(self):
+        app = self.app()
+        project = self.project
+        git.configure(project, "Demo", "demo@example.org")
+        branch = git.create_branch(project, app.store.home)
+        app.store.save_branch(project, branch)
+        note = branch.folder / "nota.txt"
+        note.write_text("conservar")
+        with patch.object(app, "update_git"), patch.object(app.mux, "sessions", return_value=set()):
+            async with app.run_test(size=(120, 38)) as pilot:
+                app.open_project(project)
+                await pilot.pause()
+                self.assertTrue(await pilot.click("#changes"))
+                self.assertEqual(app.current.key, branch.key)
+                self.assertTrue(await pilot.click("#delete-spec"))
+                self.assertEqual(app.focused.id, "cancel")
+                message = str(app.screen.query_one("#delete-message").content)
+                self.assertIn("Se conservarán", message)
+                self.assertIn(branch.name, message)
+                await pilot.press("escape")
+                self.assertIn(branch.name, app.store.branches(project))
+                app.prefs.language = "en"
+                app.localize()
+                await pilot.pause()
+                self.assertTrue(await pilot.click("#delete-spec"))
+                self.assertIn("Git branch", str(app.screen.query_one("#delete-message").content))
+                self.assertTrue(await pilot.click("#confirm-delete"))
+                self.assertIsNone(app.current)
+                self.assertFalse(app.listed)
+                self.assertEqual(note.read_text(), "conservar")
+                self.assertEqual(git.git(branch.tree, "branch", "--show-current"), branch.name)
+                reopened = Store(app.store.home)
+                self.addCleanup(reopened.db.close)
+                self.assertNotIn(branch.name, reopened.branches(project))
+                self.assertIsNone(reopened.db.execute("SELECT 1 FROM branch_origins WHERE name=?",
+                                                       (branch.name,)).fetchone())
+
+    async def test_delete_draft_rechecks_new_proposal(self):
+        app = self.app()
+        git.configure(self.project, "Demo", "demo@example.org")
+        branch = git.create_branch(self.project, app.store.home)
+        app.store.save_branch(self.project, branch)
+        with patch.object(app, "update_git"), patch.object(app.mux, "sessions", return_value=set()):
+            async with app.run_test(size=(120, 38)) as pilot:
+                app.open_project(self.project)
+                app.filter_catalog("changes")
+                app.delete_spec()
+                await pilot.pause()
+                proposal = write_change(branch.folder)
+                self.assertTrue(await pilot.click("#confirm-delete"))
+                self.assertIn(branch.name, app.store.branches(self.project))
+                self.assertEqual(app.current.path, proposal)
+                self.assertTrue((proposal / "proposal.md").is_file())
 
     async def test_close_reused_branch_after_merge(self):
         app = self.app()

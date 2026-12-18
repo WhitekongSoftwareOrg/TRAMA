@@ -288,6 +288,9 @@ class DeleteSpec(ModalScreen[bool]):
         title = tr("Borrar cambio activo" if change else "Borrar especificación vigente")
         warning = tr("Se eliminará toda la carpeta, incluidos los archivos sin seguimiento." if change
                      else "Solo se eliminará este archivo spec.md. Se conservarán las capacidades hijas.")
+        if item.kind == "draft":
+            title = tr("Borrar borrador")
+            warning = tr("Se quitará el borrador de Trama. Se conservarán la rama Git, la copia de trabajo y sus archivos.")
         with Vertical(classes="dialog", id="delete-dialog"):
             with VerticalScroll():
                 yield Static(f"{title} · {item.name}", markup=False, classes="heading")

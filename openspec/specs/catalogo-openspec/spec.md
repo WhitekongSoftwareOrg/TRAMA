@@ -436,8 +436,21 @@ Trama debe (SHALL) ofrecer «Borrar» por teclado y ratón en el detalle de camb
 - **THEN** se cierra el diálogo en inglés y se mantienen los archivos, la selección y el documento abierto.
 
 #### Scenario: Entradas protegidas
-- **WHEN** se abre una propuesta archivada, un borrador sin carpeta, una entrada de solo lectura de HEAD o un destino sin permisos de escritura
+- **WHEN** se abre una propuesta archivada, una entrada de solo lectura de HEAD o un destino sin permisos de escritura
 - **THEN** el borrado no está habilitado y no se restauran archivos.
+
+### Requirement: Borrar un borrador local
+
+Trama debe (SHALL) permitir quitar del catálogo local un borrador sin sesión desde «Cambios» → «Todos», con confirmación explícita y sin eliminar archivos ni ramas Git.
+
+#### Scenario: Confirmar el borrado de un borrador
+- **WHEN** se abre un borrador sin sesión y se confirma «Borrar»
+- **THEN** desaparece el registro local y no vuelve al reiniciar Trama
+- **AND** se conservan la rama, la copia de trabajo, los archivos y el historial de sesiones.
+
+#### Scenario: Conservar el borrador o la propuesta
+- **WHEN** se cancela el diálogo, hay una sesión asociada abierta o aparece una propuesta en la copia antes de confirmar
+- **THEN** Trama conserva el registro y sus archivos.
 
 ### Requirement: Limitar la eliminación al destino confirmado
 
