@@ -152,10 +152,10 @@ def network():
 
 class FakeRoute:
     host = HOST
-    port = 8443
-    destination = HOST + ":8443"
 
-    def __init__(self):
+    def __init__(self, port=8443):
+        self.port = port
+        self.destination = f"{self.host}:{port}"
         self.state = network()
         self.local_port = None
         self.closed = False
@@ -185,12 +185,13 @@ class Clients:
         await until(lambda: not self.service.busy)
         self.secret = self.service.invitation.code.split("/")[-1]
 
-    async def socket(self, peer=1, origin=None, path="/trama/v1", headers=None):
-        extra = {"X-Forwarded-Host": self.route.destination, "X-Forwarded-Proto": "https",
+    async def socket(self, peer=1, origin=None, path="/trama/v1", headers=None, route=None):
+        route = route or self.route
+        extra = {"X-Forwarded-Host": route.destination, "X-Forwarded-Proto": "https",
                  "X-Forwarded-For": f"100.64.0.{peer}"}
         extra.update(headers or {})
-        ws = await connect(f"ws://{self.route.destination}{path}", host="127.0.0.1",
-                           port=self.route.local_port, proxy=None, origin=origin,
+        ws = await connect(f"ws://{route.destination}{path}", host="127.0.0.1",
+                           port=route.local_port, proxy=None, origin=origin,
                            additional_headers=extra, logger=logging.getLogger("test.client"))
         self.addAsyncCleanup(ws.close)
         return ws
@@ -255,18 +256,29 @@ class Channels(Clients, unittest.IsolatedAsyncioTestCase):
         await self.join("web")
 
     async def test_two_clients(self):
+        other = Connections()
+        self.addAsyncCleanup(other.close)
+        other.route = FakeRoute(8444)
+        other.generate()
+        await until(lambda: not other.busy)
+        other_secret = other.invitation.code.split("/")[-1]
+        await self.reject(route=other.route)
+        await self.reject(peer=4)
         mobile, a = await self.join()
         self.assertIsNone(self.service.invitation.code)
         await self.generate()
         browser, b = await self.join("web")
         self.assertNotEqual(a, b)
         self.assertEqual(self.service.clients, {a: "android", b: "web"})
+        self.assertFalse(other.clients)
         await mobile.close()
         await until(lambda: a not in self.service.clients)
         self.assertEqual(self.service.clients, {b: "web"})
         await browser.close()
         await until(lambda: self.route.closed)
         self.assertFalse(self.service.clients)
+        self.assertFalse(other.route.closed)
+        self.assertTrue(other.invitation.consume(other_secret))
 
     async def test_ping_timeout(self):
         ws, key = await self.join()
@@ -371,11 +383,16 @@ class Lifecycle(Clients, unittest.IsolatedAsyncioTestCase):
             second, _ = await self.join()
             await self.generate()
             pending = self.secret
+            port = self.route.local_port
             await pilot.press("f10")
         self.assertIsNone(self.service.invitation.code)
         self.assertTrue(self.route.closed)
         self.assertFalse(self.service.clients)
         await asyncio.wait_for(second.wait_closed(), 2)
+        with self.assertRaises(ConnectionRefusedError):
+            _, writer = await asyncio.open_connection("127.0.0.1", port)
+            writer.close()
+            await writer.wait_closed()
         for file in app.store.home.rglob("*"):
             if file.is_file():
                 for secret in (old, pending):
