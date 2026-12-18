@@ -245,15 +245,9 @@ impl Alert {
                 "Sesión no disponible en el historial",
                 "Session unavailable in history",
             );
-            let id = native
-                .split_once(':')
-                .filter(|(tool, id)| *tool == record.tool && super::recent::identifier(id))
-                .ok_or(missing)?
-                .1;
-            let saved = super::sources::collect_for(&app.profile.home, Some(&record.tool))
-                .into_iter()
-                .find(|r| r.tool == record.tool && r.folder == record.folder && r.id == id)
-                .ok_or(missing)?;
+            let saved =
+                super::saved_conversation(&app.profile.home, &record.tool, &native, &record.folder)
+                    .ok_or(missing)?;
             record.live = None;
             record.id = saved.id;
             record.file = saved.file;

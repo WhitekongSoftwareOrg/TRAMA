@@ -40,6 +40,7 @@ pub(super) struct Desk {
     pub(super) order: Vec<tabs::Tab>,
     pub(super) panels: HashMap<tabs::Tab, Box<documents::Dialog>>,
     pub(super) panel: Option<tabs::Tab>,
+    pub(super) started: bool,
     pub(super) development: Option<String>,
     launch_error: Option<String>,
     pub(super) confirming: bool,
@@ -253,8 +254,11 @@ impl Desktop {
             self.desk.active = Some(k.clone());
             let d = self.desk.items.entry(k.clone()).or_default();
             if d.development.is_none() && p.worktree().is_some() {
-                match crate::clients::active_development(&p, &mut self.workspace.profile) {
-                    Ok(active) => d.development = active,
+                match crate::clients::development(&p, &mut self.workspace.profile) {
+                    Ok(previous) => {
+                        d.started = previous.is_some();
+                        d.development = previous.and_then(|session| session.live);
+                    }
                     Err(e) => self.notice = e.to_string(),
                 }
             }
@@ -455,6 +459,14 @@ impl Desktop {
                             .text_color(rgb(0xffc7cf))
                             .child(error.clone()),
                     )
+                    .when(d.started && d.development.is_none(), |row| {
+                        row.child(
+                            action_button("restart-development")
+                                .small()
+                                .label(tr("Iniciar nuevo desarrollo", "Start new development"))
+                                .on_click(cx.listener(|this, _, w, cx| this.develop(true, w, cx))),
+                        )
+                    })
                     .child(
                         action_button("dismiss-error")
                             .ghost()
@@ -471,23 +483,30 @@ impl Desktop {
         }
         out
     }
-    pub(super) fn develop(&mut self, tool: &str, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn develop(&mut self, restart: bool, w: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.current else { return };
         let mut p = self.workspace.tabs[i].borrow_mut();
         if let Some(d) = self.desk.current_mut() {
             d.launch_error = None;
         }
-        match crate::clients::develop(&p, &mut self.workspace.profile, tool)
-            .and_then(|s| Ok((pty::Panel::attach(&s)?, s)))
+        match crate::clients::open_development(
+            &p,
+            &mut self.workspace.profile,
+            self.saved.agents.selected[2],
+            restart,
+        )
+        .and_then(|(s, tool)| Ok((pty::Panel::attach(&s)?, s, tool)))
         {
-            Ok((panel, s)) => {
+            Ok((panel, s, tool)) => {
                 self.bottom = false;
                 self.terminal = Some(panel);
                 self.focus.focus(w, cx);
                 p.reload();
                 let session = s.name.clone();
-                self.desk.record(&p, crate::clients::name(tool).into(), s);
-                self.desk.items.entry(key(&p)).or_default().development = Some(session);
+                self.desk.record(&p, crate::clients::name(&tool).into(), s);
+                let d = self.desk.items.entry(key(&p)).or_default();
+                d.started = true;
+                d.development = Some(session);
                 self.desk.tree_focus = false;
                 self.notice.clear()
             }
@@ -498,9 +517,8 @@ impl Desktop {
                     .collect::<Vec<_>>()
                     .join(" ");
                 let message = format!(
-                    "{} · {} · {}",
+                    "{} · {}",
                     p.tr("No se pudo abrir el agente", "Could not open agent"),
-                    crate::clients::name(tool),
                     reason.chars().take(360).collect::<String>()
                 );
                 self.desk.items.entry(key(&p)).or_default().launch_error = Some(message);

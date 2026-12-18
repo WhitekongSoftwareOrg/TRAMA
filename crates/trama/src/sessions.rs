@@ -12,6 +12,45 @@ use recent::Record;
 use std::path::{Path, PathBuf};
 use trama_storage::Result;
 
+fn saved_conversation(store: &Path, tool: &str, native: &str, folder: &Path) -> Option<Record> {
+    let (provider, id) = native.split_once(':')?;
+    if provider != tool || !recent::identifier(id) {
+        return None;
+    }
+    sources::collect_for(store, Some(tool))
+        .into_iter()
+        .find(|r| r.tool == tool && r.id == id && r.folder == folder)
+}
+
+pub(crate) fn resume_development(
+    profile: &mut trama_storage::Profile,
+    p: &crate::workspace::Project,
+    folder: &Path,
+    key: &str,
+    tool: &str,
+    native: &str,
+) -> Result<Shell> {
+    if native.is_empty() {
+        return Err(p
+            .tr(
+                "Falta el identificador de la conversación",
+                "Missing conversation ID",
+            )
+            .into());
+    }
+    let record = saved_conversation(&profile.home, tool, native, folder).ok_or(p.tr(
+        "Conversación no disponible en esta copia de trabajo",
+        "Conversation unavailable in this worktree",
+    ))?;
+    record.resume_in(
+        profile,
+        p.english,
+        folder,
+        Some((&p.path, key, "develop")),
+        crate::clients::LaunchKind::Primary,
+    )
+}
+
 #[derive(Clone)]
 pub struct Session {
     pub shell: Shell,

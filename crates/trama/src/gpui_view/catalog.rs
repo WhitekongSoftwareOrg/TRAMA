@@ -41,7 +41,11 @@ impl Desktop {
         let actions = [
             (
                 "d",
-                p.tr("Desarrollar", "Develop"),
+                if self.desk.current().is_some_and(|d| d.started) {
+                    p.tr("Retomar", "Resume")
+                } else {
+                    p.tr("Desarrollar", "Develop")
+                },
                 c.current()
                     .is_some_and(|e| e.kind == trama_core::catalog::Kind::Change),
             ),
@@ -92,16 +96,8 @@ impl Desktop {
                         }))
                         .when(k != "d", |b| b.outline())
                         .when(k == "d", |b| b.primary())
-                        .when(
-                            k == "d"
-                                && self.desk.current().is_some_and(|d| d.development.is_some()),
-                            |b| b.disabled(true).cursor_default(),
-                        )
                         .when(available < 440., |b| b.small())
-                        .when(
-                            available >= labelled_width || (k == "d" && available >= 500.),
-                            |b| b.label(label),
-                        )
+                        .when(available >= labelled_width || k == "d", |b| b.label(label))
                         .when(available < labelled_width, |b| {
                             b.accessibility_label(label).tooltip(label)
                         })
@@ -113,17 +109,6 @@ impl Desktop {
             }
         }
 
-        if self.desk.current().is_some_and(|d| {
-            d.development
-                .as_ref()
-                .is_some_and(|name| !d.shells.iter().any(|(_, s)| &s.name == name))
-        }) {
-            bar = bar.child(
-                action_button("resume")
-                    .label(p.tr("Retomar", "Resume"))
-                    .on_click(cx.listener(|this, _, w, cx| this.document_action("d", w, cx))),
-            );
-        }
         row()
             .flex_shrink_0()
             .border_b_1()

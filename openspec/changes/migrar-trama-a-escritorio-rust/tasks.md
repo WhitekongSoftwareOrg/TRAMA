@@ -71,7 +71,7 @@
 
 - [x] 10.1 Diferenciar las pestañas internas, reordenarlas mediante arrastre y cerrarlas sin perder borradores ni duplicar procesos.
 - [x] 10.2 Separar las sesiones libres por destino y comprobar cierre, recuperación y cambio de especificación.
-- [x] 10.3 Abrir Modificar en una pestaña, usar el agente configurado para + Agente y desactivar Desarrollar mientras esté activo.
+- [x] 10.3 Abrir Modificar en una pestaña, usar el agente configurado para + Agente y sustituir Desarrollar por Retomar tras el primer inicio correcto.
 - [x] 10.4 Mantener Archivos como panel lateral, abrir archivos en pestañas y comprobar el resaltado en Python.
 - [x] 10.5 Redimensionar los paneles con el ratón y comprobar el menú de base superpuesto y el diálogo centrado de Nueva.
 
@@ -106,3 +106,8 @@
 
 - [x] 15.1 Preparar el ejecutable 1.0.0, arrancar en GPUI por defecto y documentar las limitaciones conocidas.
 - [x] 15.2 Instalar y comprobar el ejecutable y el lanzador gráfico en la cuenta de usuario.
+
+## 16. Continuidad del desarrollo
+
+- [x] 16.1 Unificar el botón y D, conservar la sesión principal al volver al cambio y ofrecer un inicio nuevo solo después de un error de recuperación.
+- [x] 16.2 Ejecutar `cargo test -p trama resume_primary_development` con perfil y agente simulados. Comprobar la sesión activa, el reinicio, el cambio de agente, la ausencia de instrucciones duplicadas y la conversación eliminada.

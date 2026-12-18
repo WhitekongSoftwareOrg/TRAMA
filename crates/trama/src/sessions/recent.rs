@@ -133,6 +133,50 @@ impl Record {
         p.catalog.select(pos);
         Ok(Some(i))
     }
+    pub(super) fn resume_in(
+        &self,
+        profile: &mut trama_storage::Profile,
+        en: bool,
+        folder: &Path,
+        context: Option<(&Path, &str, &str)>,
+        kind: crate::clients::LaunchKind,
+    ) -> Result<Shell> {
+        let (project, key, mode) = context.unwrap_or((folder, "", "resume"));
+        let argument = if self.tool == "pi" {
+            let path = self
+                .file
+                .as_ref()
+                .filter(|f| super::sources::verify(f, &self.id, &self.folder))
+                .ok_or("Pi · session")?;
+            path.to_str().ok_or("Pi")?
+        } else {
+            &self.id
+        };
+        let shell = Launch {
+            folder,
+            tool: &self.tool,
+            mode,
+            key,
+            message: String::new(),
+            images: &[],
+            resume: Some(argument),
+        }
+        .launch(profile, project, en, kind)?;
+        if self.tool == "pi" {
+            profile.transaction(|tx| {
+                tx.execute(
+                    "UPDATE agent_runs SET native=? WHERE name=? AND native=?",
+                    rusqlite::params![
+                        format!("pi:{}", self.id),
+                        shell.name,
+                        format!("pi:{argument}")
+                    ],
+                )?;
+                Ok(())
+            })?;
+        }
+        Ok(shell)
+    }
     pub fn open(&self, app: &mut Workspace) -> Result<(usize, Shell)> {
         self.open_session(app, false)
     }
@@ -173,49 +217,19 @@ impl Record {
                     .is_some_and(|s| s == "bottom"),
             }
         } else {
-            let argument = if self.tool == "pi" {
-                let path = self
-                    .file
-                    .as_ref()
-                    .filter(|f| super::sources::verify(f, &self.id, &self.folder))
-                    .ok_or("Pi · session")?;
-                path.to_str().ok_or("Pi")?
-            } else {
-                &self.id
-            };
-            let mode = if context.is_some() {
-                &self.mode
-            } else {
-                "resume"
-            };
-            let shell = Launch {
-                folder: &folder,
-                tool: &self.tool,
-                mode,
-                key: if context.is_some() { &self.key } else { "" },
-                message: String::new(),
-                images: &[],
-                resume: Some(argument),
-            }
-            .start(
+            self.resume_in(
                 &mut app.profile,
-                if context.is_some() {
-                    &self.project
-                } else {
-                    &folder
-                },
                 app.english,
-            )?;
-            if self.tool == "pi" {
-                app.profile.transaction(|tx| {
-                    tx.execute(
-                        "UPDATE agent_runs SET native=? WHERE name=?",
-                        rusqlite::params![format!("pi:{}", self.id), shell.name],
-                    )?;
-                    Ok(())
-                })?;
-            }
-            shell
+                &folder,
+                context.map(|_| {
+                    (
+                        self.project.as_path(),
+                        self.key.as_str(),
+                        self.mode.as_str(),
+                    )
+                }),
+                crate::clients::LaunchKind::Normal,
+            )?
         };
         let i = match context {
             Some(i) => i,

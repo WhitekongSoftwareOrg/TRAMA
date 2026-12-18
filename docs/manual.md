@@ -78,6 +78,8 @@ Pulsa **F5** o haz clic en **Terminal** para abrir la shell en la raíz del proy
 
 ## Desarrollos en paralelo y avisos
 
+Tras iniciar el desarrollo por primera vez, **Desarrollar** cambia a **Retomar**. Pulsa ese botón o **D** para volver a la terminal activa. Si terminó, Trama intenta abrir la última conversación de desarrollo con el agente original, aunque hayas cambiado la preferencia en **F9**. Si no puede recuperarla, puedes elegir **Iniciar nuevo desarrollo** para enviar de nuevo las instrucciones con el agente configurado en **F9**.
+
 - **F2 Volver a leer la especificación** abre el documento desde la conversación. En una terminal estrecha, pulsa F2 otra vez para ver la lista. **Retomar** te lleva al mismo agente. Puedes cambiar de pestaña o salir con **F10** y los agentes seguirán trabajando en segundo plano.
 - Mientras el agente trabaja, verás un indicador animado en **Retomar** y junto a **Trabajando** en la lista. **✓ Turno listo** indica que ha dejado de generar su respuesta. **✓ Hecha** indica que OpenSpec ha archivado el cambio. Si todas las tareas están marcadas y falta archivar, el panel de progreso indica **En revisión**.
 - La **campana 🔔** del pie cuenta las sesiones pendientes. Se vuelve azul cuando hay preguntas. **F11** salta directamente a la primera pregunta pendiente o, si no hay preguntas, a un resultado. Si sales sin responder, la sesión vuelve a contar como pendiente.

@@ -166,16 +166,22 @@ fn supports(path: &Path, tool: &str, flag: &str, resume: bool) -> bool {
                 _ => true,
             })
 }
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum LaunchKind {
+    Normal,
+    Primary,
+    Additional,
+}
 impl Launch<'_> {
     pub fn start(&self, profile: &mut Profile, project: &Path, en: bool) -> Result<Shell> {
-        self.launch(profile, project, en, false)
+        self.launch(profile, project, en, LaunchKind::Normal)
     }
-    fn launch(
+    pub(crate) fn launch(
         &self,
         profile: &mut Profile,
         project: &Path,
         en: bool,
-        additional: bool,
+        kind: LaunchKind,
     ) -> Result<Shell> {
         let tool = self.tool;
         let bin = executable(tool).ok_or(if en {
@@ -187,8 +193,9 @@ impl Launch<'_> {
             return Err("Agent · folder".into());
         }
         let server = profile.server.clone();
-        let parallel = additional
-            || (self.mode == "develop"
+        let parallel = kind == LaunchKind::Additional
+            || (kind == LaunchKind::Normal
+                && self.mode == "develop"
                 && self.resume.is_some()
                 && profile
                     .transaction(|tx| live(tx, &server, project, self.key))?
@@ -341,8 +348,8 @@ impl Launch<'_> {
         let mut started = false;
         let result = profile.transaction(|tx| {
             if self.mode == "develop"
-                && self.resume.is_none()
-                && !additional
+                && kind != LaunchKind::Additional
+                && (self.resume.is_none() || kind == LaunchKind::Primary)
                 && let Some(live) = live(tx, &server, project, self.key)?
             {
                 return Ok(live);
@@ -424,16 +431,46 @@ fn live(
     project: &Path,
     key: &str,
 ) -> Result<Option<String>> {
-    let mut rows = db.prepare(
-        "SELECT name FROM agents WHERE project=? AND mode='develop' AND spec=? AND name NOT LIKE 'cx-extra-%' ORDER BY rowid DESC",
+    Ok(previous(db, project, key, |name| alive(db, server, name))?.and_then(|d| d.live))
+}
+
+pub struct Development {
+    pub live: Option<String>,
+    pub tool: String,
+    native: String,
+    key: String,
+}
+
+fn previous(
+    db: &rusqlite::Connection,
+    project: &Path,
+    key: &str,
+    mut alive: impl FnMut(&str) -> Result<bool>,
+) -> Result<Option<Development>> {
+    let mut query = db.prepare(
+        "SELECT a.name,a.tool,coalesce(r.native,'') FROM agents a
+         LEFT JOIN agent_runs r USING(name)
+         WHERE a.project=? AND a.mode='develop' AND a.spec=? AND a.name NOT LIKE 'cx-extra-%'
+         ORDER BY a.rowid DESC",
     )?;
-    for row in rows.query_map([project.to_str(), Some(key)], |r| r.get::<_, String>(0))? {
-        let name = row?;
-        if alive(db, server, &name)? {
-            return Ok(Some(name));
+    let mut rows = query.query([project.to_str(), Some(key)])?;
+    let mut latest = None;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(0)?;
+        let running = alive(&name)?;
+        if running || latest.is_none() {
+            latest = Some(Development {
+                live: running.then_some(name),
+                tool: row.get(1)?,
+                native: row.get(2)?,
+                key: key.into(),
+            });
+        }
+        if running {
+            break;
         }
     }
-    Ok(None)
+    Ok(latest)
 }
 pub fn ensure(tool: &str, en: bool) -> Result<()> {
     if executable(tool).is_none() {
@@ -449,7 +486,18 @@ pub fn ensure(tool: &str, en: bool) -> Result<()> {
 pub fn develop(p: &Project, profile: &mut Profile, tool: &str) -> Result<Shell> {
     develop_with(p, profile, tool, false)
 }
-pub fn active_development(p: &Project, profile: &mut Profile) -> Result<Option<String>> {
+pub fn develop_with(
+    p: &Project,
+    profile: &mut Profile,
+    tool: &str,
+    additional: bool,
+) -> Result<Shell> {
+    if additional {
+        return start_development(p, profile, tool, LaunchKind::Additional);
+    }
+    open_development(p, profile, tool, false).map(|(shell, _)| shell)
+}
+pub fn development(p: &Project, profile: &mut Profile) -> Result<Option<Development>> {
     let Some(root) = p.worktree() else {
         return Ok(None);
     };
@@ -457,17 +505,69 @@ pub fn active_development(p: &Project, profile: &mut Profile) -> Result<Option<S
     profile.transaction(|tx| {
         for b in crate::branches::list(tx, &p.path)? {
             if root == b.root {
-                return live(tx, &server, &p.path, &b.key().to_string_lossy());
+                return previous(tx, &p.path, &b.key().to_string_lossy(), |name| {
+                    alive(tx, &server, name)
+                });
             }
         }
         Ok(None)
     })
 }
-pub fn develop_with(
+pub fn open_development(
     p: &Project,
     profile: &mut Profile,
     tool: &str,
-    additional: bool,
+    restart: bool,
+) -> Result<(Shell, String)> {
+    if !p
+        .catalog
+        .current()
+        .is_some_and(|e| e.kind == trama_core::catalog::Kind::Change)
+    {
+        return Err("OpenSpec".into());
+    }
+    let server = profile.server.clone();
+    if let Some(last) = development(p, profile)? {
+        if let Some(name) = last.live {
+            return Ok((
+                Shell {
+                    name,
+                    server,
+                    bottom: profile
+                        .settings()
+                        .get("shell_layout")
+                        .is_some_and(|s| s == "bottom"),
+                },
+                last.tool,
+            ));
+        }
+        if !restart {
+            let folder = p.worktree().ok_or("OpenSpec")?;
+            crate::planning::tree::check_branch(
+                folder,
+                last.key.strip_prefix("branch/").ok_or("OpenSpec")?,
+            )?;
+            let shell = crate::sessions::resume_development(
+                profile,
+                p,
+                folder,
+                &last.key,
+                &last.tool,
+                &last.native,
+            )
+            .map_err(|e| format!("{} · {e}", name(&last.tool)))?;
+            return Ok((shell, last.tool));
+        }
+    }
+    let shell = start_development(p, profile, tool, LaunchKind::Primary)?;
+    Ok((shell, tool.into()))
+}
+
+fn start_development(
+    p: &Project,
+    profile: &mut Profile,
+    tool: &str,
+    kind: LaunchKind,
 ) -> Result<Shell> {
     let entry = p
         .catalog
@@ -479,17 +579,6 @@ pub fn develop_with(
         .strip_prefix(p.path.join("openspec"))?
         .to_str()
         .ok_or("OpenSpec")?;
-    let server = profile.server.clone();
-    if !additional && let Some(name) = active_development(p, profile)? {
-        return Ok(Shell {
-            name,
-            server,
-            bottom: profile
-                .settings()
-                .get("shell_layout")
-                .is_some_and(|s| s == "bottom"),
-        });
-    }
     ensure(tool, p.english)?;
     let branch = crate::planning::tree::open(profile, p, origin, tool)?;
     let task=p.tr("Desarrolla únicamente el cambio seleccionado. Conserva los demás requisitos. No cambies de rama, no hagas commits ni publiques. Ejecuta las pruebas y marca las tareas completadas en tasks.md y valida el cambio en modo estricto. Solo si todo pasa, sincroniza y archiva con $openspec-archive-change.","Implement only the selected change. Preserve unrelated requirements. Do not switch branches, commit or publish. Run tests, check off completed tasks in tasks.md and validate strictly. Only if everything passes, synchronize and archive with $openspec-archive-change.");
@@ -500,13 +589,13 @@ pub fn develop_with(
         mode: "develop",
         images: &[],
         resume: None,
-        message: if additional {
+        message: if kind == LaunchKind::Additional {
             String::new()
         } else {
             format!("$openspec-apply-change {}\n{task}", entry.title)
         },
     }
-    .launch(profile, &p.path, p.english, additional)
+    .launch(profile, &p.path, p.english, kind)
 }
 
 fn proc_stamp(pid: u32) -> Option<String> {
@@ -547,4 +636,182 @@ pub fn alive(db: &rusqlite::Connection, server: &str, name: &str) -> Result<bool
         return Ok(true);
     };
     Ok(original == pid && proc_stamp(pid).as_deref() == Some(stamp.as_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::Workspace;
+    use std::{
+        fs, thread,
+        time::{Duration, Instant},
+    };
+
+    #[test]
+    fn resume_primary_development() -> Result<()> {
+        // Keep the fake agent, history, Git repository and mux outside the user's profile.
+        if std::env::var_os("TRAMA_TEST_DEVELOP_CHILD").is_none() {
+            let tmp = tempfile::tempdir()?;
+            for (name, script) in [
+                (
+                    "codex",
+                    r#"if [ -f "$HOME/.codex/sessions/rollout-azul.jsonl" ]; then
+    exec 3<"$HOME/.codex/sessions/rollout-azul.jsonl"
+fi
+echo "$@" >> calls
+exec /bin/sleep 30"#,
+                ),
+                ("openspec", "exit 0"),
+            ] {
+                let bin = tmp.path().join(name);
+                fs::write(&bin, format!("#!/bin/sh\n{script}\n"))?;
+                fs::set_permissions(&bin, fs::Permissions::from_mode(0o755))?;
+            }
+            let status = Command::new(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "clients::tests::resume_primary_development",
+                    "--nocapture",
+                ])
+                .env_clear()
+                .env("TRAMA_TEST_DEVELOP_CHILD", "1")
+                .env("HOME", tmp.path())
+                .env("PATH", format!("{}:/usr/bin", tmp.path().display()))
+                .env("XDG_RUNTIME_DIR", tmp.path())
+                .status()?;
+            assert!(status.success());
+            return Ok(());
+        }
+        let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        let project = home.join("project");
+        fs::create_dir_all(&project)?;
+        let folder = home.join("worktree");
+        assert!(
+            Command::new("git")
+                .args(["init", "-q", "-b", "spec/test"])
+                .arg(&folder)
+                .status()?
+                .success()
+        );
+        let change = folder.join("openspec/changes/azul");
+        fs::create_dir_all(&change)?;
+        fs::write(change.join("proposal.md"), "# Azul")?;
+        let logs = home.join(".codex/sessions");
+        fs::create_dir_all(&logs)?;
+        let log = logs.join("rollout-azul.jsonl");
+        fs::write(
+            &log,
+            serde_json::json!({"type":"session_meta","payload":{"id":"azul-123","cwd":folder}})
+                .to_string(),
+        )?;
+        let data = home.join("data");
+        let mut profile = Profile::open(&data)?;
+        let server = profile.server.clone();
+        let name = server.clone();
+        let handle = thread::spawn(move || {
+            let _ = mux::serve(&name);
+        });
+        profile.transaction(|tx| {
+            tx.execute("INSERT INTO branches(name,project,origin,folder) VALUES ('spec/test',?,'changes/azul',?)",[project.to_str(),folder.to_str()])?;
+            Ok(())
+        })?;
+        let open = |profile| -> Result<_> {
+            let mut app = Workspace::new(profile, project.clone())?;
+            let i = app.open(project.clone())?;
+            let tab = app.tabs[i].clone();
+            tab.borrow_mut().reload();
+            assert_eq!(tab.borrow().worktree(), Some(folder.as_path()));
+            Ok((app.profile, tab))
+        };
+        let (mut profile, tab) = open(profile)?;
+        let wait_for = |expected: &str| -> Result<String> {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                let calls = fs::read_to_string(folder.join("calls")).unwrap_or_default();
+                if calls.contains(expected) {
+                    return Ok(calls);
+                }
+                assert!(Instant::now() < deadline, "Missing {expected} in {calls}");
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        assert!(development(&tab.borrow(), &mut profile)?.is_none());
+        let first = develop(&tab.borrow(), &mut profile, "codex")?;
+        wait_for("$openspec-apply-change azul")?;
+        let (same, tool) = open_development(&tab.borrow(), &mut profile, "claude", false)?;
+        assert_eq!(same.name, first.name);
+        assert_eq!(tool, "codex");
+        let app = Workspace::new(profile, project.clone())?;
+        let db = rusqlite::Connection::open_with_flags(
+            app.profile.home.join("trama.db"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?;
+        let mut alerts = crate::sessions::alerts::Alerts::default();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            alerts.tick(&app, Some(&first.name));
+            if db.query_row(
+                "SELECT native FROM agent_runs WHERE name=?",
+                [&first.name],
+                |r| r.get::<_, String>(0),
+            )? == "codex:azul-123"
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Codex conversation was not recorded"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+        drop(db);
+        let mut profile = app.profile;
+        mux::kill_session(&server, &first.name)?;
+        profile.transaction(|tx| {
+            for (name, mode, key) in [
+                ("cx-extra-test", "develop", "branch/spec/test"),
+                ("cx-plan", "edit", "branch/spec/test"),
+                ("cx-other", "develop", "branch/other"),
+            ] {
+                tx.execute(
+                    "INSERT INTO agents(name,project,mode,spec,tool) VALUES (?,?,?,?,'claude')",
+                    rusqlite::params![name, project.to_str(), mode, key],
+                )?;
+            }
+            Ok(())
+        })?;
+        drop((profile, tab));
+        let (mut profile, tab) = open(Profile::open(&data)?)?;
+        let previous = development(&tab.borrow(), &mut profile)?.unwrap();
+        assert!(previous.live.is_none());
+        assert_eq!(previous.tool, "codex");
+        let resumed = develop(&tab.borrow(), &mut profile, "claude")?;
+        let calls = wait_for("azul-123")?;
+        assert!(calls.lines().last().unwrap().contains("resume "));
+        assert_eq!(calls.matches("$openspec-apply-change").count(), 1);
+        assert_eq!(
+            develop(&tab.borrow(), &mut profile, "claude")?.name,
+            resumed.name
+        );
+        mux::kill_session(&server, &resumed.name)?;
+        fs::remove_file(log)?;
+        assert!(develop(&tab.borrow(), &mut profile, "codex").is_err());
+        assert_eq!(fs::read_to_string(folder.join("calls"))?, calls);
+        let fresh = open_development(&tab.borrow(), &mut profile, "codex", true)?.0;
+        assert_ne!(fresh.name, resumed.name);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while fs::read_to_string(folder.join("calls"))?
+            .matches("$openspec-apply-change")
+            .count()
+            != 2
+        {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        mux::kill_session(&server, &fresh.name)?;
+        assert!(develop(&tab.borrow(), &mut profile, "codex").is_err());
+        mux::kill_server(&server)?;
+        handle.join().unwrap();
+        Ok(())
+    }
 }

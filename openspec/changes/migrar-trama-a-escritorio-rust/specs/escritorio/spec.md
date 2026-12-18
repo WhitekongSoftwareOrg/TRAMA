@@ -71,7 +71,7 @@ El escritorio debe (SHALL) separar las acciones de la aplicación, el proyecto, 
 
 #### Scenario: Consultar una especificación
 - **WHEN** se selecciona una entrada del catálogo o del mapa
-- **THEN** se muestran las acciones aplicables de Desarrollar, Modificar y Borrar, los documentos en el editor y Sigue la trama a la derecha
+- **THEN** se muestran las acciones aplicables de Desarrollar o Retomar, Modificar y Borrar, los documentos en el editor y Sigue la trama a la derecha
 - **AND** Diferencias, Actualizar Git, Archivos y Terminal corresponden a su copia de trabajo.
 
 #### Scenario: Volver a una especificación
@@ -122,7 +122,7 @@ El escritorio debe (SHALL) separar las acciones de la aplicación, el proyecto, 
 #### Scenario: Identificar el alcance de las pestañas y las acciones
 - **WHEN** se trabaja en una especificación con varios recursos
 - **THEN** la aplicación MUST distinguir las pestañas de proyecto de las pestañas de carpeta para documentos y recursos internos
-- **AND** Actividad ofrece filtros y subfiltros segmentados y Subir, PR y Desarrollar se muestran como botones cuando corresponda.
+- **AND** Actividad ofrece filtros y subfiltros segmentados y Subir, PR y la acción Desarrollar o Retomar se muestran como botones cuando corresponda.
 
 #### Scenario: Usar controles sin indicaciones de teclado
 - **WHEN** la persona recorre los controles de escritorio

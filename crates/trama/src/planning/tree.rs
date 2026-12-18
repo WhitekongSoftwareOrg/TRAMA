@@ -162,6 +162,12 @@ impl PreparedTools {
 pub fn tools(folder: &Path, en: bool, tool: &str) -> Result<Vec<PathBuf>> {
     PreparedTools::prepare(en, tool)?.install(folder)
 }
+pub(crate) fn check_branch(folder: &Path, name: &str) -> Result<()> {
+    if read(folder, &["branch", "--show-current"])? != name {
+        return Err(name.to_owned().into());
+    }
+    Ok(())
+}
 pub fn open(profile: &mut Profile, p: &Project, origin: &str, tool: &str) -> Result<Tree> {
     let root = &p.path;
     if !origin.is_empty()
@@ -175,9 +181,7 @@ pub fn open(profile: &mut Profile, p: &Project, origin: &str, tool: &str) -> Res
                 |r| r.get(0),
             )?)
         })?;
-        if read(&folder, &["branch", "--show-current"])? != name {
-            return Err(name.into());
-        }
+        check_branch(&folder, &name)?;
         let generated = tools(&folder, p.english, tool)?;
         if !generated.is_empty() {
             profile.transaction(|tx| {

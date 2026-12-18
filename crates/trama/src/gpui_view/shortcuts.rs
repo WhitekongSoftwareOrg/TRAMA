@@ -75,7 +75,7 @@ const GROUPS: &[(&str, &str, &[Shortcut])] = &[
             ("Ctrl+Y", "Copiar documento", "Copy document"),
             ("N", "Nueva especificación", "New specification"),
             ("M", "Modificar con agente", "Modify with agent"),
-            ("D", "Desarrollar", "Develop"),
+            ("D", "Desarrollar o retomar", "Develop or resume"),
             ("Ctrl+E", "Editar documento", "Edit document"),
             ("Ctrl+K", "Completar", "Complete"),
             ("Ctrl+Delete", "Borrar", "Delete"),
