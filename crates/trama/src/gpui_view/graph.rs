@@ -20,9 +20,9 @@ enum Track {
 
 const BASE: u32 = 0x62b6ff;
 const BASE_X: f32 = 6.;
-const DOT: f32 = 21.;
+const DOT: f32 = 25.;
 fn lane_x(lane: usize) -> f32 {
-    37. + lane as f32 * 10.
+    44. + lane as f32 * 12.
 }
 const COLORS: [u32; 8] = [
     0x55dfae, 0xc49aff, 0xffae60, 0xff8099, 0x55dce5, 0xef93da, 0xc0df70, 0xffda73,
@@ -132,7 +132,7 @@ pub(super) fn page<'a>(catalog: &'a Catalog, graph: &'a Graph) -> Vec<Segment<'a
             });
         }
     }
-    let mut width: f32 = if trunk { 31. } else { 18. };
+    let mut width: f32 = if trunk { 35. } else { 18. };
     for row in &mut rows {
         let lines = &mut row.lines;
         for (lane, track) in lines.lanes.iter().enumerate() {
@@ -170,6 +170,10 @@ impl Segment<'_> {
             return if en { "No branch" } else { "Sin rama" }.into();
         };
         let state = match (link.integrated, en) {
+            (Some(false), false) if link.merged_into_origin => {
+                "Sin integrar en la base seleccionada"
+            }
+            (Some(false), true) if link.merged_into_origin => "Not merged into the selected base",
             (Some(false), false) => "Rama abierta",
             (Some(false), true) => "Open branch",
             (Some(true), false) => "Rama integrada",
@@ -225,9 +229,10 @@ impl Segment<'_> {
             |_, _, _| (),
             move |bounds, _, window, _| {
                 // La ordenación es la del catálogo. Cada fila representa una rama, no un commit.
-                let y = f32::from(window.rem_size()) * (0.75 + 1.25 / 2.);
+                let y = f32::from(bounds.size.height) / 2.;
+                let span = (y - 8.).max(0.);
                 let top = -y;
-                let bottom = f32::from(bounds.size.height) - y;
+                let bottom = y;
                 let p = |x, dy| bounds.origin + point(px(x), px(y + dy));
                 let node = |x, dy, r: f32, color| {
                     fill(
@@ -264,10 +269,7 @@ impl Segment<'_> {
                         }
                         Track::Child(down) => {
                             path.move_to(p(x, if down { bottom } else { top }));
-                            path.line_to(p(x, if down || merged_origin { 16. } else { -16. }));
-                            if down {
-                                path.line_to(p(x, -16.));
-                            }
+                            path.line_to(p(x, if !down && merged_origin { span } else { -span }));
                         }
                     }
                     stroke(path, lines.colors[lane]);
@@ -276,12 +278,12 @@ impl Segment<'_> {
                     && let Some((x, color)) = origin
                 {
                     let mut path = PathBuilder::stroke(px(2.));
-                    path.move_to(p(x - 3., -13.));
-                    path.line_to(p(x, -16.));
-                    path.line_to(p(x + 3., -13.));
+                    path.move_to(p(x - 3., -span + 4.));
+                    path.line_to(p(x, -span));
+                    path.line_to(p(x + 3., -span + 4.));
                     if merged_origin {
-                        path.move_to(p(x, -16.));
-                        path.line_to(p(x, 16.));
+                        path.move_to(p(x, -span));
+                        path.line_to(p(x, span));
                     }
                     stroke(path, color);
                 }
@@ -289,24 +291,35 @@ impl Segment<'_> {
                     window.paint_quad(node(if trunk { DOT } else { 9. }, 0., 2.5, super::MUTED));
                     return;
                 };
-                let mut path = PathBuilder::stroke(px(2.2));
+                // Reservar un tramo recto junto al nodo para distinguir salida y retorno.
+                let bend = span.min(18.);
+                let mut path = PathBuilder::stroke(px(2.3));
                 if let Some((x, _)) = origin {
-                    path.move_to(p(x, -16.));
-                    path.cubic_bezier_to(p(DOT, 0.), p(x, -8.), p(DOT, -10.));
+                    path.move_to(p(x, -span));
+                    path.cubic_bezier_to(
+                        p(DOT, -span + bend),
+                        p(x, -span + bend * 0.55),
+                        p(DOT, -span + bend * 0.45),
+                    );
                 } else {
                     path.move_to(p(DOT, -10.));
-                    path.line_to(p(DOT, 0.));
                 }
+                path.line_to(p(DOT, 0.));
                 if let Some((x, _)) = destination {
-                    path.cubic_bezier_to(p(x, 16.), p(DOT, 10.), p(x, 8.));
+                    path.line_to(p(DOT, span - bend));
+                    path.cubic_bezier_to(
+                        p(x, span),
+                        p(DOT, span - bend * 0.45),
+                        p(x, span - bend * 0.55),
+                    );
                 }
                 stroke(path, lines.color);
                 if let Some((x, color)) = origin {
-                    window.paint_quad(node(x, -16., 2.7, color));
+                    window.paint_quad(node(x, -span, 3., color));
                 }
                 if let Some((x, color)) = destination {
-                    window.paint_quad(node(x, 16., 4., color));
-                    window.paint_quad(node(x, 16., 1.7, super::PANEL));
+                    window.paint_quad(node(x, span, 5., color));
+                    window.paint_quad(node(x, span, 2.3, super::PANEL));
                 }
                 window.paint_quad(node(DOT, 0., 5., lines.color));
                 if destination.is_none() {

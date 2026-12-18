@@ -48,6 +48,7 @@ fn snapshot(
         graph::base_ref(&db, path)?
     };
     graph.base = base.clone();
+    let mut states = HashMap::new();
     for branch in &managed {
         let agent = agents.get(branch.key().to_string_lossy().as_ref()).copied();
         let root = &branch.root;
@@ -88,13 +89,17 @@ fn snapshot(
                 .or_else(|| agents.get(&branch.origin).copied())
                 .unwrap_or_default();
         }
+        if (resolve_graph || entry.kind != catalog::Kind::Spec)
+            && let Some(local) = crate::status::LocalState::read(branch, path, database)
+        {
+            states.insert(branch.name.as_str(), local);
+        }
         if entry.kind != catalog::Kind::Spec {
             remote.describe(
                 branch,
                 trama_core::git::short(&base),
                 &mut entry,
-                path,
-                database,
+                states.get(branch.name.as_str()),
             );
             if entry.kind == catalog::Kind::Archive {
                 entry.publication = catalog::Publication::Unknown;
@@ -123,7 +128,7 @@ fn snapshot(
         }
     }
     if resolve_graph && !graph.links.is_empty() {
-        graph.resolve(path, &managed, remote);
+        graph.resolve(path, &managed, remote, &states);
         if managed != crate::branches::list(&db, path)? || graph.base != graph::base_ref(&db, path)?
         {
             graph.stale = true;

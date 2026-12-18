@@ -206,9 +206,9 @@ El agente recibe las rutas de las copias. Codex recibe también los PNG, JPEG y 
 
 Pulsa el icono de los dos cuadrados para copiar el nombre de una especificación sin cambiar la selección. Una marca confirma la copia. El indicador naranja gira mientras el agente trabaja y desaparece cuando termina o necesita una respuesta.
 
-![Actividad en un proyecto de ejemplo con butacas integrada, entradas abierta y el agente trabajando en pagos](actividad.png)
+![Actividad en un proyecto de ejemplo con precios integrada en entradas, entradas integrada en main y el agente trabajando en pagos](actividad.png)
 
-La línea azul representa la base seleccionada. Sigue la curva de color hasta el círculo de cada rama. Un círculo hueco indica que sigue abierta. Si hay un punto en el centro, Trama aún no ha podido verificar la integración. Cuando la rama se integra, el círculo se rellena y la curva vuelve a un anillo del color del destino. Si el destino es otra rama, sigue su línea lateral. Pasa el ratón por el gráfico para consultar los nombres y el estado.
+La línea azul representa la base seleccionada. Sigue la curva de color hasta el círculo de cada rama. Un círculo hueco indica que sigue abierta. Si hay un punto en el centro, Trama aún no ha podido verificar la integración. Cuando la rama se integra, el círculo se rellena y la curva vuelve a un anillo del color del destino. En la captura, la curva turquesa de **precios** vuelve a la línea naranja de **entradas**. La curva de **entradas** vuelve a la línea azul de **main**. Pasa el ratón por el gráfico para consultar los nombres y el estado.
 
 ## Validar y fusionar una especificación
 

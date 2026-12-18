@@ -120,6 +120,46 @@ pub(crate) fn github(url: &str) -> Option<&str> {
         })
         .then_some(repo)
 }
+/// La etiqueta y el gráfico deben observar la misma revisión y los mismos archivos pendientes.
+pub(crate) struct LocalState {
+    pub head: String,
+    pub dirty: bool,
+    pub pending: bool,
+    pub merged: bool,
+}
+
+impl LocalState {
+    pub fn read(branch: &Branch, project: &Path, database: &Path) -> Option<Self> {
+        let (head, dirty) = git::local_state(&branch.root, &branch.name)?;
+        let in_origin = head != branch.base
+            && crate::branches::local_base(&branch.source).is_some_and(|name| {
+                name != branch.name
+                    && git::git(&branch.root)
+                        .args([
+                            "merge-base",
+                            "--is-ancestor",
+                            &head,
+                            &format!("refs/heads/{name}"),
+                        ])
+                        .output()
+                        .is_ok_and(|out| out.status.success())
+            });
+        let pending = if dirty && in_origin {
+            crate::differences::Context::from_paths(project, database, Some(&branch.root))
+                .and_then(|ctx| crate::differences::pending(&ctx.tree, Some(&ctx)))
+                .unwrap_or(true)
+        } else {
+            dirty
+        };
+        Some(Self {
+            head,
+            dirty,
+            pending,
+            merged: in_origin && !pending,
+        })
+    }
+}
+
 type Heads = std::collections::BTreeMap<String, String>;
 #[derive(Default, Clone, PartialEq)]
 pub struct Remote {
@@ -256,8 +296,7 @@ impl Remote {
         branch: &Branch,
         base: &str,
         entry: &mut trama_core::catalog::Entry,
-        project: &Path,
-        database: &Path,
+        local: Option<&LocalState>,
     ) {
         let info = entry.git.insert(trama_core::catalog::GitInfo {
             name: branch.name.clone(),
@@ -276,31 +315,10 @@ impl Remote {
             local_merged: false,
             review: None,
         });
-        let Some((head, dirty)) = git::local_state(&branch.root, &branch.name) else {
-            return;
-        };
-        if head != branch.base
-            && let Some(name) = crate::branches::local_base(&branch.source)
-        {
-            info.local_merged = git::git(&branch.root)
-                .args([
-                    "merge-base",
-                    "--is-ancestor",
-                    &head,
-                    &format!("refs/heads/{name}"),
-                ])
-                .output()
-                .is_ok_and(|out| out.status.success());
-        }
-        let dirty = if dirty && info.local_merged {
-            crate::differences::Context::from_paths(project, database, Some(&branch.root))
-                .and_then(|ctx| crate::differences::pending(&ctx.tree, Some(&ctx)))
-                .unwrap_or(true)
-        } else {
-            dirty
-        };
-        info.local_merged &= !dirty;
-        if dirty {
+        let Some(local) = local else { return };
+        let head = &local.head;
+        info.local_merged = local.merged;
+        if local.pending {
             entry.publication = Publication::Push;
             info.integrated = Some(false)
         }
@@ -311,20 +329,20 @@ impl Remote {
             .reviews
             .get(&branch.name)
             .map(|r| (r.number, r.conflict));
-        if dirty {
+        if local.pending {
             return;
         }
-        info.synced = self.heads.get(&branch.name) == Some(&head);
+        info.synced = self.heads.get(&branch.name) == Some(head);
         let base = info.target.strip_prefix("origin/").unwrap_or(&info.target);
         info.integrated = self.heads.get(base).and_then(|target| {
-            if self.merged(branch, &head, target) {
+            if self.merged(branch, head, target) {
                 Some(true)
             } else {
-                git::ancestor(&branch.root, &head, target)
+                git::ancestor(&branch.root, head, target)
             }
         });
-        if head == branch.base
-            || git::ancestor(&branch.root, &branch.base, &head) != Some(true)
+        if head == &branch.base
+            || git::ancestor(&branch.root, &branch.base, head) != Some(true)
             || info.integrated == Some(true)
         {
             return;
@@ -332,13 +350,13 @@ impl Remote {
         entry.publication = match self.heads.get(&branch.name) {
             None => Publication::Push,
             Some(remote)
-                if remote == &head
+                if remote == head
                     && info.integrated == Some(false)
-                    && self.no_pr.get(&branch.name) == Some(&head) =>
+                    && self.no_pr.get(&branch.name) == Some(head) =>
             {
                 Publication::Pr
             }
-            Some(remote) if git::ancestor(&branch.root, &head, remote) == Some(false) => {
+            Some(remote) if git::ancestor(&branch.root, head, remote) == Some(false) => {
                 Publication::Push
             }
             _ => Publication::Unknown,

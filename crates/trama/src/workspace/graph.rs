@@ -42,42 +42,41 @@ pub(crate) struct Link {
 
 impl Graph {
     // Solo en el trabajador del catálogo. La base de una PR puede ser otra.
-    pub fn resolve(&mut self, path: &Path, branches: &[Branch], remote: &Remote) {
+    pub fn resolve(
+        &mut self,
+        path: &Path,
+        branches: &[Branch],
+        remote: &Remote,
+        states: &HashMap<&str, crate::status::LocalState>,
+    ) {
         let target = revision(path, &self.base);
         let by_name: HashMap<_, _> = branches.iter().map(|b| (&b.name, b)).collect();
         for link in self.links.values_mut() {
             let branch = by_name[&link.name];
-            let Some((head, dirty)) = git::local_state(&branch.root, &branch.name) else {
+            let Some(local) = states.get(branch.name.as_str()) else {
                 continue;
             };
+            let head = &local.head;
             // La referencia registrada y el punto de partida deben coincidir en ambos historiales.
             link.verified = !link.source.is_empty()
-                && git::ancestor(&branch.root, &branch.base, &head) == Some(true)
+                && git::ancestor(&branch.root, &branch.base, head) == Some(true)
                 && revision(path, &link.source)
                     .is_some_and(|source| git::ancestor(path, &branch.base, &source) == Some(true));
-            link.integrated = if dirty {
+            link.integrated = if local.pending || head == &branch.base {
                 Some(false)
             } else {
                 target.as_ref().and_then(|oid| {
-                    if remote.merged(branch, &head, oid) {
+                    if remote.merged(branch, head, oid) {
                         Some(true)
                     } else {
-                        git::ancestor(&branch.root, &head, oid)
+                        git::ancestor(&branch.root, head, oid)
                     }
                 })
             };
-            link.merged_into_origin = !dirty
-                && link.verified
-                && crate::branches::local_base(&link.source).is_some_and(|name| {
-                    let reference = format!("refs/heads/{name}");
-                    if reference == self.base {
-                        return link.integrated == Some(true);
-                    }
-                    name != link.name
-                        && revision(path, &reference)
-                            .is_some_and(|oid| git::ancestor(path, &head, &oid) == Some(true))
-                });
-            if git::local_state(&branch.root, &branch.name) != Some((head, dirty)) {
+            link.merged_into_origin = link.verified && local.merged;
+            if git::local_state(&branch.root, &branch.name)
+                .is_none_or(|(current, dirty)| current != *head || dirty != local.dirty)
+            {
                 self.stale = true;
             }
         }
@@ -202,6 +201,24 @@ fn selected_base_and_exact_merge() -> trama_storage::Result<()> {
     let nested = read("refs/heads/missing")?;
     assert!(nested.2.links[&key].merged_into_origin);
     assert_eq!(nested.2.links[&key].integrated, None);
+    // Las copias creadas por Trama contienen auxiliares de OpenSpec sin seguimiento.
+    conn.execute(
+        r#"UPDATE branches SET tree=folder, generated='["openspec/.gitkeep"]' WHERE name='spec/b'"#,
+        [],
+    )?;
+    std::fs::write(root.join("openspec/.gitkeep"), "")?;
+    let generated = read("refs/heads/develop")?;
+    assert!(generated.0[0].git.as_ref().unwrap().local_merged);
+    assert!(generated.2.links[&key].merged_into_origin);
+    assert_eq!(generated.2.links[&key].integrated, Some(true));
+    let pending = root.join("new-work.txt");
+    std::fs::write(&pending, "work")?;
+    let edited = read("refs/heads/develop")?;
+    assert!(!edited.0[0].git.as_ref().unwrap().local_merged);
+    assert!(!edited.2.links[&key].merged_into_origin);
+    assert_eq!(edited.2.links[&key].integrated, Some(false));
+    std::fs::remove_file(pending)?;
+    std::fs::remove_file(root.join("openspec/.gitkeep"))?;
     git(&["branch", "-f", "develop", &base])?;
     let develop = read("refs/heads/develop")?;
     assert_eq!(develop.2.links[&key].integrated, Some(false));
