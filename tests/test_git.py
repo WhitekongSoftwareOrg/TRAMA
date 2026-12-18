@@ -105,6 +105,23 @@ class BranchTests(Repo, unittest.TestCase):
         self.remote.rename(self.home / 'inaccesible')
         self.assertIn('Sin acceso', git.probe(self.project, 'origin').warning)
 
+    def test_branch_ignores_imported_proposals_after_merge(self):
+        self.configured()
+        branch = git.create_branch(self.project, self.state)
+        change(branch.folder, "archive/2026-01-01-original")
+        git.git(branch.tree, "add", "openspec")
+        git.git(branch.tree, "commit", "-qm", "Cerrar propuesta")
+        change(self.project, "ajena")
+        git.git(self.project, "add", "openspec")
+        git.git(self.project, "commit", "-qm", "Otra propuesta")
+        git.git(branch.tree, "merge", "--no-edit", git.git(self.project, "rev-parse", "HEAD"))
+        self.assertEqual(Store.branch_item(branch).title, "original")
+        folder = change(branch.folder, "segunda")
+        self.assertEqual(Store.branch_item(branch).title, "segunda")
+        folder.rename(folder.parent / "archive/2026-02-02-segunda")
+        item = Store.branch_item(branch)
+        self.assertEqual((item.title, item.state()), ("segunda", "Hecha"))
+
     def test_branch_isolation_and_publication(self):
         self.configured()
         original = git.git(self.project, 'branch', '--show-current')

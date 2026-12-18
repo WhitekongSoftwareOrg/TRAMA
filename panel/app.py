@@ -568,7 +568,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         # Use OpenSpec progress before transient agent badges or translation.
         progress = item.state()
         state = self.git_states.get(item.branch)
-        if progress == "Pendiente":
+        if item.kind == "draft":
+            priority = 3
+        elif progress == "Pendiente":
             priority = 0
         elif (progress == "Hecha" and item.branch and state
               and state.integrated is False and state.pending_push is True):
@@ -1018,7 +1020,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             self.change("document", f"{self.tr(label)}   {self.doc + 1}/{len(docs)}")
             content = item.content(file)
         else:
-            content = "_Waiting for OpenSpec documents…_" if self.prefs.language == "en" else "_Esperando los documentos de OpenSpec…_"
+            content = ("_No OpenSpec documents are linked to this entry yet._"
+                       if self.prefs.language == "en" else
+                       "_Esta entrada aún no tiene documentos de OpenSpec asociados._")
         self.w("edit-doc").display = not locked and item.editable(path, file, documents=docs)
         if self.last.get("markdown") != (item.key, file, content):
             self.w("body").show_markdown(content)
@@ -1108,7 +1112,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.w("reader").scroll_home(animate=False)
         self.w("right").scroll_home(animate=False)
         self.poll()
-        if resume and key == self.key and self.current and self.current.kind != "archive":
+        if (resume and key == self.key and self.current and self.current.kind != "archive"
+                and not self.current.plan_complete):
             agent = self.preferred_agent(self.current)
             if (agent and not self.checkable_review(self.current)
                     and (agent.name in self.waiting or agent.mode == "develop" and agent.name not in self.failed)):

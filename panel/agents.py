@@ -1,5 +1,6 @@
 """Detached agent sessions shared by project tabs and terminal instances."""
 from dataclasses import dataclass, replace
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -14,7 +15,7 @@ import time
 
 from . import agy, specs
 from .specs import BIN, prompt
-from .repository import Branch
+from .repository import Branch, GitError, git
 from .preferences import TOOLS
 
 MODES = {"baseline": "Revisión inicial", "resume": "Reanudar", "shell": "Terminal", "free": "Sesión libre",
@@ -49,6 +50,54 @@ class Agent:
         if self.independent:
             return MODES[self.mode] + " · " + self.name[-5:]
         return MODES[self.mode] + " · " + (self.key.partition("/")[2] or "Nueva especificación")
+
+
+@lru_cache(maxsize=128)
+def _own_changes(tree, base, head, directory):
+    # Exclude changes brought in by merging main into an existing worktree.
+    paths = git(tree, "--no-lazy-fetch", "log", "--first-parent", "--no-merges",
+                "--format=", "--name-only", "-z", f"{base}..{head}", "--", directory)
+    return tuple(dict.fromkeys(paths.split("\0")))
+
+
+def _assigned_change(branch, candidates):
+    if len(candidates) < 2:
+        return next(iter(candidates), None)
+    if branch.base:
+        try:
+            directory = branch.folder.relative_to(branch.tree) / "openspec/changes"
+            head = git(branch.tree, "rev-parse", "HEAD")
+            local = git(branch.tree, "status", "--porcelain=v1", "--no-renames", "-zuall",
+                        "--", directory)
+            paths = [record[3:] for record in local.split("\0") if record]
+            paths.extend(_own_changes(branch.tree, branch.base, head, directory))
+        except (GitError, OSError, ValueError):
+            return None
+        # A reused branch can have an older archive, then a second proposal.
+        # Local work comes first, followed by commits in reverse chronological order.
+        remaining = {str(item.path.relative_to(branch.tree)) + "/": item for item in candidates}
+        candidates = []
+        for path in paths:
+            prefix = next((p for p in remaining if path.startswith(p)), None)
+            if prefix:
+                candidates.append(remaining.pop(prefix))
+    active = [item for item in candidates if item.kind == "changes"]
+    if len(active) == 1:
+        return active[0]
+    if not active and candidates and branch.base:
+        return candidates[0]
+    return None
+
+
+def _integrated_copy(project, branch, item):
+    """A clean merged copy must not mask a newer proposal or its archive in the project."""
+    try:
+        head = git(branch.tree, "rev-parse", "HEAD")
+        return (head != branch.base
+                and git(project, "merge-base", "HEAD", head, optional=True) == head
+                and not git(branch.tree, "status", "--porcelain", "--", item.path))
+    except (GitError, OSError):
+        return False
 
 
 class Store:
@@ -179,8 +228,7 @@ class Store:
         item = specs.locate(contents, branch.origin)
         if not branch.origin or branch.origin.startswith("specs/"):
             new = [s for s in contents if s.kind in ("changes", "archive") and s.key not in branch.initial]
-            if len(new) == 1:
-                item = new[0]
+            item = _assigned_change(branch, new) or item
         return item
 
     def catalog(self, project, branches, *, include_tasks=True):
@@ -192,6 +240,9 @@ class Store:
         for branch in branches.values():
             item = self.branch_item(branch, include_tasks=include_tasks)
             if item:
+                if (item.kind == "changes" and specs.locate(base, item.key)
+                        and _integrated_copy(project, branch, item)):
+                    continue
                 hidden.add(item.key)
                 if branch.origin.startswith("changes/"):
                     hidden.add(branch.origin)
@@ -199,7 +250,8 @@ class Store:
                 item = specs.Spec("draft", branch.origin.partition("/")[2] or branch.name,
                                   branch.folder / "openspec")
             managed.append(replace(item, branch=branch.name))
-        return managed + [item for item in base if item.key not in hidden]
+        items = managed + [item for item in base if item.key not in hidden]
+        return sorted(items, key=lambda item: item.kind == "draft")
 
     def free_tabs(self):
         return {name for name, in self.db.execute("SELECT name FROM free_tabs")}

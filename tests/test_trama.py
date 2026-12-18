@@ -641,6 +641,60 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             await pilot.click("#changes")
             self.assertEqual(app.listed, [])
 
+    async def test_complete_plan_opens_detail_with_developer_attached(self):
+        imported_change(self.project)
+        app = self.app()
+        key = "changes/exportar"
+        dev = Agent("demo", self.project, "develop", key, "[]")
+        async with app.run_test(size=(120, 38)):
+            app.open_project(self.project)
+            with patch.object(app, "preferred_agent", return_value=dev), patch.object(app, "connect") as connect:
+                app.select(key)
+                connect.assert_not_called()
+                self.assertTrue(app.w("complete").display)
+                self.assertTrue(app.w("resume").display)
+
+    async def test_close_reused_branch_after_merge(self):
+        app = self.app()
+        project = self.project
+        git.configure(project, "Demo", "demo@example.org")
+        branch = git.create_branch(project, app.store.home)
+        app.store.save_branch(project, branch)
+        work = branch.folder
+        write_change(work, "archive/2026-01-01-anterior")
+        git.git(work, "add", "openspec")
+        git.git(work, "commit", "-qm", "Anterior")
+        imported_change(work)
+
+        def entry():
+            return specs.locate(app.store.catalog(project, {branch.name: branch}), branch.key)
+
+        self.assertEqual(entry().name, "exportar")
+        git.git(work, "add", "openspec")
+        self.assertEqual(entry().name, "exportar")
+        git.git(work, "commit", "-qm", "Segundo cambio")
+        self.assertTrue(entry().plan_complete)
+        git.git(project, "merge", "--ff-only", branch.name)
+        empty = git.create_branch(project, app.store.home)
+        app.store.save_branch(project, empty)
+        with patch.object(app, "update_git"):
+            async with app.run_test(size=(140, 40)) as pilot:
+                app.open_project(project)
+                self.assertEqual(app.current.name, "exportar")
+                app.filter_catalog("changes")
+                await pilot.pause()
+                self.assertEqual(app.current.path, project / "openspec/changes/exportar")
+                self.assertTrue(await pilot.click("#complete"))
+                await app.workers.wait_for_complete()
+                self.assertFalse(any(s.title == "exportar" for s in app.listed))
+                app.filter_catalog("all")
+                entries = [s for s in app.listed if s.title == "exportar"]
+                self.assertEqual([s.state() for s in entries], ["Hecha"])
+                app.filter_catalog("base")
+                self.assertEqual({s.name for s in app.listed}, {"datos/lista", "informes"})
+                self.assertIn("JSON", (project / "openspec/specs/informes/spec.md").read_text())
+                self.assertTrue((work / "openspec/changes/exportar").is_dir())
+
     async def test_complete_failure(self):
         folder, current = imported_change(self.project)
         app = self.app()
