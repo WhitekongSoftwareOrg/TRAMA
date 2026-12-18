@@ -1644,9 +1644,10 @@ impl Render for Desktop {
                 .max_w(relative(0.55))
                 .overflow_x_scroll(),
         );
+        let project_bar = project.and_then(|i| self.project_bar(i, cx));
         let mut root = col().flex_1().min_w_0().h_full().overflow_hidden();
         if let Some(i) = project {
-            root = root.child(self.inner_bar(i, cx))
+            root = root.child(self.inner_bar(i, project_bar.is_some(), cx))
         } else if self.current.is_none() {
             root = root.child(
                 row().px_3().child(
@@ -1831,7 +1832,8 @@ impl Render for Desktop {
             .bg(rgb(bg))
             .text_color(rgb(fg))
             .capture_key_down(cx.listener(Self::key))
-            .child(header);
+            .child(header)
+            .children(project_bar);
         let mut content = row().flex_1().min_h_0().w_full().overflow_hidden();
         if let Some(side) = sidebar {
             if !compact {

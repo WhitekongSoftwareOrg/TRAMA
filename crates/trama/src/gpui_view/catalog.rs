@@ -55,12 +55,6 @@ impl Desktop {
                     )
                 }),
             ),
-            (
-                "agent",
-                p.tr("Agente", "Agent"),
-                c.current()
-                    .is_some_and(|e| e.kind == trama_core::catalog::Kind::Change),
-            ),
             ("terminal", "Terminal", true),
             (
                 "r",
@@ -93,7 +87,6 @@ impl Desktop {
                             "r" => "magnifying-glass",
                             "d" => "play",
                             "p" => "pencil-square",
-                            "agent" => "plus",
                             "delete" => "trash",
                             _ => "check-circle",
                         }))

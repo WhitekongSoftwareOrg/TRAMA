@@ -9,6 +9,7 @@ pub(super) type Key = (String, PathBuf);
 pub(super) struct Desks {
     pub active: Option<Key>,
     pub(super) global_order: Vec<String>,
+    pub(super) project_order: HashMap<String, Vec<tabs::Tab>>,
     pub bases: Option<Vec<String>>,
     pub show_side: bool,
     pub compact: bool,
@@ -73,6 +74,7 @@ impl Desks {
     pub fn forget(&mut self, id: &str) {
         self.items.retain(|(owner, _), _| owner != id);
         self.explorer.remove(id);
+        self.project_order.remove(id);
     }
     pub fn record(&mut self, p: &Project, label: String, mut shell: Shell) {
         if label != "Terminal" {
@@ -351,7 +353,50 @@ impl Desktop {
             Err(e) => self.notice = e.to_string(),
         }
     }
-    pub(super) fn inner_bar(&self, i: usize, cx: &mut Context<Self>) -> Div {
+    fn session_actions(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let tr = |a, b| self.workspace.tr(a, b);
+        row()
+            .id("session-actions")
+            .gap_1()
+            .max_w(relative(0.65))
+            .overflow_x_scroll()
+            .child(
+                action_button("free")
+                    .small()
+                    .ghost()
+                    .icon(hero("plus"))
+                    .label(tr("Sesión libre", "Free session"))
+                    .on_click(cx.listener(|this, _, w, cx| this.free_session(w, cx))),
+            )
+            .child(
+                action_button("issue")
+                    .small()
+                    .ghost()
+                    .icon(hero("bug-ant"))
+                    .label(tr("Resolver incidencia", "Resolve issue"))
+                    .on_click(cx.listener(|this, _, w, cx| this.document_action("issue", w, cx))),
+            )
+    }
+    pub(super) fn project_bar(&self, i: usize, cx: &mut Context<Self>) -> Option<Div> {
+        let sessions = self.desk.project_tabs(&self.workspace, i);
+        if sessions.is_empty() {
+            return None;
+        }
+        Some(
+            row()
+                .w_full()
+                .h(px(39.))
+                .flex_shrink_0()
+                .bg(rgb(PANEL))
+                .border_b_1()
+                .border_color(rgb(EDGE))
+                .px_2()
+                .gap_1()
+                .child(self.tab_strip(sessions, true, cx))
+                .child(self.session_actions(cx)),
+        )
+    }
+    pub(super) fn inner_bar(&self, i: usize, has_sessions: bool, cx: &mut Context<Self>) -> Div {
         let p = self.workspace.tabs[i].borrow();
         let tr = |a, b| p.tr(a, b);
         let d = self.desk.current().unwrap();
@@ -384,28 +429,18 @@ impl Desktop {
             .h_full()
             .gap_1()
             .overflow_x_scroll()
-            .child(self.strip(i, cx))
-            .child(
-                action_button("free")
-                    .small()
-                    .ghost()
-                    .icon(hero("plus"))
-                    .label(tr("Sesión libre", "Free session"))
-                    .on_click(cx.listener(|this, _, w, cx| this.free_session(w, cx))),
-            )
-            .child(
-                action_button("issue")
-                    .small()
-                    .ghost()
-                    .icon(hero("bug-ant"))
-                    .label(tr("Resolver incidencia", "Resolve issue"))
-                    .on_click(cx.listener(|this, _, w, cx| this.document_action("issue", w, cx))),
-            );
+            .child(self.strip(i, cx));
+        let bar = bar.child(tabs);
+        let bar = if has_sessions {
+            bar
+        } else {
+            bar.child(self.session_actions(cx))
+        };
         let mut out = col()
             .flex_shrink_0()
             .border_b_1()
             .border_color(rgb(EDGE))
-            .child(bar.child(tabs));
+            .child(bar);
         if let Some(error) = &d.launch_error {
             out = out.child(
                 row()
@@ -436,19 +471,13 @@ impl Desktop {
         }
         out
     }
-    pub(super) fn develop(
-        &mut self,
-        tool: &str,
-        additional: bool,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn develop(&mut self, tool: &str, w: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.current else { return };
         let mut p = self.workspace.tabs[i].borrow_mut();
         if let Some(d) = self.desk.current_mut() {
             d.launch_error = None;
         }
-        match crate::clients::develop_with(&p, &mut self.workspace.profile, tool, additional)
+        match crate::clients::develop(&p, &mut self.workspace.profile, tool)
             .and_then(|s| Ok((pty::Panel::attach(&s)?, s)))
         {
             Ok((panel, s)) => {
@@ -458,9 +487,7 @@ impl Desktop {
                 p.reload();
                 let session = s.name.clone();
                 self.desk.record(&p, crate::clients::name(tool).into(), s);
-                if !additional {
-                    self.desk.items.entry(key(&p)).or_default().development = Some(session);
-                }
+                self.desk.items.entry(key(&p)).or_default().development = Some(session);
                 self.desk.tree_focus = false;
                 self.notice.clear()
             }

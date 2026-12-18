@@ -255,12 +255,7 @@ impl Desktop {
             },
             "d" => {
                 drop(p);
-                self.develop(self.saved.agents.selected[2], false, w, cx);
-                return;
-            }
-            "agent" => {
-                drop(p);
-                self.develop(self.saved.agents.selected[2], true, w, cx);
+                self.develop(self.saved.agents.selected[2], w, cx);
                 return;
             }
             "r" => p.review(),

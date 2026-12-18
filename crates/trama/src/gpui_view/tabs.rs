@@ -48,7 +48,7 @@ pub(super) enum Tab {
     Document,
     File(PathBuf),
     Shell(String),
-    Free(String),
+    ProjectSession(String),
     Modify,
     Diff,
 }
@@ -78,6 +78,30 @@ pub(super) fn panel_title(d: &Dialog, en: bool) -> &'static str {
 }
 const SCOPES: &str = "project_free_sessions";
 impl Desks {
+    fn is_project_session(&self, s: &crate::sessions::Session) -> bool {
+        s.mode == "issue" || (s.mode == "free" && self.free.contains(&s.shell.name))
+    }
+    pub(super) fn project_tabs(&self, app: &Workspace, i: usize) -> Vec<(Tab, String)> {
+        let p = app.tabs[i].borrow();
+        let mut tabs = vec![];
+        for tab in &app.tabs {
+            let tab = tab.borrow();
+            let Some(s) = &tab.session else { continue };
+            if s.folder != p.path || !self.is_project_session(s) {
+                continue;
+            }
+            let kind = if s.mode == "issue" {
+                p.tr("Incidencia", "Issue")
+            } else {
+                p.tr("Libre", "Free")
+            };
+            tabs.push((
+                Tab::ProjectSession(s.shell.name.clone()),
+                format!("{kind} · {}", crate::clients::name(&s.tool)),
+            ));
+        }
+        tabs
+    }
     pub(super) fn restore(app: &mut Workspace) -> Self {
         let mut desks = Self::default();
         let scopes = app
@@ -87,11 +111,12 @@ impl Desks {
             .and_then(|v| v.as_array());
         let mut roots = vec![];
         for tab in &app.tabs {
-            if let Some(s) = &tab.borrow().session
-                && s.mode == "free"
-                && scopes.is_some_and(|v| v.iter().any(|id| id == &s.shell.name))
-            {
+            let tab = tab.borrow();
+            let Some(s) = &tab.session else { continue };
+            if s.mode == "free" && scopes.is_some_and(|v| v.iter().any(|id| id == &s.shell.name)) {
                 desks.free.insert(s.shell.name.clone());
+            }
+            if desks.is_project_session(s) {
                 roots.push(s.folder.clone())
             }
         }
@@ -156,7 +181,7 @@ impl Desktop {
     pub(super) fn owner_of(&self, i: usize) -> Option<usize> {
         let tab = self.workspace.tabs.get(i)?.borrow();
         let s = tab.session.as_ref()?;
-        if !self.desk.free.contains(&s.shell.name) {
+        if !self.desk.is_project_session(s) {
             return None;
         }
         self.workspace.tabs.iter().position(|t| {
@@ -269,11 +294,17 @@ impl Desktop {
     fn active_tab(&self) -> Option<Tab> {
         let d = self.desk.current()?;
         if let Some(t) = &self.terminal {
-            return Some(if self.desk.free.contains(&t.name) {
-                Tab::Free(t.name.clone())
-            } else {
-                Tab::Shell(t.name.clone())
-            });
+            return Some(
+                if self
+                    .session_index(&t.name)
+                    .and_then(|i| self.owner_of(i))
+                    .is_some()
+                {
+                    Tab::ProjectSession(t.name.clone())
+                } else {
+                    Tab::Shell(t.name.clone())
+                },
+            );
         }
         if let Some(id) = &d.panel {
             return Some(id.clone());
@@ -341,21 +372,23 @@ impl Desktop {
                 all.push((panel, panel_title(dialog, p.english).into()))
             }
         }
-        for (j, tab) in self.workspace.tabs.iter().enumerate() {
-            if self.owner_of(j) == Some(i)
-                && let Some(s) = &tab.borrow().session
-            {
-                all.push((
-                    Tab::Free(s.shell.name.clone()),
-                    format!(
-                        "{} · {}",
-                        p.tr("Libre", "Free"),
-                        crate::clients::name(&s.tool)
-                    ),
-                ))
-            }
+        self.tab_strip(all, false, cx)
+    }
+    pub(super) fn tab_strip(
+        &self,
+        mut all: Vec<(Tab, String)>,
+        project: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let owner = self.desk.active.as_ref().unwrap();
+        let order = if project {
+            self.desk.project_order.get(&owner.0)
+        } else {
+            Some(&self.desk.current().unwrap().order)
+        };
+        if let Some(order) = order {
+            all.sort_by_key(|(id, _)| order.iter().position(|t| t == id).unwrap_or(usize::MAX));
         }
-        all.sort_by_key(|(id, _)| d.order.iter().position(|t| t == id).unwrap_or(usize::MAX));
         let active = self.active_tab();
         let ids = all.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
         let mut strip = row().flex_1().min_w_0().h_full().items_end();
@@ -366,13 +399,13 @@ impl Desktop {
             let order = ids.clone();
             let chosen = active.as_ref() == Some(&id);
             let drag = DragTab {
-                owner: self.desk.active.clone().unwrap(),
+                owner: owner.clone(),
                 source: id.clone(),
                 label: label.clone(),
             };
             let target = Target::Inner(drag.owner.clone(), id.clone(), ids.clone());
             let element = row()
-                .id(("inner", ix))
+                .id((if project { "project-session" } else { "inner" }, ix))
                 .h(px(36.))
                 .flex_shrink_0()
                 .items_end()
@@ -386,7 +419,14 @@ impl Desktop {
                         .child(div().max_w(px(152.)).truncate().text_sm().child(label))
                         .child(
                             div()
-                                .id(("dismiss", ix))
+                                .id((
+                                    if project {
+                                        "dismiss-session"
+                                    } else {
+                                        "dismiss"
+                                    },
+                                    ix,
+                                ))
                                 .rounded_sm()
                                 .px_1()
                                 .text_sm()
@@ -410,11 +450,14 @@ impl Desktop {
                     let mut order = order.clone();
                     if let Some(from) = order.iter().position(|id| id == &drag.source)
                         && let Some(to) = order.iter().position(|id| id == &over)
-                        && let Some(d) = this.desk.current_mut()
                     {
                         let item = order.remove(from);
                         order.insert(to, item);
-                        d.order = order;
+                        if project {
+                            this.desk.project_order.insert(drag.owner.0.clone(), order);
+                        } else if let Some(d) = this.desk.current_mut() {
+                            d.order = order;
+                        }
                         cx.notify()
                     }
                 }));
@@ -424,7 +467,11 @@ impl Desktop {
             .flex_1()
             .min_w(px(if ids.is_empty() { 0. } else { 128. }))
             .h_full()
-            .child(strip.id(("open-tabs", i)).overflow_x_scroll())
+            .child(
+                strip
+                    .id(if project { "project-tabs" } else { "open-tabs" })
+                    .overflow_x_scroll(),
+            )
     }
     pub(super) fn select_inner(&mut self, id: &Tab, w: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = self.desk.current() else { return };
@@ -440,7 +487,7 @@ impl Desktop {
                     self.shell_tab(ix, w, cx)
                 }
             }
-            Tab::Free(name) => {
+            Tab::ProjectSession(name) => {
                 if let Some(ix) = self.session_index(name) {
                     self.project_session(ix, w, cx)
                 }
@@ -501,7 +548,7 @@ impl Desktop {
                     d.selected = (j != ix).then(|| j - usize::from(j > ix))
                 }
             }
-            Tab::Free(name) => {
+            Tab::ProjectSession(name) => {
                 if let Some(ix) = self.session_index(name) {
                     if let Err(e) = self.workspace.close_session(ix) {
                         self.notice = e.to_string();
@@ -514,8 +561,9 @@ impl Desktop {
                             *i -= 1
                         }
                     }
-                    self.desk.free.remove(name);
-                    self.save_scope();
+                    if self.desk.free.remove(name) {
+                        self.save_scope();
+                    }
                 }
             }
             Tab::Modify | Tab::Diff => {
@@ -788,5 +836,65 @@ impl Desktop {
                 .into();
         }
         cx.notify()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Desks, SCOPES, Tab, Workspace};
+    use crate::shell::Shell;
+
+    #[test]
+    fn project_bar_tracks_only_local_free_sessions_and_issues() -> trama_storage::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let project = tmp.path().join("project");
+        let other = tmp.path().join("other");
+        std::fs::create_dir_all(&project)?;
+        std::fs::create_dir_all(&other)?;
+        let mut app = Workspace::new(
+            trama_storage::Profile::open(&tmp.path().join("data"))?,
+            project.clone(),
+        )?;
+        let mut settings = app.profile.settings().clone();
+        settings.insert(SCOPES.into(), serde_json::json!(["cx-local"]));
+        app.profile.save(settings)?;
+        for (name, mode, path) in [
+            ("cx-global", "free", &project),
+            ("cx-local", "free", &project),
+            ("cx-issue", "issue", &project),
+            ("cx-other", "issue", &other),
+        ] {
+            let shell = Shell {
+                name: name.into(),
+                server: "test".into(),
+                bottom: false,
+            };
+            app.session_tab(shell, "codex", mode, path);
+        }
+        let desks = Desks::restore(&mut app);
+        let sessions = |app: &Workspace, path: &std::path::Path| {
+            let i = app
+                .tabs
+                .iter()
+                .position(|tab| tab.borrow().is_project() && tab.borrow().path == path)
+                .unwrap();
+            desks
+                .project_tabs(app, i)
+                .into_iter()
+                .map(|(tab, _)| tab)
+                .collect::<Vec<_>>()
+        };
+        let local = Tab::ProjectSession("cx-local".into());
+        let issue = Tab::ProjectSession("cx-issue".into());
+        assert_eq!(sessions(&app, &project), [local, issue.clone()]);
+        app.tabs.remove(1);
+        assert_eq!(sessions(&app, &project), [issue]);
+        app.tabs.remove(1);
+        assert!(sessions(&app, &project).is_empty());
+        assert_eq!(
+            sessions(&app, &other),
+            [Tab::ProjectSession("cx-other".into())]
+        );
+        Ok(())
     }
 }
