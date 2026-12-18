@@ -210,7 +210,7 @@ Cerrar una pestaña libre con **×**, clic central o **Ctrl+W** termina su proce
 | En revisión | Todas las tareas están marcadas y el cambio sigue sin archivar. |
 | ✓ Hecha | El cambio está archivado en OpenSpec. |
 
-**Cerrar un cambio importado.** Si sincronizas una propuesta con 3/3 tareas marcadas, en **Cambios** aparecerá **En revisión**. Abre su detalle en una copia editable y pulsa **Marcar como completada**. Trama vuelve a leer las tareas, valida el cambio y ensaya la sincronización. Si todo encaja, OpenSpec incorpora los requisitos a **Vigentes** y archiva la propuesta, que pasa a **Hecha**. No hace falta una rama propia ni una sesión de agente. Si hay un conflicto, corrige el delta y vuelve a intentarlo.
+**Cerrar un cambio importado.** Si sincronizas una propuesta con 3/3 tareas marcadas, en **Cambios** aparecerá **En revisión**. Abre su detalle en una copia editable y pulsa **Marcar como completada**. Trama vuelve a leer las tareas, valida el cambio y ensaya la sincronización. Si todo encaja, OpenSpec incorpora los requisitos a **Vigentes** y archiva la propuesta. Desaparece de **Cambios** y puedes consultarla en **Todas** como **Hecha**. No hace falta una rama propia ni una sesión de agente. Si hay un conflicto, corrige el delta y vuelve a intentarlo.
 
 La detección de preguntas y actividad depende del texto visible en cada terminal. Los avisos de escritorio y sonido requieren las herramientas opcionales. El archivado se comprueba por separado y puede generar un sonido incluso después de salir de Trama.
 
@@ -284,7 +284,7 @@ Las letras se aplican en su vista correspondiente. Cuando escribes dentro de un 
 
 ## Trama en OpenSpec
 
-Abre este mismo clon en Trama. El filtro **Vigentes** muestra el comportamiento esperado de cada capacidad. En **Cambios** puedes leer las propuestas archivadas con sus tareas completadas. El [índice de especificaciones](openspec/README.md) enlaza cada capacidad con su implementación, sus pruebas y el cambio archivado.
+Abre este mismo clon en Trama. El filtro **Vigentes** muestra el comportamiento esperado de cada capacidad. **Cambios** reúne los borradores y las propuestas activas. En **Todas** también puedes leer las propuestas archivadas con sus tareas completadas. El [índice de especificaciones](openspec/README.md) enlaza cada capacidad con su implementación, sus pruebas y el cambio archivado.
 
 Para preparar este catálogo usamos el módulo de ramas de Trama y comprobamos el resultado en su propia interfaz. El registro inicial documenta retrospectivamente **20 capacidades y 78 escenarios**, con **141 tareas y comprobaciones marcadas como hechas**. Para los cambios siguientes, parte de los requisitos vigentes y registra solo las diferencias de comportamiento en la nueva propuesta.
 

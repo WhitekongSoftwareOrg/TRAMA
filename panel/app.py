@@ -641,19 +641,31 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 else:
                     self.notify(self.tr("La sesión ha terminado."))
         item = self.current
+        if item and self.category == "changes" and item.kind == "archive" and not self.agent:
+            # The selected proposal was archived while this view was open.
+            item = None
+            self.key = ""
+            self.doc = 0
+            self.w("reader").scroll_home(animate=False)
+            self.w("right").scroll_home(animate=False)
         if item:
             self.key = item.key
-            if self.category != "all" and (item.kind == "specs") != (self.category == "base"):
+            if not self.in_category(item):
                 self.category = "all"
         if self.category == "all":
             self.listed = sorted(self.items, key=lambda s: s.kind == "archive")
         else:
-            self.listed = [s for s in self.items if (s.kind == "specs") == (self.category == "base")]
+            self.listed = [s for s in self.items if self.in_category(s)]
         if not item and self.listed and not self.agent:
             item = self.listed[0]
             self.key = item.key
         self.layout_panels()
         self.render_specs(item)
+
+    def in_category(self, item):
+        if self.category == "changes":
+            return item.kind in ("draft", "changes")
+        return self.category == "all" or item.kind == "specs"
 
     def render_spec_table(self, item):
         widget = self.w("specs")
@@ -832,6 +844,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.agent = None
         self.view = "main"
         self.key = key
+        if self.current and not self.in_category(self.current):
+            self.category = "all"
         self.doc = 0
         self.w("reader").scroll_home(animate=False)
         self.w("right").scroll_home(animate=False)
