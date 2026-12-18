@@ -305,14 +305,14 @@ impl Desktop {
         let p = self.workspace.tabs[i].borrow();
         let tr = |a, b| p.tr(a, b);
         let d = self.desk.current().unwrap();
-        let mut tabs = row()
+        let mut bar = row()
             .gap_1()
             .px_2()
             .h(px(39.))
             .flex_shrink_0()
             .bg(rgb(PANEL));
         if self.desk.compact {
-            tabs = tabs.child(
+            bar = bar.child(
                 action_button("activity")
                     .small()
                     .ghost()
@@ -324,8 +324,17 @@ impl Desktop {
                     })),
             );
         }
-        tabs = tabs.child(self.strip(i, cx));
-        tabs = tabs
+        if let Some(entry) = p.catalog.current() {
+            bar = bar.child(self.spec_link(entry.title.clone(), cx));
+        }
+        let tabs = row()
+            .id("inner-tabs")
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .gap_1()
+            .overflow_x_scroll()
+            .child(self.strip(i, cx))
             .child(
                 action_button("free")
                     .small()
@@ -346,7 +355,7 @@ impl Desktop {
             .flex_shrink_0()
             .border_b_1()
             .border_color(rgb(EDGE))
-            .child(tabs.id("inner-tabs").overflow_x_scroll());
+            .child(bar.child(tabs));
         if p.catalog.current().is_some() {
             let mut controls = row()
                 .px_2()

@@ -278,13 +278,50 @@ impl Desktop {
                 .map_or(Tab::Document, |ix| Tab::File(d.files[ix].path.clone())),
         )
     }
+    pub(super) fn spec_link(&self, title: String, cx: &mut Context<Self>) -> impl IntoElement {
+        let active = self.active_tab() == Some(Tab::Document);
+        let colors = &Theme::global(cx).colors;
+        let hover = colors.button_primary_hover;
+        let foreground = colors.primary_foreground;
+        row()
+            .id("spec-link")
+            .h(px(32.))
+            .max_w(relative(0.55))
+            .flex_shrink_0()
+            .px_3()
+            .gap_2()
+            .cursor_pointer()
+            .border_1()
+            .border_color(colors.primary)
+            .bg(if active {
+                colors.primary
+            } else {
+                colors.list_active
+            })
+            .text_color(if active {
+                colors.primary_foreground
+            } else {
+                colors.primary
+            })
+            .when(!active, |link| {
+                link.hover(move |s| s.bg(hover).text_color(foreground))
+            })
+            .child(hero("document-text").size(px(16.)).flex_shrink_0())
+            .child(
+                div()
+                    .id("spec-title")
+                    .min_w_0()
+                    .overflow_x_scroll()
+                    .whitespace_nowrap()
+                    .text_sm()
+                    .child(title),
+            )
+            .on_click(cx.listener(|this, _, w, cx| this.content(w, cx)))
+    }
     pub(super) fn strip(&self, i: usize, cx: &mut Context<Self>) -> Div {
         let d = self.desk.current().unwrap();
         let p = self.workspace.tabs[i].borrow();
         let mut all = vec![];
-        if let Some(entry) = p.catalog.current() {
-            all.push((Tab::Document, entry.title.clone()))
-        }
         for (ix, (label, s)) in d.shells.iter().enumerate() {
             all.push((Tab::Shell(s.name.clone()), format!("{label} · {}", ix + 1)))
         }
@@ -342,21 +379,19 @@ impl Desktop {
                         .selected(chosen)
                         .cursor_pointer()
                         .child(div().max_w(px(152.)).truncate().text_sm().child(label))
-                        .when(id != Tab::Document, |tab| {
-                            tab.child(
-                                div()
-                                    .id(("dismiss", ix))
-                                    .rounded_sm()
-                                    .px_1()
-                                    .text_sm()
-                                    .hover(|s| s.bg(rgb(0x475569)))
-                                    .child(hero("x-mark").size(px(12.)))
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        cx.stop_propagation();
-                                        this.close_inner(&close, w, cx)
-                                    })),
-                            )
-                        })
+                        .child(
+                            div()
+                                .id(("dismiss", ix))
+                                .rounded_sm()
+                                .px_1()
+                                .text_sm()
+                                .hover(|s| s.bg(rgb(0x475569)))
+                                .child(hero("x-mark").size(px(12.)))
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    cx.stop_propagation();
+                                    this.close_inner(&close, w, cx)
+                                })),
+                        )
                         .on_click(
                             cx.listener(move |this, _, w, cx| this.select_inner(&select, w, cx)),
                         )
@@ -382,7 +417,7 @@ impl Desktop {
         }
         div()
             .flex_1()
-            .min_w_0()
+            .min_w(px(if ids.is_empty() { 0. } else { 128. }))
             .h_full()
             .child(strip.id(("open-tabs", i)).overflow_x_scroll())
     }
@@ -419,14 +454,17 @@ impl Desktop {
         }
     }
     pub(super) fn close_active(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if let Some(id) = self.active_tab()
-            && id != Tab::Document
-        {
-            self.close_inner(&id, w, cx);
-            true
-        } else {
-            false
+        let Some(id) = self.active_tab() else {
+            return false;
+        };
+        if id == Tab::Document {
+            // Consume Ctrl+W on the specification before it can close the project.
+            return self
+                .current
+                .is_some_and(|i| self.workspace.tabs[i].borrow().catalog.current().is_some());
         }
+        self.close_inner(&id, w, cx);
+        true
     }
     fn close_inner(&mut self, id: &Tab, w: &mut Window, cx: &mut Context<Self>) {
         let active = self.active_tab().as_ref() == Some(id);
@@ -629,9 +667,6 @@ impl Desktop {
             )
             .context_menu(move |mut menu, _, _| {
                 for (title, all) in [(close, false), (others, true)] {
-                    if !all && matches!(target, Target::Inner(_, Tab::Document, _)) {
-                        continue;
-                    }
                     let owner = owner.clone();
                     let target = target.clone();
                     menu = menu.item(PopupMenuItem::new(title).on_click(move |_, w, cx| {
@@ -724,7 +759,7 @@ impl Desktop {
                     return;
                 }
                 self.select_inner(id, w, cx);
-                for tab in tabs.iter().filter(|t| *t != id && **t != Tab::Document) {
+                for tab in tabs.iter().filter(|t| *t != id) {
                     let Some(d) = self.desk.current() else { return };
                     if match tab {
                         Tab::File(path) => d.files.iter().any(|v| v.path == *path && v.dirty(cx)),
