@@ -28,8 +28,13 @@ Al pulsar «＋ Sesión libre» o Ctrl+N, Trama debe (SHALL) permitir elegir un 
 - **WHEN** la persona pulsa Esc en el selector
 - **THEN** vuelve a la pestaña y selección de origen sin crear ninguna pestaña, proceso ni registro de sesión.
 
-#### Scenario: Inicio o pestaña libre
-- **WHEN** la persona pulsa «＋ Sesión libre» o Ctrl+N desde Inicio o desde una sesión libre, aunque haya proyectos en otras pestañas
+#### Scenario: Nueva sesión desde una sesión libre del proyecto
+- **WHEN** la persona pulsa «＋ Sesión libre» o Ctrl+N con una sesión libre del proyecto activa
+- **THEN** Trama vuelve a ofrecer «Proyecto actual» y «Carpeta de Trama» sin cambiar de pestaña
+- **AND** al elegir «Proyecto actual» abre una sesión independiente en la raíz del mismo proyecto y mantiene la anterior abierta.
+
+#### Scenario: Inicio o sesión libre global
+- **WHEN** la persona pulsa «＋ Sesión libre» o Ctrl+N desde Inicio o desde una sesión libre global, aunque haya proyectos en otras pestañas
 - **THEN** Trama muestra la raíz de la instalación de Trama como destino fijo, sin ofrecer un selector de carpetas, y permite elegir el agente con ratón o teclado
 - **AND** solo al confirmar se abre una nueva sesión libre con ese agente en la ruta mostrada.
 

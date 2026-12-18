@@ -1,7 +1,7 @@
 //! Ventana en evaluación. Comparte proyectos, catálogo, perfil y sesiones con Ratatui.
 mod catalog;
-mod home;
 mod graph;
+mod home;
 mod icons;
 mod ribbon;
 mod shortcuts;
@@ -957,8 +957,8 @@ impl Desktop {
                             .child(kicker(status)),
                     )
                     .when_some(
-                        self.validate_button(&project,entry,("validate-row",pos),true,cx),
-                        |row,b|row.child(b),
+                        self.validate_button(&project, entry, ("validate-row", pos), true, cx),
+                        |row, b| row.child(b),
                     )
                     .on_click(cx.listener(move |this, _, w, cx| this.select_entry(i, pos, w, cx))),
             );

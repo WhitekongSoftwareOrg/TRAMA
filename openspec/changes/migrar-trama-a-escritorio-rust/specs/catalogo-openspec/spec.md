@@ -83,6 +83,16 @@ En escritorio GPUI se debe conservar la lista sin ofrecer el árbol Git. Los esc
 - **WHEN** se abre, recorre y cierra el árbol con archivos locales modificados
 - **THEN** permanecen iguales la rama activa, las referencias, el índice, los archivos y los directorios de trabajo.
 
+#### Scenario: Seguir una rama visualmente
+- **WHEN** se consulta una fusión con commits en dos ramas
+- **THEN** se pueden seguir las líneas de ambas ramas desde el nodo de fusión hasta el origen común sin buscar referencias numéricas
+- **AND** las ramas que apuntan a la misma revisión comparten nodo y conservan sus nombres y estados.
+
+#### Scenario: Ampliar el historial
+- **WHEN** se amplía el gráfico en una terminal de 120 columnas
+- **THEN** se leen los carriles, el asunto de cada commit visible, su autor, fecha y hash abreviado en columnas alineadas
+- **AND** al reducirlo se recupera el documento abierto sin modificar el repositorio.
+
 ### Requirement: Distinguir la integración en la base del árbol
 
 En terminal, Trama debe (SHALL) identificar la base elegida y mostrar para cada rama comparada «Integrada», «Sin integrar» o «Sin verificar» según la evidencia disponible sobre su trabajo actual. Debe renovar la comparación al abrir el árbol, al actualizar el catálogo o al cambiar la base.

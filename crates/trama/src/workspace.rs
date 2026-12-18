@@ -107,7 +107,7 @@ fn snapshot(
                             .join(branch.key())
                             .join(spec.key.strip_prefix(root.join("openspec"))?);
                         spec.git = entry.git.clone();
-                        graph.associate(spec.key.clone(),branch);
+                        graph.associate(spec.key.clone(), branch);
                         branches.insert(spec.key.clone(), root.clone());
                         entries.push(spec);
                     }
