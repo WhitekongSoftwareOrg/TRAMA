@@ -25,5 +25,11 @@
 ## 4. Comprobaciones de integración
 
 - [x] 4.1 Ejecutar `.venv/bin/python -m unittest discover -s tests -p 'test_connections.py' -v` con directorios temporales, Tailscale simulado y sin credenciales reales. Repetir con `.venv/bin/python -m unittest discover -s tests -v` y comprobar que la suite completa pasa sin Tailscale instalado.
-- [ ] 4.2 En una tailnet de prueba, abrir dos instancias con datos ficticios. Usar un cliente de prueba desde Android y un navegador desde un origen HTTPS con dos códigos de B. Comprobar que solo B muestra dos filas, que desconectar uno conserva el otro y que un equipo fuera de la tailnet no puede entrar con un código válido.
-- [ ] 4.3 Interrumpir Tailscale, reconectar con un código nuevo y salir con F10 mientras queda una invitación pendiente. Verificar que se cierran los canales, no queda una ruta de Trama disponible y, al reabrir, solo se recupera la sesión local de tmux de prueba.
+- [x] 4.2 En una tailnet de prueba, abrir dos instancias con datos ficticios. Usar un cliente de prueba desde Android y un navegador desde un origen HTTPS con dos códigos de B. Comprobar que solo B muestra dos filas, que desconectar uno conserva el otro y que un equipo fuera de la tailnet no puede entrar con un código válido.
+- [x] 4.3 Interrumpir Tailscale, reconectar con un código nuevo y salir con F10 mientras queda una invitación pendiente. Verificar que se cierran los canales, no queda una ruta de Trama disponible y, al reabrir, solo se recupera la sesión local de tmux de prueba.
+
+### Alcance de la verificación
+
+El usuario aceptó el cierre de 4.2 y 4.3 con las comprobaciones disponibles. Se verificaron dos rutas privadas distintas, la pérdida de Serve, la renovación del código, la retirada de la ruta propia con F10 y la recuperación de tmux. El usuario confirmó la conexión móvil. Quedaron sin verificar en la red real la conexión simultánea de Android y web, la desconexión independiente, el rechazo desde un equipo externo y la interrupción de Tailscale con un cliente activo.
+
+Pasaron las pruebas de conexiones y las opcionales de tmux. La suite general registró un error en `test_base_selector` al reabrir el proyecto.
