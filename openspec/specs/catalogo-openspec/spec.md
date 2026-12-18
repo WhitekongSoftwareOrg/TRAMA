@@ -16,7 +16,7 @@ Trama debe (SHALL) resolver la raíz al elegir una carpeta dentro de OpenSpec.
 
 ### Requirement: Separar capacidades y cambios
 
-Trama debe (SHALL) clasificar cambios activos, cambios archivados y documentos vigentes anidados. Trama debe (SHALL) ofrecer las pestañas Todas, Cambios y Vigentes e identificar como activa la que corresponde a la lista mostrada.
+Trama debe (SHALL) clasificar cambios activos, cambios archivados y documentos vigentes anidados. Trama debe (SHALL) ofrecer las pestañas Todas, Cambios y Vigentes e identificar como activa la que corresponde a la lista mostrada. Cambios debe incluir solo borradores y propuestas activas. Todas debe conservar también las propuestas archivadas con sus tareas.
 
 #### Scenario: Filtro de especificaciones vigentes
 - **WHEN** se elige el filtro Vigentes
@@ -24,7 +24,7 @@ Trama debe (SHALL) clasificar cambios activos, cambios archivados y documentos v
 
 #### Scenario: Recorrer las tres vistas del catálogo
 - **WHEN** en un proyecto con un cambio activo, uno archivado y una especificación vigente se seleccionan Cambios, Vigentes y Todas sucesivamente
-- **THEN** Cambios muestra ambos cambios, Vigentes muestra solo la especificación y Todas reúne las tres entradas
+- **THEN** Cambios muestra solo el cambio activo, Vigentes muestra solo la especificación y Todas reúne las tres entradas
 - **AND** el mapa de actividad corresponde a la lista de la pestaña seleccionada.
 
 #### Scenario: Usar el catálogo compacto
@@ -161,6 +161,7 @@ Trama debe (SHALL) conservar el borrador durante los refrescos y evitar sobrescr
 #### Scenario: Error de escritura o pérdida del destino
 - **WHEN** se pulsa «Guardar» después de perder el permiso de escritura o de que se retire el archivo
 - **THEN** se informa del fallo en el idioma activo y se conserva el borrador sin truncar, recrear ni sustituir el archivo por otro.
+
 ### Requirement: Buscar en la lista de especificaciones
 
 Trama debe (SHALL) ofrecer un campo de búsqueda en la lista del proyecto abierto. Al editar la consulta, debe mostrar solo las entradas del filtro activo cuyo nombre visible o alguno de sus documentos disponibles contenga el texto literal buscado, sin distinguir mayúsculas de minúsculas e ignorando los espacios al principio y al final de la consulta.
@@ -175,7 +176,7 @@ Trama debe (SHALL) ofrecer un campo de búsqueda en la lista del proyecto abiert
 
 #### Scenario: Cambio del filtro con una consulta activa
 - **WHEN** «entrega» coincide con una especificación vigente, un cambio activo y uno archivado, y se pasa de Todas a Cambios
-- **THEN** se mantiene la consulta y solo aparecen los dos cambios
+- **THEN** se mantiene la consulta y solo aparece el cambio activo
 - **AND** al pasar a Vigentes solo aparece la especificación vigente.
 
 #### Scenario: Consulta en modo de solo lectura
@@ -207,6 +208,7 @@ Trama debe (SHALL) mantener la selección, el lector y el mapa de actividad asoc
 #### Scenario: Recuperación de la lista
 - **WHEN** se borra la consulta o se dejan únicamente espacios
 - **THEN** vuelven todas las entradas del filtro activo en su orden original y el mapa vuelve a corresponder a esa lista.
+
 ### Requirement: Paginar las especificaciones del filtro activo
 
 Trama debe (SHALL) dividir el resultado ordenado de Todas, Cambios o Vigentes en páginas consecutivas de 100 especificaciones, salvo la última, que puede contener menos. La lista debe mostrar una sola página a la vez y conservar el orden del filtro sin omisiones ni duplicados.
@@ -252,6 +254,7 @@ Trama debe (SHALL) ocultar toda indicación de paginación en la primera página
 #### Scenario: Última página completa
 - **WHEN** se llega al final de la segunda página con exactamente 200 resultados
 - **THEN** la entrada 200 cierra la lista sin ofrecer una tercera página.
+
 ### Requirement: Ordenar el filtro Todas por trabajo pendiente
 
 En «Todas», Trama debe (SHALL) mostrar primero las entradas en estado «Pendiente», después las entradas en estado «Hecha» cuyo trabajo esté sin integrar en la base seleccionada y pendiente de subir a GitHub, y finalmente las demás. Debe conservar cada entrada una sola vez y mantener el orden relativo previo dentro de cada grupo.
@@ -286,6 +289,7 @@ En «Todas», Trama debe (SHALL) mostrar primero las entradas en estado «Pendie
 #### Scenario: Filtros específicos
 - **WHEN** se cambia de «Todas» a «Cambios» o «Vigentes»
 - **THEN** cada filtro conserva su contenido y orden anteriores sin aplicar las prioridades de «Todas».
+
 ### Requirement: Filtrar por el estado Pendiente
 
 Trama debe (SHALL) ofrecer la pestaña «Pendientes» («Pending» en inglés) junto a Todas, Cambios y Vigentes. Debe mostrar únicamente las filas de Cambios con estado visible «Pendiente», conservando su orden, formato y navegación. Cada refresco debe aplicar el mismo filtro a la lista y al mapa de actividad.
@@ -294,7 +298,7 @@ Trama debe (SHALL) ofrecer la pestaña «Pendientes» («Pending» en inglés) j
 - **WHEN** se abre un proyecto en Todas y se activa Pendientes con clic o teclado
 - **THEN** aparecen los cambios pendientes sin tareas definidas o con 0/3 tareas y estado Pendiente
 - **AND** quedan fuera las entradas en curso, en revisión, en espera de respuesta, hechas y vigentes
-- **AND** al volver a Cambios se recuperan también los cambios excluidos.
+- **AND** al volver a Cambios se recuperan los borradores y las propuestas activas excluidas por su estado.
 
 #### Scenario: Inicio del trabajo sin marcar tareas
 - **WHEN** una de dos filas pendientes pasa a En curso con 0/3 tareas y se refresca el catálogo
@@ -309,13 +313,14 @@ Trama debe (SHALL) ofrecer la pestaña «Pendientes» («Pending» en inglés) j
 #### Scenario: Panel estrecho en ambos idiomas
 - **WHEN** se reduce la lista a 22 columnas y se cambia de español a inglés
 - **THEN** los cuatro filtros siguen accesibles sin solaparse y se conserva la selección de Pendientes con su etiqueta localizada.
+
 ### Requirement: Elegir una subpestaña en Cambios
 
 Trama debe (SHALL) ofrecer solo dentro de Cambios las subpestañas Todos, Trabajando, Pendientes de subir y Por crear PR, con una única selección visible mediante texto o símbolo. Cada entrada en Cambios debe comenzar en Todos.
 
 #### Scenario: Alcance de Todos
 - **WHEN** se entra en Cambios desde Todas en un proyecto con un borrador, una propuesta activa, una archivada y una especificación vigente
-- **THEN** Todos muestra las tres primeras entradas en el orden habitual de Cambios
+- **THEN** Todos muestra solo el borrador y la propuesta activa en el orden habitual de Cambios
 - **AND** al seleccionar Trabajando y pasar a Vigentes o Todas, las subpestañas desaparecen y esas vistas muestran su contenido habitual.
 
 #### Scenario: Acceso en una lista estrecha
@@ -324,7 +329,7 @@ Trama debe (SHALL) ofrecer solo dentro de Cambios las subpestañas Todos, Trabaj
 
 ### Requirement: Identificar los cambios por actividad y publicación
 
-Trama debe (SHALL) incluir en Trabajando las filas con el indicador de actividad del agente, en Pendientes de subir las ramas propias con trabajo local por publicar y en Por crear PR las ramas sincronizadas con trabajo propio pendiente de integración y ausencia verificada de solicitud asociada. Debe evaluar la actividad independientemente de Git y del archivo de la propuesta.
+Trama debe (SHALL) incluir en Trabajando las filas con el indicador de actividad del agente, en Pendientes de subir las ramas propias con trabajo local por publicar y en Por crear PR las ramas sincronizadas con trabajo propio pendiente de integración y ausencia verificada de solicitud asociada. Debe evaluar la actividad independientemente de Git. Las propuestas archivadas quedan fuera de todas las subpestañas de Cambios.
 
 #### Scenario: Agente con ediciones locales
 - **WHEN** un agente trabaja en una rama con archivos modificados y otro está inactivo con tareas sin completar y sin rama
@@ -332,7 +337,7 @@ Trama debe (SHALL) incluir en Trabajando las filas con el indicador de actividad
 
 #### Scenario: Diferencias con el remoto
 - **WHEN** se elige Pendientes de subir
-- **THEN** aparecen las ramas con ediciones locales, commits exclusivos locales o trabajo propio aún sin publicar, incluso si hay una PR abierta o la propuesta está archivada
+- **THEN** aparecen las ramas con ediciones locales, commits exclusivos locales o trabajo propio aún sin publicar, incluso si hay una PR abierta, siempre que la propuesta siga activa o sea un borrador
 - **AND** se excluyen las ramas limpias solo atrasadas, las recién creadas sin trabajo propio y las versiones ya integradas sin novedades locales.
 
 #### Scenario: Publicación y solicitud sucesivas
@@ -356,6 +361,7 @@ Trama debe (SHALL) actualizar la lista y el mapa en el mismo orden al cambiar la
 #### Scenario: Cambio del conjunto visible
 - **WHEN** el filtro contiene A, B y C en ese orden, el cursor está en B y B deja de cumplir el criterio
 - **THEN** la lista y el mapa muestran A y C en ese orden, el cursor queda en A y activar la segunda celda abre C.
+
 ### Requirement: Ofrecer el cierre del cambio abierto
 
 Trama debe (SHALL) mostrar el botón «Marcar como completada» en el detalle de cada cambio activo editable si y solo si su plan contiene al menos una tarea y todas están marcadas según el recuento de Progreso. Debe actualizar su visibilidad al cambiar de entrada o refrescar el plan.
@@ -383,7 +389,7 @@ Trama debe (SHALL) comprobar de nuevo las tareas al activar el botón, validar e
 #### Scenario: Cierre de un cambio con varias capacidades
 - **WHEN** se activa el botón en un cambio válido con todas sus tareas marcadas que añade una capacidad y modifica otra
 - **THEN** sin reiniciar Trama, «Vigentes» muestra la nueva capacidad y la existente actualizada una sola vez, conservando los requisitos y escenarios ajenos al cambio
-- **AND** «Cambios» muestra la propuesta archivada como «Hecha» con sus tareas y deja de ofrecer el botón
+- **AND** la propuesta sale de «Cambios» y de su mapa, y «Todas» la conserva como «Hecha» con sus tareas y sin el botón
 - **AND** al reabrir el proyecto se conserva el resultado y los demás cambios siguen como estaban.
 
 #### Scenario: Plan desactualizado
@@ -401,6 +407,15 @@ Trama debe (SHALL) comprobar de nuevo las tareas al activar el botón, validar e
 #### Scenario: Doble activación
 - **WHEN** se pulsa dos veces el botón antes de que termine el cierre
 - **THEN** solo se tramita un archivado para ese cambio.
+
+#### Scenario: Historial separado de la lista de trabajo
+- **WHEN** se abre «Cambios» en un proyecto con borradores, cambios activos, propuestas archivadas y capacidades vigentes
+- **THEN** solo los borradores y los cambios activos aparecen en la lista y el mapa, aunque sus nombres coincidan con los del historial.
+
+#### Scenario: Cierre de la última propuesta
+- **WHEN** se archiva la última propuesta visible en «Cambios» sin borradores
+- **THEN** la vista permanece en «Cambios» sin filas ni selección y se puede consultar el archivo desde «Todas».
+
 ### Requirement: Abrir un documento concreto por su identidad
 
 Trama debe (SHALL) permitir a un agente autorizado enumerar y abrir en el lector un documento por proyecto, copia u origen, entrada y ruta relativa de catálogo. Debe devolver la identidad del documento visible sin depender del título traducido, el filtro ni el orden de las flechas.
