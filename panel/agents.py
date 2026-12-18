@@ -12,7 +12,7 @@ import sys
 import uuid
 import time
 
-from . import specs
+from . import agy, specs
 from .specs import BIN, prompt
 from .repository import Branch
 from .preferences import TOOLS
@@ -91,6 +91,9 @@ class Store:
             );
             CREATE TABLE IF NOT EXISTS developments(
                 name TEXT PRIMARY KEY, folder TEXT NOT NULL, spec TEXT NOT NULL, prior TEXT NOT NULL, finished TEXT
+            );
+            CREATE TABLE IF NOT EXISTS agy_history(
+                id TEXT PRIMARY KEY, cwd TEXT NOT NULL, title TEXT, updated REAL NOT NULL
             );
             CREATE TABLE IF NOT EXISTS agent_runs(
                 name TEXT PRIMARY KEY, started REAL, native TEXT
@@ -282,31 +285,41 @@ FULL_PERMISSION_FLAGS = {
     "codex": "--dangerously-bypass-approvals-and-sandbox",
     "claude": "--dangerously-skip-permissions",
     "opencode": "--auto",
+    "agy": "--dangerously-skip-permissions",
 }
 
 
-def supports_full_permissions(executable, tool, resume):
+def interactive_options(executable, tool, resume):
     # Probe the interactive command, never a separate batch interface such as "run".
     probe = ["resume", "--help"] if resume and tool == "codex" else ["--help"]
     if tool == "pi":
         probe = ["--version"]
     try:
         output = subprocess.check_output([executable, *probe], stdin=subprocess.DEVNULL,
-                                         stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=3)
+                                         stderr=subprocess.STDOUT if tool == "agy" else subprocess.DEVNULL,
+                                         text=True, errors="replace", timeout=3)
     except (OSError, subprocess.SubprocessError):
-        return False
+        return set()
     if tool == "pi":
         # This version runs tools as the current user. --approve concerns project trust.
-        return output.strip() == "1.10.0"
-    options = set(re.findall(r"(?m)^[ \t]*(?:-\w,? +)?(--[a-z-]+)(?=[ ,=\t]|$)", output))
-    if resume and tool in ("claude", "opencode"):
-        if ("--resume" if tool == "claude" else "--session") not in options:
-            return False
+        return {output.strip()}
+    return set(re.findall(r"(?m)^[ \t]*(?:-\w,? +)?(--[a-z-]+)(?=[ ,=\t]|$)", output))
+
+
+def supports_full_permissions(executable, tool, resume, options=None):
+    if options is None:
+        options = interactive_options(executable, tool, resume)
+    if tool == "pi":
+        return options == {"1.10.0"}
+    selectors = {"claude": "--resume", "opencode": "--session", "agy": "--conversation"}
+    if resume and tool in selectors and selectors[tool] not in options:
+        return False
     return FULL_PERMISSION_FLAGS[tool] in options
 
 
 class Tmux:
-    def __init__(self, server, on_unsupported=None):
+    def __init__(self, server, on_unsupported=None, *, home=None):
+        self.home = home
         self.on_unsupported = on_unsupported
         self.control = None
         self.interactive = False
@@ -324,15 +337,20 @@ class Tmux:
     def sessions(self):
         return set(self.run("list-sessions", "-F", "#{session_name}", optional=True).splitlines())
 
-    def agent_args(self, executable, tool, project, full_permissions, *, resume=False):
+    def agent_args(self, executable, tool, project, full_permissions, *, resume=False, name=None):
         args = []
         if tool == "codex":
             args.append("--no-daemon")
             if resume:
                 args.append("resume")
             args.extend(["-C", str(project)])
+        options = None
+        if tool == "agy" and self.home:
+            options = interactive_options(executable, tool, resume)
+        if options and "--settings" in options:
+            args.extend(agy.status_args(self.home, name, project))
         if full_permissions is True:
-            if supports_full_permissions(executable, tool, resume):
+            if supports_full_permissions(executable, tool, resume, options):
                 if tool != "pi":
                     args.append(FULL_PERMISSION_FLAGS[tool])
                 return args
@@ -357,13 +375,15 @@ class Tmux:
         if not executable:
             message = "not installed" if language == "en" else "no instalado"
             raise FileNotFoundError(f"{TOOLS.get(tool, tool)} · {message}")
-        args = self.agent_args(executable, tool, project, full_permissions)
+        session = self.session_options(tool)
+        args = self.agent_args(executable, tool, project, full_permissions, **session)
+        prompt_flag = {"opencode": "--prompt", "agy": "--prompt-interactive"}.get(tool)
         if mode == "free":
             if description:
-                if tool == "opencode":
-                    args.append("--prompt")
+                if prompt_flag:
+                    args.append(prompt_flag)
                 args.append(description)
-            return self.launch_client(project, [executable, *args])
+            return self.launch_client(project, [executable, *args], **session)
         message = prompt(mode, key, description, language)
         if self.control and mode != "issue":
             hint = ('Local Trama guide: read "$TRAMA_AGENT_GUIDE" or run "$TRAMA_CLI" agent help.'
@@ -376,18 +396,24 @@ class Tmux:
         if tool == "codex" and images:
             args.extend(f"--image={path}" for path in images)
             args.append("--")
-        if tool == "opencode":
-            args.append("--prompt")
+        if prompt_flag:
+            args.append(prompt_flag)
         if mode == "issue":
-            return self.spawn(project, [executable, *args, message], openspec=False)
-        return self.launch_client(project, [executable, *args, message], openspec=True)
+            return self.spawn(project, [executable, *args, message], openspec=False, **session)
+        return self.launch_client(project, [executable, *args, message], openspec=True, **session)
 
     def resume(self, conversation, openspec=False, *, full_permissions=False):
         executable = shutil.which(conversation.tool) if conversation.tool in TOOLS else None
         if not executable:
             raise FileNotFoundError(conversation.tool)
-        args = self.agent_args(executable, conversation.tool, conversation.cwd, full_permissions, resume=True)
-        return self.launch_client(conversation.cwd, [executable, *args, *conversation.arguments], openspec=openspec)
+        session = self.session_options(conversation.tool)
+        args = self.agent_args(executable, conversation.tool, conversation.cwd, full_permissions,
+                               resume=True, **session)
+        return self.launch_client(conversation.cwd, [executable, *args, *conversation.arguments],
+                                  openspec=openspec, **session)
+
+    def session_options(self, tool):
+        return {"name": "cx-" + uuid.uuid4().hex[:16]} if tool == "agy" and self.home else {}
 
     def launch_client(self, *args, **kwargs):
         self.interactive = True
@@ -399,14 +425,14 @@ class Tmux:
     def pane_pid(self, session):
         return int(self.run("display-message", "-p", "-t", session, "#{pane_pid}").strip())
 
-    def spawn(self, project, argv, openspec=False, *, keep_failed=True):
+    def spawn(self, project, argv, openspec=False, *, keep_failed=True, name=None):
         env = [f"PATH={BIN}:{os.environ['PATH']}", "OPENSPEC_TELEMETRY=0"] if openspec else []
-        name = "cx-" + uuid.uuid4().hex[:16]
+        name = name or "cx-" + uuid.uuid4().hex[:16]
         if self.interactive and self.control:
             env.extend(self.control.environment(name))
         # tmux's exit banner can push a one-line rejection into scrollback.
         options = []
-        if any(flag in argv for flag in FULL_PERMISSION_FLAGS.values()):
+        if "--conversation" in argv or any(flag in argv for flag in FULL_PERMISSION_FLAGS.values()):
             options = [";", "set-option", "-wq", "-t", name, "remain-on-exit-format", ""]
         # Multiple arguments use exec directly, without interpreting a path or prompt as shell.
         self.run("new-session", "-d", "-s", name, "-c", str(project), "-x", "90", "-y", "26",

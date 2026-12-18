@@ -2,12 +2,14 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
+import shlex
 import tempfile
 import time
 import unittest
 from unittest.mock import patch
 
-from panel import history, repository as git
+from panel import agy, history, repository as git
 from panel.agents import Agent, Tmux
 from panel.app import Trama
 from panel.preferences import TOOLS
@@ -142,6 +144,63 @@ class HistoryTests(SampleHistory, unittest.TestCase):
             self.assertEqual(spawn.call_args.args[1][-3:], ["--sandbox", "workspace-write", codex.identifier])
             notify.assert_called_once()
             self.assertIn("Codex", notify.call_args.args[0])
+
+    def test_antigravity_status_line(self):
+        app = Trama(self.root / "app")
+        store = app.store
+        self.addCleanup(store.db.close)
+        cli = self.root / "agy"
+        cli.write_text('#!/bin/sh\necho "  --settings  Session only" >&2\n')
+        cli.chmod(0o700)
+        self.enterContext(patch.dict(os.environ, PATH=str(self.root)))
+        run = self.enterContext(patch.object(app.mux, "run"))
+        names = []
+        for ident in ("one", "two"):
+            name = app.mux.start(self.project, "free", "", tool="agy")
+            names.append(name)
+            store.remember(name, self.project, "free", "", [], "agy")
+            args = run.call_args.args
+            settings = json.loads(args[args.index("--settings")+1])
+            command = shlex.split(settings["statusLine"]["command"])
+            self.assertIn(name, command)
+            for cwd, value in [("/elsewhere", ident), (str(self.project), "--continue"),
+                               (str(self.project), ""), (str(self.project), ident)]:
+                data = dict(cwd=cwd, conversation_id=value, conversation_title="Título "+ident)
+                subprocess.run(command, input=json.dumps(data), text=True, timeout=3, check=True)
+                self.assertEqual(store.active({name})[0].native, "agy:"+ident if value == ident and
+                                 cwd == str(self.project) else "")
+        settings = self.root / ".gemini/antigravity-cli/settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text('{"statusLine":{"command":"personal"}}')
+        self.assertFalse(agy.status_args(store.home, "test", self.project))
+        before = settings.stat().st_mtime_ns
+        store.db.execute("INSERT INTO agy_history VALUES ('--bad','/','bad',42)")
+        store.db.execute("INSERT INTO agy_history VALUES ('bogus','relative','bad',42)")
+        saved = history.discover(store=store.home)
+        self.assertEqual([x.identifier for x in saved], ["two", "one"])
+        self.assertEqual(settings.stat().st_mtime_ns, before)
+        self.assertEqual(settings.read_text(), '{"statusLine":{"command":"personal"}}')
+        entries = merge_sessions(store.active(names), saved, {})
+        self.assertEqual([(e.live.name, e.saved.identifier) for e in entries],
+                         [(names[1], "two"), (names[0], "one")])
+        unknown = Agent("other", self.project, "free", "", "", "agy", started=1)
+        self.assertEqual(len(merge_sessions([unknown], saved[:1], {})), 2)
+
+    def test_antigravity_resume_permissions(self):
+        warnings = []
+        mux = Tmux("fake", warnings.append)
+        item = history.Conversation("agy", "thread-7", self.project, "demo", 1)
+        cli = self.root / "agy"
+        flag = "--dangerously-skip-permissions"
+        with patch.dict(os.environ, PATH=str(self.root)), patch.object(mux, "spawn") as spawn:
+            for enabled, selector, extra in [(False, "--conversation", []), (True, "--continue", []),
+                                             (True, "--conversation", [flag])]:
+                cli.write_text(f'#!/bin/sh\necho "{flag}\n  {selector}" >&2\n')
+                cli.chmod(0o700)
+                mux.resume(item, full_permissions=enabled)
+                spawn.assert_called_with(self.project, [str(cli), *extra, "--conversation", "thread-7"],
+                                         openspec=False)
+            self.assertEqual(warnings, ["Google Antigravity"])
 
     def test_live_and_saved_deduplicated(self):
         s = history.Conversation("pi","aaa",self.project,"PI",300,200)
@@ -282,6 +341,93 @@ class HistoryUI(SampleHistory,unittest.IsolatedAsyncioTestCase):
 
 
 class SearchHistoryTests(SampleHistory, unittest.IsolatedAsyncioTestCase):
+    @unittest.skipUnless(os.getenv("TRAMA_TEST_TMUX"), "tmux")
+    async def test_antigravity_f3_exact_thread(self):
+        tree = self.root / "work tree"
+        target = tree / "openspec/changes/demo"
+        target.mkdir(parents=True)
+        (target / "tasks.md").write_text("- [ ] Demo")
+        cli = self.root / "agy"
+        log = self.root / "args"
+        cli.write_text(f"""#!/bin/sh
+if [ "$1" = --help ]; then
+    echo '  --conversation
+  --dangerously-skip-permissions' >&2
+    exit 0
+fi
+echo "$PWD $*" >> "{log}"
+echo "Thread unavailable" >&2
+exit 1
+""")
+        cli.chmod(0o700)
+        self.enterContext(patch.dict(os.environ, PATH=f"{self.root}:/usr/bin"))
+        app = Trama(self.root / "app")
+        self.addCleanup(app.mux.run, "kill-server", optional=True)
+        app.free_root = self.project
+        branch = git.Branch("spec/demo", tree, tree, "changes/demo", ())
+        app.store.save_branch(self.project, branch)
+        app.store.db.execute("INSERT INTO agy_history VALUES ('exact',?,'Example',100)", (str(tree),))
+        app.prefs.tool = "codex"
+        app.prefs.full_permissions = True
+        async with app.run_test(size=(120, 35)) as pilot:
+            await pilot.press("f3")
+            await pilot.pause(.3)
+            app.focused.value = "antigravity exact"
+            await pilot.pause()
+            entry, = app.screen.matches
+            await pilot.press("enter")
+            await pilot.pause(.3)
+            name = app.agent.name
+            self.assertEqual(app.agent.key, branch.key)
+            self.assertIn("Thread unavailable", app.mux.frame(name, None))
+            self.assertNotIn(name, app.control.channel.links)
+            self.assertEqual(log.read_text().splitlines(),
+                             [f"{tree} --dangerously-skip-permissions --conversation exact"])
+            app.mux.close(name)
+            tree.rename(self.root / "removed")
+            app.prefs.full_permissions = False
+            app.resume_recent(entry)
+            await pilot.pause(.3)
+            self.assertTrue(app.active_page.free)
+            self.assertNotIn(app.agent.name, app.control.channel.links)
+            self.assertEqual(log.read_text().splitlines()[1:], [f"{self.project} --conversation exact"])
+            app.mux.close(app.agent.name)
+            with patch("panel.agents.shutil.which", return_value=None), patch.object(app, "notify") as notify:
+                app.resume_recent(entry)
+                self.assertIn("Google Antigravity", notify.call_args.args[0])
+                self.assertEqual(notify.call_args.kwargs["severity"], "error")
+            self.assertEqual(len(log.read_text().splitlines()), 2)
+
+    async def test_antigravity_search_and_live_resume(self):
+        self.populate()
+        app = Trama(self.root / "app")
+        self.enterContext(patch("panel.history.installed", return_value=dict.fromkeys(TOOLS, True)))
+        app.store.remember("live", self.project, "free", "", [], "agy", "agy:id31")
+        for i in range(32):
+            app.store.db.execute("INSERT INTO agy_history VALUES (?,?,?,?)",
+                                 (f"id{i}", str(self.project), f"Árbol {i}", 1800000000+i))
+        active = {"live"}
+        with patch.object(app.mux, "sessions", return_value=active), patch.object(app.mux, "resume") as resume, \
+                patch.object(app, "resume_live") as focus:
+            async with app.run_test(size=(128, 38)) as pilot:
+                await pilot.pause(.4)
+                app.history_filter = "agy"
+                app.render_history()
+                self.assertEqual(len(app.recent), history.LIMIT)
+                self.assertEqual(app.recent[0].key, "live")
+                self.assertNotIn("agy:id0", [e.key for e in app.recent])
+                await pilot.press("f3")
+                await pilot.pause(.3)
+                app.focused.value = "antigravity arbol id0"
+                await pilot.pause()
+                self.assertEqual([e.key for e in app.screen.matches], ["agy:id0"])
+                app.focused.value = "antigravity id31"
+                await pilot.pause()
+                self.assertEqual([e.key for e in app.screen.matches], ["live"])
+                await pilot.press("enter")
+                self.assertEqual(focus.call_args.args[0].name, "live")
+                resume.assert_not_called()
+
     async def test_full_history_and_filter(self):
         self.populate()
         for i in range(67):

@@ -1,4 +1,7 @@
 import asyncio
+import json
+import re
+import sys
 import os
 import signal
 import subprocess
@@ -175,6 +178,36 @@ class ServiceTests(unittest.TestCase):
 
 
 class IssueLaunch(unittest.TestCase):
+    def test_antigravity_interactive_phases(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        cli = root / "agy"
+        log = root / "launches"
+        cli.write_text(f"""#!{sys.executable}
+import json, os, sys
+with open({str(log)!r}, 'a') as out:
+    print(json.dumps([os.getcwd(), sys.argv[1:]]), file=out)
+""")
+        cli.chmod(0o700)
+        self.enterContext(patch.dict(os.environ, PATH=str(root)+":"+os.environ["PATH"]))
+        mux = Tmux("fake")
+        def run(*cmd):
+            subprocess.run(cmd[cmd.index("/usr/bin/env"):cmd.index(";")], cwd=cmd[cmd.index("-c")+1],
+                           check=True, timeout=3)
+        self.enterContext(patch.object(mux, "run", side_effect=run))
+        tree = root / "work tree"
+        tree.mkdir()
+        report = "texto '$(false)'\n/adjuntos con espacios/log 1.txt"
+        expected = []
+        for mode, data in [("free", ""), ("free", "Programar tarea. Espera.\n"+report),
+                           ("create", report), ("edit", ""), ("develop", ""),
+                           ("resolve", report), ("issue", report)]:
+            cwd = root if mode in ("free", "issue") else tree
+            mux.start(cwd, mode, "changes/demo", data, "agy")
+            message = data if mode == "free" else specs.prompt(mode, "changes/demo", data)
+            message = re.sub(r"\$(openspec-[a-z-]+)", r".agents/skills/\1/SKILL.md", message)
+            expected.append([str(cwd), ["--prompt-interactive", message] if message else []])
+        self.assertEqual([json.loads(line) for line in log.read_text().splitlines()], expected)
+
     def test_clients(self):
         mux = Tmux("test")
         project = Path("/project folder")
@@ -182,7 +215,7 @@ class IssueLaunch(unittest.TestCase):
         report = 'error $openspec-demo\n["/data/screen.png", "/data/app log"]'
         with patch("shutil.which", side_effect=lambda tool: tool), patch.object(mux, "spawn") as spawn, \
                 patch("panel.agents.supports_full_permissions", return_value=True) as supports:
-            for tool in ("codex", "claude", "pi", "opencode"):
+            for tool in TOOLS:
                 for full in (False, True):
                     with self.subTest(tool=tool, full=full):
                         mux.start(project, "issue", "", report, tool, images=(image,), full_permissions=full)
@@ -192,7 +225,7 @@ class IssueLaunch(unittest.TestCase):
                             if not full:
                                 expected.extend(["--sandbox", "workspace-write"])
                         if full:
-                            supports.assert_called_once_with(tool, tool, False)
+                            supports.assert_called_once_with(tool, tool, False, None)
                             if tool != "pi":
                                 expected.append(FULL_PERMISSION_FLAGS[tool])
                         else:
@@ -201,6 +234,8 @@ class IssueLaunch(unittest.TestCase):
                             expected.extend([f"--image={image}", "--"])
                         if tool == "opencode":
                             expected.append("--prompt")
+                        if tool == "agy":
+                            expected.append("--prompt-interactive")
                         expected.append(specs.prompt("issue", "", report))
                         spawn.assert_called_once_with(project, expected, openspec=False)
                         spawn.reset_mock()
@@ -850,6 +885,24 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                     remember.assert_not_called()
                     save.assert_not_called()
 
+    async def test_antigravity_removed_before_confirmation(self):
+        app = self.app
+        cli = self.root / "agy"
+        (self.root / "codex").touch(mode=0o700)
+        async with app.run_test() as pilot:
+            for language, error in (("en", "not installed"), ("es", "no instalado")):
+                app.prefs.language = language
+                cli.touch(mode=0o700)
+                with patch.dict(os.environ, PATH=str(self.root)), patch.object(app.mux, "spawn") as spawn, \
+                        patch.object(app.store, "remember") as remember, patch.object(app, "notify") as notify:
+                    await pilot.press("ctrl+n")
+                    app.screen.query_one(Select).value = "agy"
+                    cli.unlink()
+                    await pilot.press("enter")
+                    self.assertEqual(notify.call_args.args[0], "Google Antigravity · " + error)
+                    spawn.assert_not_called()
+                    remember.assert_not_called()
+
     async def test_free_session_missing_destination(self):
         app = self.app
         app.prefs.tool, app.prefs.free_tool = "codex", "pi"
@@ -880,11 +933,17 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                     remember.assert_not_called()
 
     async def test_unsupported_and_rejected_permissions(self):
+        await self.check_rejection("codex")
+
+    async def test_antigravity_rejection(self):
+        await self.check_rejection("agy")
+
+    async def check_rejection(self, tool):
         app = self.app
         app.free_root = self.project
-        app.prefs.tool = "codex"
+        app.prefs.tool = tool
         app.prefs.full_permissions = True
-        fake = self.root / "codex"
+        fake = self.root / tool
         active = set()
         launches = []
 
@@ -912,15 +971,19 @@ class ExtraUI(unittest.IsolatedAsyncioTestCase):
                     notify.reset_mock()
                     await pilot.press("ctrl+n", "enter")
                     notify.assert_called_once()
-                    self.assertIn(message, notify.call_args.args[0])
-                    self.assertEqual(launches[-1][-2:], ("--sandbox", "workspace-write"))
-                fake.write_text('#!/bin/sh\nif [ "$1" = --help ]; then echo "  --dangerously-bypass-approvals-and-sandbox"; '
-                                'exit 0; fi\necho "Denied by policy" >&2\nexit 1\n')
+                    self.assertIn(message.replace("Codex", TOOLS[tool]), notify.call_args.args[0])
+                    if tool == "agy":
+                        self.assertNotIn(FULL_PERMISSION_FLAGS[tool], launches[-1])
+                    else:
+                        self.assertEqual(launches[-1][-2:], ("--sandbox", "workspace-write"))
+                redirect = ">&2" if tool == "agy" else ""
+                fake.write_text(f'#!/bin/sh\nif [ "$1" = --help ]; then echo "  {FULL_PERMISSION_FLAGS[tool]}" '
+                                f'{redirect}; exit 0; fi\necho "Denied by policy" >&2\nexit 1\n')
                 await pilot.press("ctrl+n", "enter")
                 await pilot.pause(.2)
                 self.assertTrue(app.terminal.dead)
                 self.assertIn("Denied by policy", str(app.terminal.content))
-                self.assertEqual(launches[-1][-1], "--dangerously-bypass-approvals-and-sandbox")
+                self.assertIn(FULL_PERMISSION_FLAGS[tool], launches[-1])
                 self.assertEqual(len(launches), 3)
                 send.assert_not_called()
                 paste.assert_not_called()

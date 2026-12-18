@@ -30,7 +30,7 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 | --- | --- |
 | Proyectos | Añadir carpetas, clonar por URL, abrir pestañas y recuperar sesiones recientes. |
 | OpenSpec | Leer requisitos, propuestas, diseños y tareas. Importar especificaciones, crear cambios y documentar con Codex lo que ya existe. |
-| Agentes | Elegir entre Codex, Claude Code, Pi y OpenCode. Desarrollar en paralelo, retomar conversaciones y abrir sesiones libres. |
+| Agentes | Elegir entre Codex, Claude Code, Pi, OpenCode y Google Antigravity. Desarrollar en paralelo, retomar conversaciones y abrir sesiones libres. |
 | Seguimiento | Ver tareas, porcentaje y mapa de actividad. Recibir avisos de preguntas, fin de turno y archivado. |
 | Git | Elegir rama de origen, aislar cambios en `worktrees`, consultar diferencias, subir ramas y abrir pull requests. |
 | Entorno | Abrir una shell, explorar archivos, liberar puertos y detener contenedores Docker. |
@@ -50,8 +50,13 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 | [Claude Code](https://github.com/anthropics/claude-code) | `claude` | Propuestas, desarrollo, sesiones libres e historial. |
 | [Pi](https://pi.dev/) | `pi` | Propuestas, desarrollo, sesiones libres e historial. |
 | [OpenCode](https://opencode.ai/) | `opencode` | Propuestas, desarrollo, sesiones libres e historial. |
+| [Google Antigravity CLI](https://antigravity.google/docs/cli/reference/) | `agy` | Sesiones interactivas libres, planificación, desarrollo, incidencias e historial compatible. |
 
-Los cuatro agentes pueden ayudarte también con los conflictos de Git. Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
+Google Antigravity es opcional. Comprueba con `command -v agy` que está en el PATH y abre `agy` para autenticarte y revisar sus avisos. **Programar tarea** puede abrir una conversación con él. Para ejecutar el Job elige explícitamente un agente admitido por Jobs si tienes Antigravity como predeterminado.
+
+Desde **F3** puedes volver a una terminal viva. Una vez cerrada, Trama solo puede [reanudar la conversación](https://antigravity.google/docs/cli/commands/resume/) si conoce su ID exacto y directorio y el cliente conserva el hilo. La [línea de estado](https://antigravity.google/docs/cli/statusline/) permite obtener esos datos durante la sesión. Si ya tienes una línea personalizada, Trama la conserva y puede faltar el registro.
+
+Los cinco agentes pueden ayudarte también con los conflictos de Git. Cada agente gestiona su cuenta, sus permisos y el coste de sus modelos. Trama utiliza las sesiones locales de esas herramientas.
 
 **Acceso remoto opcional.** Puedes trabajar en local sin Tailscale. Para conectar un cliente Android o web desde otro dispositivo, [instala Tailscale](https://tailscale.com/download) en el ordenador Linux y en el dispositivo donde se ejecuta el cliente o navegador. Inicia sesión en ambos, comprueba con `tailscale status` y la lista de dispositivos que pertenecen a la misma red privada (tailnet) y mantén ambos conectados. Un equipo externo compartido no es suficiente.
 
@@ -66,6 +71,7 @@ En Linux necesitas el servicio del sistema `tailscaled`, la CLI y permisos de us
 | Codex 0.177.4 (`codex --help` y `codex resume --help`) | Sustituye `--sandbox workspace-write` por `--dangerously-bypass-approvals-and-sandbox`. Mantiene `--no-daemon` y `-C`. | Comprueba la opción en `resume` y conserva el ID. |
 | [Claude Code 2.1, referencia de CLI](https://code.claude.com/docs/en/cli-reference) | `--dangerously-skip-permissions` solicita omitir las aprobaciones ordinarias. | La misma opción junto con `--resume ID`. |
 | [OpenCode v1, interfaz interactiva](https://opencode.ai/v1/docs/cli/) | `--auto` autoriza lo que no esté denegado explícitamente. Se mantiene `--prompt` si hay mensaje. | `--auto --session ID`. El soporte exclusivo de `run` no basta. |
+| Google Antigravity CLI | `--dangerously-skip-permissions` si la ayuda lo admite. El mensaje se entrega con `--prompt-interactive`. | La misma opción junto con `--conversation ID` si ambas están disponibles. |
 | [Pi 1.10.0](https://pi.dev/) (`pi --help` y `docs/security.md` de la distribución) | Ya ejecuta herramientas con los permisos del proceso. No se añaden opciones ni se acepta la confianza del proyecto. | Conserva `--session archivo` con los mismos permisos nativos. |
 
 Trama comprueba las opciones en la ayuda de la operación o, para Pi, la versión indicada. Si no puede verificarlas, avisa y usa el arranque habitual. Las políticas del cliente siguen vigentes. Si rechaza la solicitud, la terminal conserva el diagnóstico sin reintentar. **R** mantiene la revisión de solo lectura y **F5** abre la shell habitual.
@@ -311,7 +317,7 @@ En **F9** puedes repetir un agente o elegir uno distinto para cada uso. **Guarda
 | Agente para desarrollo (D) | Iniciar la implementación |
 | Agente para conflictos de Git | **Abrir con…** tras detectar conflictos |
 
-Si ya tenías un agente seleccionado y sigue instalado, los cuatro ajustes empiezan con esa elección. Después, cambiar uno deja los demás intactos. Al arrancar, cada elección sin una CLI disponible toma la primera instalada en este orden, Codex, Claude Code, Pi y OpenCode. Si no hay ninguna, los selectores quedan desactivados. Los permisos siguen siendo comunes.
+Si ya tenías un agente seleccionado y sigue instalado, los cuatro ajustes empiezan con esa elección. Después, cambiar uno deja los demás intactos. Al arrancar, cada elección sin una CLI disponible toma la primera instalada en este orden, Codex, Claude Code, Pi, OpenCode y Google Antigravity. Si no hay ninguna, los selectores quedan desactivados. Los permisos siguen siendo comunes.
 
 **F9** también permite elegir entre 112 temas, cambiar el acento y seleccionar idioma, fuente y tamaño. El valor inicial es **GitHub Dark** con acento azul. El inicio rota entre 15 escenas locales. Usa `TRAMA_ART=text ./trama` para forzar el modo de texto.
 

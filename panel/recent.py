@@ -39,7 +39,7 @@ def merge_sessions(agents, conversations, folders, *, include_shells=False):
     result = []
     for agent in active:
         item = saved.pop(agent.native, None)
-        if not agent.native and agent.started:
+        if agent.tool != "agy" and not agent.native and agent.started:
             # Fresh CLIs assign their own IDs. Only collapse an unambiguous
             # same-directory start. Opening the row always uses tmux's exact ID.
             cwd = folders.get(agent.key, agent.project)
@@ -68,7 +68,7 @@ class RecentPanel:
     def render_history(self):
         now = time.monotonic()
         if now >= self.next_history and self.history_scan is None:
-            self.history_scan = self.history_pool.submit(history.discover)
+            self.history_scan = self.history_pool.submit(history.discover, store=self.store.home)
             self.next_history = now + 10
         folders = {"branch/" + name: Path(folder) for name,folder in self.store.db.execute(
             "SELECT name, folder FROM branches")}
@@ -96,7 +96,7 @@ class RecentPanel:
     def entry_text(self, entry):
         agent, saved = entry.live, entry.saved
         tint = self.tones["accent" if agent else "muted"]
-        color = self.tones[dict(codex="accent", claude="warning", pi="secondary", opencode="primary")[entry.tool]]
+        color = self.tones[dict(codex="accent", claude="warning", pi="secondary", opencode="primary", agy="accent")[entry.tool]]
         project = agent.project if agent else saved.cwd
         if saved:
             title = saved.title
@@ -110,7 +110,7 @@ class RecentPanel:
         row = Text(badge[0] + " " if badge else "● " if agent else "· ", tint, no_wrap=True, overflow="crop")
         width = self.row_width()
         label = "Claude" if entry.tool == "claude" else TOOLS[entry.tool]
-        row.append(label.ljust(10), "bold " + color)
+        row.append((label + " ").ljust(10), "bold " + color)
         if width < 41:
             row.append(title, "bold")
             row.truncate(width, overflow="ellipsis")
@@ -208,7 +208,12 @@ class RecentPanel:
                 saved = replace(saved, cwd=self.free_root)
                 project, key = saved.cwd, ""
             phase = self.store.resume_phase(saved, project, key)
-            name = self.mux.resume(saved, openspec=bool(key), full_permissions=self.prefs.full_permissions)
+            try:
+                name = self.mux.resume(saved, openspec=bool(key), full_permissions=self.prefs.full_permissions)
+            except FileNotFoundError as exc:
+                if str(exc) != saved.tool:
+                    raise
+                raise RuntimeError(TOOLS[saved.tool] + " · " + self.tr("No instalado")) from exc
             mode = "resume" if key else "free"
             self.store.remember(name, project, mode, key, [], saved.tool, saved.key)
             self.control.associate(name, phase, saved.cwd)
@@ -222,8 +227,8 @@ def normalized(text):
                    if not unicodedata.combining(c))
 
 
-def history_index(branches):
-    sessions = history.discover(full=True)
+def history_index(branches, store):
+    sessions = history.discover(full=True, store=store)
     titles = {}
     for branch in branches:
         if (branch.folder / "openspec").is_dir():
@@ -265,7 +270,7 @@ class SessionHistory(ModalScreen[Entry]):
                 self.folders[branch.key] = branch.folder
                 self.contexts[branch.folder] = (Path(path), branch.origin.partition("/")[2] or branch.name)
                 branches.append(branch)
-        self.scan = self.app.history_pool.submit(history_index, branches)
+        self.scan = self.app.history_pool.submit(history_index, branches, store.home)
         self.load(self.app.saved)
         self.query_one(Input).focus()
         self.timer = self.set_interval(.1, self.check_scan)
@@ -320,7 +325,7 @@ class SessionHistory(ModalScreen[Entry]):
                 context = str(project)
             else:
                 context = tr(agent.tab_label if agent else "Sesión libre") + "  ·  " + str(cwd)
-            first = Text.assemble((mark + " ", color), (tool.ljust(13), "bold " + tones["primary"]),
+            first = Text.assemble((mark + " ", color), ((tool + " ").ljust(13), "bold " + tones["primary"]),
                                   (title, "bold"))
             first.truncate(max(12, width-len(when)-1), overflow="ellipsis", pad=True)
             first.append(" " + when, color)

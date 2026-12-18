@@ -132,6 +132,8 @@ def launch(store, job, instant):
         return
     try:
         process = subprocess.Popen([job["agent"], *COMMANDS[job["agent"]], job["instructions"]],
+                                   env={k: v for k, v in os.environ.items()
+                                        if not k.startswith("TRAMA_AGENT_") and k != "TRAMA_CLI"},
                                    cwd=job["directory"], stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError:

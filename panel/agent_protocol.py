@@ -64,7 +64,7 @@ VALUES = {
     "destination": ("project", "trama"), "ports": ("all", "development"),
     "language": ("es", "en"), "shell_layout": ("center", "bottom"),
     "source": ("document", "terminal", "selection"), "area": ("reader", "right", "service-list", "patch-scroll"),
-    "decision": ("discard", "save"), "tool": ("codex", "claude", "pi", "opencode"),
+    "decision": ("discard", "save"), "tool": ("codex", "claude", "pi", "opencode", "agy"),
 }
 for key in ("planning_tool", "development_tool", "conflict_tool"):
     VALUES[key] = VALUES["tool"]
