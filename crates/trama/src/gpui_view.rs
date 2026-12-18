@@ -1185,7 +1185,16 @@ impl Desktop {
         }
         let mut reader = col().flex_1().min_w_0().h_full().p_3().gap_2();
         if c.current().is_some() {
-            reader = reader.child(self.selection_actions(&project, cx))
+            let widths = &self.desk.widths;
+            let activity = if self.desk.compact { 0. } else { widths.left };
+            let files = if self.desk.files_expanded(&project) {
+                widths.files
+            } else {
+                28.
+            };
+            let available =
+                f32::from(w.viewport_size().width) - activity - files - widths.right - 24.;
+            reader = reader.child(self.selection_actions(i, &project, available, cx))
         }
         if let Some(entry) = c.current() {
             let nav = TabBar::new("docnav")
@@ -1664,8 +1673,8 @@ impl Render for Desktop {
                         .child(self.workspace.tr("Sesión finalizada", "Session ended"))
                 } else {
                     let center = self.project(i, window, cx);
-                    if !compact && self.workspace.tabs[i].borrow().files.visible {
-                        let p = self.workspace.tabs[i].borrow();
+                    let p = self.workspace.tabs[i].borrow();
+                    if !compact && p.files.visible {
                         row()
                             .flex_1()
                             .min_h_0()
@@ -1676,6 +1685,18 @@ impl Render for Desktop {
                                     .w(px(self.desk.widths.files))
                                     .relative()
                                     .child(self.edge(tabs::Edge::Files)),
+                            )
+                            .child(center.h_full().min_w_0())
+                    } else if p.catalog.current().is_some() && !self.desk.files_expanded(&p) {
+                        row()
+                            .flex_1()
+                            .min_h_0()
+                            .child(
+                                col()
+                                    .h_full()
+                                    .flex_shrink_0()
+                                    .pt_2()
+                                    .child(self.files_toggle(&p, cx)),
                             )
                             .child(center.h_full().min_w_0())
                     } else {
@@ -1713,7 +1734,7 @@ impl Render for Desktop {
             let rows = (((if self.bottom {
                 height * 0.40
             } else {
-                height - if project.is_some() { 160. } else { 112. }
+                height - if project.is_some() { 122. } else { 112. }
             }) / line_height) as u16)
                 .clamp(3, 60);
             let cols = (((width - 30.) / advance) as u16).clamp(10, 350);
