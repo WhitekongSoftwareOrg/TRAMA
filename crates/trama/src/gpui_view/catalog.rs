@@ -209,6 +209,7 @@ impl Desktop {
                                 "",
                             ) {
                                 Ok(_) => {
+                                    tab.invalidate_graph();
                                     tab.check_base(false);
                                     this.notice.clear()
                                 }

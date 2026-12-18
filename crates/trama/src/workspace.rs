@@ -252,6 +252,16 @@ impl Project {
         self.poll_snapshot(false)
     }
 
+    #[cfg(feature = "gpui")]
+    pub fn invalidate_graph(&mut self) {
+        self.loading = None;
+        self.next_scan = Instant::now();
+        for link in self.graph.links.values_mut() {
+            link.integrated = None;
+            link.verified = false;
+        }
+    }
+
     pub(crate) fn poll_snapshot(&mut self, resolve_graph: bool) -> bool {
         if let Some(view) = &mut self.jobs {
             return view.poll(&self.database, self.english);
