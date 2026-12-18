@@ -27,6 +27,10 @@ EN = {
     "Próxima ejecución": "Next run", "Única": "Once", "Periódica": "Periodic",
     "Agente no disponible": "Agent unavailable", "Interrupción": "Interrupted", "Código de salida": "Exit code",
     "No se pudieron guardar los ajustes.": "Could not save settings.",
+    "Actualizar y reiniciar":"Update and restart", "Actualizando…":"Updating…",
+    "No se pudo actualizar Trama. Vuelve a intentarlo.":"Could not update Trama. Try again.",
+    "No se pudo iniciar la actualización. Se recuperó la versión anterior.":
+        "The update failed to start. The previous version was restored.",
     "Sigue la trama":"Follow the trama", "Especificación creada":"Specification created",
     "desde":"from", "Origen desconocido":"Unknown origin", "Desarrollar especificación":"Develop specification",
     "Remoto sin comprobar":"Remote unchecked", "Remoto con cambios locales":"Remote with local changes",

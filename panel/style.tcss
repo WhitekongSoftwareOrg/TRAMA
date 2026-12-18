@@ -44,6 +44,9 @@ Button:disabled { border: round $line; color: $muted; background: transparent; }
 #bar-space { width: 1fr; }
 #bar #git-base { color: $accent; background: $glow; margin: 1 0 1 1; }
 #bar #update-base { color: $accent; margin: 1 0 1 1; min-width: 3; background: $glow; }
+#bar #update-trama { display: none; min-width: 3; color: $accent; background: $glow; margin-left: 1; }
+#bar #update-trama:disabled { color: $warning; }
+#bar #update-trama:hover, #bar #update-trama:focus { background: $line; color: $foreground; }
 #bar #update-base.pending { color: $warning; }
 #bar #git-base:hover, #bar #git-base:focus, #bar #update-base:hover, #bar #update-base:focus { background: $line; color: $foreground; }
 #base-picker { height: 24; width: 68; }
@@ -432,3 +435,5 @@ ServiceRow:hover, ServiceRow:focus { background: $soft; border-left: solid $acce
 Approval .dialog { height: auto; }
 #git-scroll { display: none; scrollbar-size: 1 1; overflow-x: auto; }
 #git-history { height: auto; width: auto; min-width: 100%; }
+#bar.tight-update #git-base, #bar.tight-update #update-base, #bar.tight-update #update-trama { margin-left: 0; }
+#bar.tight-update #settings { min-width: 4; }

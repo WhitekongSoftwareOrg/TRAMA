@@ -16,7 +16,7 @@ from textual.css.scalar import Scalar
 from textual.containers import Vertical, Horizontal, Grid, VerticalScroll, Center
 from textual.widgets import Button, Input, Link, Static
 
-from . import completion, jobs, specs, repository as git
+from . import releases, updates, completion, jobs, specs, repository as git
 from .git_ui import GitPanel, GitScroll
 from .spec_table import SpecList
 from .agents import DraftDeletion, Store, Tmux
@@ -82,6 +82,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             ("f11", "alert", "Abrir aviso"), ("f12", "services", "Servicios"), ("ctrl+n", "free", "Sesión libre"),
             ("ctrl+g", "agent_links", "Control local"),
             ("alt+j", "jobs", "Tareas programadas"), ("alt+c", "connections", "Conexiones"),
+            ("alt+u", "update_trama", "Actualizar y reiniciar"),
             ("ctrl+t", "new_tab", "Nueva pestaña"), ("ctrl+w", "close_tab", "Cerrar pestaña"),
             ("ctrl+pageup", "cycle(-1)", "Anterior"), ("ctrl+pagedown", "cycle(1)", "Siguiente"),
         ]
@@ -96,6 +97,10 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.store = Store(home or data)
         self.connections = Connections()
         self.web = LocalWeb(self)
+        self.ready_fd = None
+        self.updating = False
+        self.offer = None
+        self.release_check = None
         self.prefs = Preferences.load(self.store.home)
         self.apply_palette(self.prefs.theme)
         self.pages = [ProjectTab()]
@@ -142,6 +147,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
             yield Button("F9 Ajustes", id="settings")
             yield Button("F10 Salir", id="quit")
             yield BrowserButton("×", id="browser")
+            yield Button("", id="update-trama")
         with Horizontal(id="tab-line"):
             yield Button("‹", id="prev-tab")
             yield TabStrip("", id="tabstrip")
@@ -331,11 +337,58 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         self.set_interval(0.10, self.paint)
         self.set_interval(.16, self.animate_work)
         await self.control.open()
+        self.call_after_refresh(self.first_view)
 
     def _display(self, screen, renderable):
         super()._display(screen, renderable)
         for dirty in self.web.views:
             dirty.set()
+
+    def first_view(self):
+        if self.ready_fd is not None:
+            try:
+                os.write(self.ready_fd, b"1")
+            finally:
+                os.close(self.ready_fd)
+                self.ready_fd = None
+        if os.environ.pop("TRAMA_ROLLBACK", ""):
+            self.notify(self.tr("No se pudo iniciar la actualización. Se recuperó la versión anterior."),
+                        severity="error")
+        if updates.managed(self.free_root):
+            self.set_timer(5, self.start_release_check)
+
+    def start_release_check(self):
+        self.release_check = asyncio.create_task(self.check_releases())
+
+    async def check_releases(self):
+        offer = await releases.check()
+        if offer and self.is_running and self.terminal.is_attached:
+            self.offer = offer
+            self.layout_panels()
+
+    def action_update_trama(self):
+        if not self.offer or self.updating or len(self.screen_stack) != 1:
+            return
+        self.updating = True
+        self.layout_panels()
+        self.run_worker(self.install_update())
+
+    async def install_update(self):
+        try:
+            prepared = await asyncio.to_thread(updates.prepare, self.free_root, self.offer)
+        except Exception:
+            self.updating = False
+            self.layout_panels()
+            self.notify(self.tr("No se pudo actualizar Trama. Vuelve a intentarlo."), severity="error")
+            return
+        self.exit((prepared, self.page_state()))
+
+    @property
+    def bar_width(self):
+        width = self.size.width
+        if self.offer:
+            width -= 25 if width >= 145 else 4
+        return width
 
     def _end_update(self):
         # Keep the graphics inside Textual's synchronized terminal update.
@@ -350,6 +403,9 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
     async def on_unmount(self):
         await self.web.close()
         await self.control.close()
+        if self.release_check:
+            self.release_check.cancel()
+            await asyncio.gather(self.release_check, return_exceptions=True)
         await self.connections.close()
         self.sync_terminal(None)
         await self.close_alerts()
@@ -447,8 +503,17 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
 
     def layout_bar(self):
         width = self.size.width
+        update = self.w("update-trama")
+        update.display = bool(self.offer)
+        if self.offer:
+            label = self.tr("Actualizando…" if self.updating else "Actualizar y reiniciar")
+            update.label = label if width >= 145 else "…" if self.updating else "⇧"
+            update.tooltip = f"{label} · Trama {self.offer.version}  Alt+U"
+            update.disabled = self.updating
+        width = self.bar_width
         with_base = bool(self.project) and not specs.read_only(self.project, self.items)
         self.w("bar").set_class(with_base, "with-base")
+        self.w("bar").set_class(bool(self.offer) and width < 50, "tight-update")
         self.show(git_base=with_base, update_base=with_base)
         # Reserve the actual branch and update widths before expanding labels.
         available = width - 2 - 3  # Bar padding and browser button.
@@ -1038,6 +1103,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         return self.branches[item.branch].folder if item.branch else self.project
 
     def check_action(self, action, parameters):
+        if action == "update_trama":
+            return bool(self.offer) and len(self.screen_stack) == 1
         # Priority bindings run before Textual's modal key handling.
         if self.screen_stack and isinstance(self.screen, (MarkdownEditor, DeleteSpec)):
             return action in ("copy_selection", "select_field", "system_paste", "focus_next", "focus_previous")
@@ -1727,6 +1794,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 self.action_settings()
             case "git-base":
                 self.action_choose_base()
+            case "update-trama":
+                self.action_update_trama()
             case "update-base":
                 self.action_update_base()
             case "make-branch":

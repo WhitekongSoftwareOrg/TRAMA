@@ -580,15 +580,17 @@ class Workspace:
         self.poll()
         self.layout_panels()
         if (prefs.font, prefs.font_size) != old_font:
-            self.remember_page()
-            state = [[str(t.path) if t.path else "", t.key, t.session, t.jobs] for t in self.pages]
             try:
-                if open_font(prefs.font, prefs.font_size, (state, self.page)):
+                if open_font(prefs.font, prefs.font_size, self.page_state()):
                     self.notify(self.tr("Fuente aplicada en una ventana nueva."))
                 else:
                     self.notify(self.tr("Fuente guardada. Se necesita un terminal compatible."), severity="warning")
             except OSError as exc:
                 self.notify(str(exc), severity="error")
+
+    def page_state(self):
+        self.remember_page()
+        return [[str(t.path) if t.path else "", t.key, t.session, t.jobs] for t in self.pages], self.page
 
     def restore_pages(self):
         raw = os.environ.pop("TRAMA_RESTORE", "")

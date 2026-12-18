@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from panel import base
+from panel.releases import Release
 from panel.app import Trama
 from panel.pulls import Forge
 from panel.repository import Access, GitError, configure, create_branch, git
@@ -225,3 +226,38 @@ class BaseUI(Projects, unittest.IsolatedAsyncioTestCase):
                         for name, label in (("free", "＋ Sesión libre"), ("issue", "Resolver incidencia"),
                                             ("connections", "Conexiones")):
                             self.assertEqual(str(app.w(name).label), app.tr(label))
+
+    async def test_release_and_git_actions_are_independent(self):
+        app = Trama(self.root / "data")
+        async with app.run_test(size=(160, 32)) as pilot:
+            app.open_project(self.project)
+            await pilot.pause(.4)
+            app.base_ref = "refs/remotes/origin/feature/long-branch-name"
+            app.w("crumb").update(" / very-long-project-name-for-the-top-bar")
+            app.active_page.base_status = base.Status(behind=132)
+            app.offer = Release("0.10.2", "a" * 64)
+            update = app.w("update-trama")
+            for lang, label in (("es", "Actualizar y reiniciar"), ("en", "Update and restart")):
+                app.prefs.language = lang
+                app.localize()
+                app.layout_panels()
+                for width in (160, 110, 80, 48, 160):
+                    await pilot.resize_terminal(width, 32)
+                    await pilot.pause()
+                    buttons = [w for w in app.w("bar").children if w.display and w.can_focus]
+                    self.assertEqual(buttons[-1], update)
+                    for name in ("git-base", "update-base", "connections", "settings"):
+                        self.assertIn(app.w(name), buttons)
+                    for left, right in zip(buttons, buttons[1:]):
+                        self.assertLessEqual(left.region.right, right.region.x)
+                    self.assertLessEqual(update.region.right, width)
+                    self.assertEqual(str(update.label), label if width == 160 else "⇧")
+                    self.assertIn(label, str(update.tooltip))
+            with patch.object(app, "action_update_base") as sync, patch.object(app, "action_update_trama") as install:
+                await pilot.click("#update-base")
+                sync.assert_called_once()
+                install.assert_not_called()
+                self.assertTrue(update.display)
+                await pilot.click("#update-trama")
+                install.assert_called_once()
+                sync.assert_called_once()
