@@ -1,0 +1,9 @@
+[package]
+name = "trama-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }
+
+tempfile = "3"

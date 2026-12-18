@@ -18,6 +18,8 @@
   <a href="openspec/README.md">OpenSpec de Trama</a>
 </p>
 
+**Trama 1.0.0** abre una ventana nativa de Linux con Rust y GPUI Kit. Tras instalarla, busca **Trama** en el menú de aplicaciones. El botón **Atajos** reúne las combinaciones de teclado. La [nota de versión](migration/1.0.0.md) explica la instalación, la reversión y las limitaciones de las acciones de agentes. La comprobación de paridad sigue abierta.
+
 ![Trama con la propuesta de reserva de butacas, su rama Git y tres de cinco tareas completadas](docs/especificacion.png)
 
 En **Lumbre**, un teatro ficticio, dos personas intentan reservar la misma butaca. ¿Qué debería ocurrir? En Trama puedes escribir la regla, pedir a un agente que la desarrolle y revisar el cambio en su propia rama. El [recorrido completo](#flujo-de-trabajo) sigue tres propuestas del mismo teatro hasta su integración. Mientras trabaja, puedes cambiar de proyecto. Si necesita una decisión, **F11** te devuelve a la conversación.
@@ -40,7 +42,7 @@ Las capturas proceden de la interfaz de Trama con proyectos de demostración, un
 
 ### Requisitos
 
-- **Linux**, Bash, Git con `worktree`, [tmux](https://github.com/tmux/tmux/wiki) y [uv](https://docs.astral.sh/uv/getting-started/installation/) para gestionar Python **3.11 o posterior**.
+- **Linux**, Git con `worktree` y [tmux](https://github.com/tmux/tmux/wiki). Para compilar desde el clon se necesitan Bash, Rust, Cargo, el destino `wasm32-unknown-unknown` y las [bibliotecas de desarrollo](migration/README.md#compilar-el-núcleo).
 - **Node.js 22.20 o posterior** con npm. Trama instala su propia versión de OpenSpec con el archivo de bloqueo.
 - Para trabajar con IA, instala y autentica al menos una CLI disponible en el `PATH`. En **F9** verás cuáles ha encontrado Trama. Puedes explorar documentos sin iniciar un agente.
 
@@ -90,16 +92,16 @@ cd TRAMA
 ./trama
 ```
 
-Si utilizas SSH, la URL de clonación es `git@github.com:WhitekongSoftwareOrg/TRAMA.git`. La primera ejecución necesita conexión para instalar las dependencias en `.venv/` y `node_modules/`. Para mantener la ventana de terminal actual incluso si hay una fuente compatible configurada, ejecuta `TRAMA_FONT_ACTIVE=1 ./trama`.
+La primera ejecución compila el ejecutable Rust y prepara OpenSpec con npm. Para usar la interfaz de terminal, ejecuta `./trama --terminal`. Python y uv se utilizan en las pruebas de referencia.
 
 ### Instalar como aplicación de escritorio
 
-El instalador para **Wayland** necesita Foot, `rsvg-convert`, `gtk-update-icon-cache` y `desktop-file-utils`. Instala **JetBrains Mono** y Fontconfig para usar la tipografía prevista. También se reconoce JetBrainsMono Nerd Font. Si faltan ambas, se conserva la fuente del terminal.
+El instalador necesita `rsvg-convert` y `desktop-file-utils`. Instala JetBrains Mono y Fontconfig para usar la tipografía prevista. La entrada de escritorio ejecuta el binario de Trama sin abrir una terminal.
 
 ```bash
 # Desde el directorio TRAMA, sin sudo
 ./scripts/install.sh
-~/.local/bin/trama
+
 ```
 
 Busca **Trama** en tu lanzador de aplicaciones. El instalador crea una copia independiente en `~/.local/opt/trama`, el comando `~/.local/bin/trama`, el archivo de escritorio y el icono. Para usar `trama` desde cualquier carpeta, incluye `~/.local/bin` en tu `PATH`.
@@ -132,10 +134,10 @@ Los datos y las copias de trabajo se guardan por separado. Cierra y abre Trama p
 
 ![Inicio de Trama con las carpetas de Lumbre y el historial de los cuatro agentes](docs/inicio.png)
 
-1. **Abre el proyecto.** Pulsa **A** para añadir una carpeta o **C** para clonar desde una URL HTTPS o SSH. Si falta la identidad Git, configura el nombre y el correo en **F9 → Git**. Comprueba el acceso al remoto antes de publicar.
+1. **Abre el proyecto.** Usa el selector de carpetas o el botón **Clonar**. La identidad Git se configura desde Ajustes.
 2. **Elige la base.** Pulsa **⑂ Base** en la barra superior. En el ejemplo usamos `develop`. Trama comprueba cada minuto si hay commits nuevos. Pulsa **↻** junto al selector para actualizar la base por avance directo antes de crear propuestas. Las ramas que ya existen conservan su origen.
 3. **Escribe la propuesta.** Pulsa **N**, describe el objetivo y envíalo con **Ctrl+S** o **Ctrl+Intro**. Puedes pegar texto o imágenes con **Ctrl+V** y adjuntar documentos con **Ctrl+O**. Trama prepara los archivos de OpenSpec que falten y pide al agente que se limite a planificar.
-4. **Lee y ajusta.** Vuelve con **F2** y usa las flechas para recorrer la propuesta, el diseño, los requisitos y las tareas. **Editar** abre el Markdown de la copia seleccionada. Pulsa **Ctrl+S** para guardar o **Esc** para cancelar. En **Vigentes**, guardar corrige directamente el `spec.md` vigente. Para pedir al agente que ajuste el plan o proponga un cambio sobre una capacidad vigente, usa **Modificar (M)**. Los cambios archivados, los archivos protegidos y las consultas de Git sin copia local son de solo lectura.
+4. **Lee y ajusta.** Usa las pestañas de la especificación para editar Markdown y guarda con **Ctrl+S**.
 5. **Desarrolla.** Pulsa **D** para iniciar directamente la implementación. La confianza en la carpeta y los permisos de las herramientas dependen de la CLI. El agente recibe instrucciones para probar, actualizar las tareas, validar y archivar el cambio.
 6. **Revisa.** Abre **F8**, selecciona un archivo y comprueba el diff. **U** abre la revisión de subida. **P** prepara una pull request. Confirmar la publicación es una acción explícita.
 
@@ -347,6 +349,8 @@ Al arrancar, cada instancia reserva su propia dirección en localhost. No necesi
 Si se desconecta un cliente, necesitará otro código. Si se pierde Tailscale o sales con **F10**, se cierran los canales y se anula la invitación. Al volver, genera un código nuevo. Las sesiones locales se pueden recuperar mientras siga activo su servidor tmux.
 
 ## Atajos
+
+En el escritorio, consulta **Atajos** en la esquina inferior derecha. La referencia de la interfaz anterior puede diferir en función del contexto.
 
 | Tecla | Acción | Tecla | Acción |
 | --- | --- | --- | --- |

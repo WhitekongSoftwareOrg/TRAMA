@@ -1,0 +1,93 @@
+//! Heroicons 2.2.0, 24/outline (MIT). https://heroicons.com
+use gpui_kit::{AssetSource, SharedString, assets::AllAssets, component::Icon};
+use std::borrow::Cow;
+
+pub(super) struct Assets;
+macro_rules! heroicons {
+    ($($name:literal),* $(,)?) => {
+        const ICONS: &[(&str, &[u8])] = &[$((
+            concat!("hero/", $name, ".svg"),
+            include_bytes!(concat!("heroicons/", $name, ".svg")),
+        )),*];
+    };
+}
+heroicons!(
+    "plus",
+    "minus",
+    "bell",
+    "share",
+    "arrow-path",
+    "x-mark",
+    "folder",
+    "folder-open",
+    "chevron-right",
+    "chevron-down",
+    "chevron-left",
+    "chevron-up",
+    "photo",
+    "film",
+    "document-text",
+    "code-bracket",
+    "arrow-top-right-on-square",
+    "arrow-up",
+    "cog-6-tooth",
+    "key",
+    "calendar-days",
+    "link",
+    "command-line",
+    "arrows-right-left",
+    "bug-ant",
+    "cloud-arrow-up",
+    "play",
+    "pencil-square",
+    "trash",
+    "clock",
+    "check-circle",
+    "chat-bubble-left-right",
+    "bars-3",
+    "arrows-pointing-out",
+    "paper-clip",
+    "check",
+    "magnifying-glass",
+    "document-plus"
+);
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> gpui_kit::Result<Option<Cow<'static, [u8]>>> {
+        if let Some((_, data)) = ICONS.iter().find(|(key, _)| *key == path) {
+            return Ok(Some(Cow::Borrowed(data)));
+        }
+        AllAssets.load(path)
+    }
+    fn list(&self, path: &str) -> gpui_kit::Result<Vec<SharedString>> {
+        let mut names = AllAssets.list(path)?;
+        names.extend(
+            ICONS
+                .iter()
+                .filter(|(k, _)| k.starts_with(path))
+                .map(|(key, _)| SharedString::from(*key)),
+        );
+        Ok(names)
+    }
+}
+pub(super) fn hero(name: &str) -> Icon {
+    Icon::default().path(format!("hero/{name}.svg"))
+}
+
+pub(super) fn progress(line: &str) -> gpui_kit::Div {
+    use super::*;
+    let line = line.trim_start_matches([' ', '│', '└']);
+    let (name, label) = if let Some(label) = line.strip_prefix("✓  ") {
+        ("check-circle", label)
+    } else if let Some(label) = line.strip_prefix("○  ") {
+        ("clock", label)
+    } else if let Some(label) = line.strip_prefix("P  ") {
+        ("share", label)
+    } else {
+        return div().child(line.to_owned());
+    };
+    row()
+        .gap_1()
+        .child(hero(name).small())
+        .child(div().flex_1().child(label.to_owned()))
+}

@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
-set -eu
+set -euo pipefail
 root="$(dirname "$(realpath "$0")")"
-export TRAMA_START_DIR="$PWD"
-cd "$root"
-if [[ ${1:-} == agent ]]; then
-    python=.venv/bin/python
-    [[ -x "$python" ]] || python=python3
-    exec "$python" -m panel "$@"
-fi
-if [[ ${1:-} != jobs && ${1:-} != mcp && ! -x node_modules/.bin/openspec ]]; then
-    npm ci --no-fund --no-audit --ignore-scripts
-fi
-if [[ ! -x .venv/bin/python || ! -e .venv/.trama-ready || uv.lock -nt .venv/.trama-ready ]]; then
-    uv sync --frozen >&2
-    touch .venv/.trama-ready
-fi
-exec .venv/bin/python -m panel "$@"
+if [[ ${1:-} == --rust ]]; then shift; fi
+exec "$root/scripts/trama-rust" "$@"

@@ -1,0 +1,2005 @@
+{
+  "errors": {
+    "local": [
+      "Solo en la interfaz local",
+      "Local interface only"
+    ],
+    "version": [
+      "Versión incompatible",
+      "Incompatible version"
+    ],
+    "invalid": [
+      "Comprueba los parámetros",
+      "Check parameters"
+    ],
+    "action": [
+      "Acción desconocida",
+      "Unknown action"
+    ],
+    "target": [
+      "Destino ausente o ambiguo",
+      "Missing or ambiguous target"
+    ],
+    "unavailable": [
+      "Acción no disponible",
+      "Action unavailable"
+    ],
+    "offline": [
+      "Sin vínculo local. Comprueba Ctrl+G en Trama.",
+      "No local link. Check Ctrl+G in Trama."
+    ],
+    "denied": [
+      "Fuera del ámbito autorizado",
+      "Outside authorized scope"
+    ],
+    "project": [
+      "Se necesita un proyecto",
+      "Project required"
+    ],
+    "dialog": [
+      "Resuelve primero el diálogo abierto",
+      "Finish the open dialog first"
+    ],
+    "theme": [
+      "Tema desconocido",
+      "Unknown theme"
+    ],
+    "failed": [
+      "No se pudo completar la operación",
+      "Operation could not be completed"
+    ],
+    "schedule": [
+      "Acción no programable",
+      "Cannot schedule this action"
+    ],
+    "time": [
+      "Indica un instante futuro con zona horaria",
+      "Provide a future time with offset"
+    ],
+    "conflict": [
+      "La clave ya tiene otros datos",
+      "Key already used with different data"
+    ],
+    "changed": [
+      "Ha cambiado el destino o la solicitud",
+      "Target or request has changed"
+    ]
+  },
+  "actions": {
+    "editor.confirm": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "change.complete": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "jobs.conversation": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "services.stop": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "targets.list": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "documents.list": {
+      "type": "object",
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        }
+      }
+    },
+    "document.open": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry",
+        "document"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "document": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        }
+      }
+    },
+    "sections.list": {
+      "type": "object",
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        }
+      }
+    },
+    "section.open": {
+      "type": "object",
+      "required": [
+        "tab",
+        "section"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "section": {
+          "enum": [
+            "files",
+            "services",
+            "progress",
+            "specs",
+            "terminal",
+            "expanded",
+            "sessions",
+            "settings",
+            "connections",
+            "diff",
+            "plan",
+            "clone",
+            "folder",
+            "free",
+            "git",
+            "base"
+          ]
+        },
+        "entry": {
+          "type": "string"
+        }
+      }
+    },
+    "section.close": {
+      "type": "object",
+      "required": [
+        "tab",
+        "section"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "section": {
+          "enum": [
+            "files",
+            "services",
+            "progress",
+            "specs",
+            "terminal",
+            "expanded",
+            "sessions",
+            "settings",
+            "connections",
+            "diff",
+            "plan",
+            "clone",
+            "folder",
+            "free",
+            "git",
+            "base"
+          ]
+        },
+        "decision": {
+          "enum": [
+            "discard",
+            "save"
+          ]
+        }
+      }
+    },
+    "theme.list": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "theme.set": {
+      "type": "object",
+      "required": [
+        "theme"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "theme": {
+          "type": "string"
+        }
+      }
+    },
+    "home.open": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "folder.browse": {
+      "type": "object",
+      "required": [
+        "tab",
+        "path",
+        "hidden"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "hidden": {
+          "type": "boolean"
+        }
+      }
+    },
+    "settings.preview": {
+      "type": "object",
+      "required": [
+        "tab",
+        "theme",
+        "accent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "theme": {
+          "type": "string"
+        },
+        "accent": {
+          "type": "string"
+        }
+      }
+    },
+    "plan.draft": {
+      "type": "object",
+      "required": [
+        "tab",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      }
+    },
+    "project.open": {
+      "type": "object",
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      }
+    },
+    "project.clone": {
+      "type": "object",
+      "required": [
+        "url",
+        "parent"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "parent": {
+          "type": "string"
+        }
+      }
+    },
+    "tab.open": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "tab.select": {
+      "type": "object",
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        }
+      }
+    },
+    "tab.close": {
+      "type": "object",
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        }
+      }
+    },
+    "settings.list": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "settings.save": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "enum": [
+            "es",
+            "en"
+          ]
+        },
+        "tool": {
+          "enum": [
+            "codex",
+            "claude",
+            "pi",
+            "opencode",
+            "agy"
+          ]
+        },
+        "planning_tool": {
+          "enum": [
+            "codex",
+            "claude",
+            "pi",
+            "opencode",
+            "agy"
+          ]
+        },
+        "development_tool": {
+          "enum": [
+            "codex",
+            "claude",
+            "pi",
+            "opencode",
+            "agy"
+          ]
+        },
+        "conflict_tool": {
+          "enum": [
+            "codex",
+            "claude",
+            "pi",
+            "opencode",
+            "agy"
+          ]
+        },
+        "full_permissions": {
+          "type": "boolean"
+        },
+        "font": {
+          "type": "string"
+        },
+        "font_size": {
+          "type": "integer"
+        },
+        "accent": {
+          "type": "string"
+        },
+        "shell_layout": {
+          "enum": [
+            "center",
+            "bottom"
+          ]
+        }
+      }
+    },
+    "background.show": {
+      "type": "object",
+      "required": [
+        "index"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "type": "integer"
+        }
+      }
+    },
+    "app.quit": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "catalog.filter": {
+      "type": "object",
+      "required": [
+        "tab",
+        "filter"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "filter": {
+          "enum": [
+            "all",
+            "base",
+            "changes",
+            "pending"
+          ]
+        },
+        "query": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "all",
+            "working",
+            "push",
+            "pr"
+          ]
+        }
+      }
+    },
+    "jobs.open": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      }
+    },
+    "issue.open": {
+      "type": "object",
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        }
+      }
+    },
+    "editor.open": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry",
+        "document"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "document": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        }
+      }
+    },
+    "entry.select": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        }
+      }
+    },
+    "plan.create": {
+      "type": "object",
+      "required": [
+        "tab",
+        "description"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "attachments": {
+          "type": "array"
+        }
+      }
+    },
+    "plan.attach": {
+      "type": "object",
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "required": [
+            "index"
+          ]
+        }
+      ]
+    },
+    "plan.edit": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        }
+      }
+    },
+    "baseline.start": {
+      "type": "object",
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        }
+      }
+    },
+    "development.start": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        }
+      }
+    },
+    "progress.jump": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry",
+        "index"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "index": {
+          "type": "integer"
+        }
+      }
+    },
+    "session.start": {
+      "type": "object",
+      "required": [
+        "tab",
+        "tool",
+        "destination"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "tool": {
+          "enum": [
+            "codex",
+            "claude",
+            "pi",
+            "opencode",
+            "agy"
+          ]
+        },
+        "destination": {
+          "enum": [
+            "project",
+            "trama"
+          ]
+        }
+      }
+    },
+    "session.resume": {
+      "type": "object",
+      "required": [
+        "session"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        }
+      }
+    },
+    "session.close": {
+      "type": "object",
+      "required": [
+        "session"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        }
+      }
+    },
+    "history.search": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      }
+    },
+    "history.filter": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {
+        "tool": {
+          "enum": [
+            "codex",
+            "claude",
+            "pi",
+            "opencode",
+            "agy"
+          ]
+        }
+      }
+    },
+    "alert.open": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "terminal.focus": {
+      "type": "object",
+      "required": [
+        "tab",
+        "session"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        }
+      }
+    },
+    "terminal.scroll": {
+      "type": "object",
+      "required": [
+        "tab",
+        "session",
+        "lines"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "integer"
+        }
+      }
+    },
+    "terminal.input": {
+      "type": "object",
+      "required": [
+        "tab",
+        "session"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "text"
+          ]
+        },
+        {
+          "required": [
+            "key"
+          ]
+        }
+      ]
+    },
+    "clipboard.copy": {
+      "type": "object",
+      "required": [
+        "tab",
+        "source"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "source": {
+          "enum": [
+            "document",
+            "terminal",
+            "selection"
+          ]
+        },
+        "session": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "document": {
+          "type": "string"
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "source": {
+              "const": "selection"
+            }
+          },
+          "required": []
+        },
+        {
+          "properties": {
+            "source": {
+              "const": "terminal"
+            }
+          },
+          "required": [
+            "session"
+          ]
+        },
+        {
+          "properties": {
+            "source": {
+              "const": "document"
+            }
+          },
+          "required": [
+            "entry",
+            "document"
+          ]
+        }
+      ]
+    },
+    "clipboard.paste": {
+      "type": "object",
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "repo-url",
+            "repo-parent",
+            "path",
+            "description",
+            "session-search",
+            "base-filter",
+            "git-name",
+            "git-email",
+            "git-url",
+            "custom-accent",
+            "pr-title",
+            "pr-body",
+            "pr-base"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "session"
+          ]
+        },
+        {
+          "required": [
+            "field"
+          ]
+        }
+      ]
+    },
+    "field.select": {
+      "type": "object",
+      "required": [
+        "tab",
+        "field"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "field": {
+          "enum": [
+            "repo-url",
+            "repo-parent",
+            "path",
+            "description",
+            "session-search",
+            "base-filter",
+            "git-name",
+            "git-email",
+            "git-url",
+            "custom-accent",
+            "pr-title",
+            "pr-body",
+            "pr-base"
+          ]
+        }
+      }
+    },
+    "view.scroll": {
+      "type": "object",
+      "required": [
+        "tab",
+        "area",
+        "lines"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "area": {
+          "enum": [
+            "reader",
+            "right",
+            "service-list",
+            "patch-scroll"
+          ]
+        },
+        "lines": {
+          "type": "integer"
+        }
+      }
+    },
+    "base.list": {
+      "type": "object",
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        }
+      }
+    },
+    "base.select": {
+      "type": "object",
+      "required": [
+        "tab",
+        "ref"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        }
+      }
+    },
+    "base.update": {
+      "type": "object",
+      "required": [
+        "tab",
+        "ref"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        }
+      }
+    },
+    "git.configure": {
+      "type": "object",
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "ssh": {
+          "type": "boolean"
+        }
+      }
+    },
+    "branch.create": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        }
+      }
+    },
+    "diff.show": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry",
+        "scope"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "branch",
+            "pending"
+          ]
+        },
+        "file": {
+          "type": "string"
+        }
+      }
+    },
+    "git.upload": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        }
+      }
+    },
+    "pr.create": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string"
+        }
+      }
+    },
+    "pr.open": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        }
+      }
+    },
+    "conflict.check": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        }
+      }
+    },
+    "conflict.resolve": {
+      "type": "object",
+      "required": [
+        "tab",
+        "entry"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "entry": {
+          "type": "string"
+        }
+      }
+    },
+    "files.root": {
+      "type": "object",
+      "required": [
+        "tab",
+        "root"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "root": {
+          "enum": [
+            "project",
+            "branch"
+          ]
+        }
+      }
+    },
+    "files.list": {
+      "type": "object",
+      "required": [
+        "tab",
+        "root"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "root": {
+          "enum": [
+            "project",
+            "branch"
+          ]
+        }
+      }
+    },
+    "files.expand": {
+      "type": "object",
+      "required": [
+        "tab",
+        "root",
+        "path",
+        "expanded"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "root": {
+          "enum": [
+            "project",
+            "branch"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "expanded": {
+          "type": "boolean"
+        }
+      }
+    },
+    "file.open": {
+      "type": "object",
+      "required": [
+        "tab",
+        "root",
+        "path"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "root": {
+          "enum": [
+            "project",
+            "branch"
+          ]
+        },
+        "path": {
+          "type": "string"
+        }
+      }
+    },
+    "services.filter": {
+      "type": "object",
+      "required": [
+        "tab",
+        "ports"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "ports": {
+          "enum": [
+            "all",
+            "development"
+          ]
+        }
+      }
+    },
+    "services.refresh": {
+      "type": "object",
+      "required": [
+        "tab"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        }
+      }
+    },
+    "layout.resize": {
+      "type": "object",
+      "required": [
+        "tab",
+        "panel",
+        "width"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tab": {
+          "type": "string"
+        },
+        "panel": {
+          "enum": [
+            "left",
+            "right",
+            "files",
+            "services"
+          ]
+        },
+        "width": {
+          "type": "integer"
+        }
+      }
+    },
+    "connections.generate": {
+      "type": "object",
+      "required": [],
+      "additionalProperties": false,
+      "properties": {}
+    }
+  },
+  "policy": {
+    "editor.confirm": {
+      "labels": [
+        "Editar, guardar o descartar Markdown",
+        "Edit, save or discard Markdown"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": true
+    },
+    "change.complete": {
+      "labels": [
+        "Marcar como completada",
+        "Mark as completed"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": true
+    },
+    "jobs.conversation": {
+      "labels": [
+        "Iniciar conversación de programación",
+        "Start scheduling conversation"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": true
+    },
+    "services.stop": {
+      "labels": [
+        "Confirmar o cancelar la parada",
+        "Confirm or cancel stopping a service"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": true
+    },
+    "targets.list": {
+      "labels": [
+        "Enumerar pestañas y proyectos",
+        "List tabs and projects"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "documents.list": {
+      "labels": [
+        "Enumerar documentos",
+        "List documents"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "document.open": {
+      "labels": [
+        "Leer documento",
+        "Read document"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": true,
+      "local": false
+    },
+    "sections.list": {
+      "labels": [
+        "Consultar secciones",
+        "Inspect sections"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "section.open": {
+      "labels": [
+        "Mostrar sección",
+        "Show section"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": true,
+      "local": false
+    },
+    "section.close": {
+      "labels": [
+        "Ocultar sección",
+        "Hide section"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": true,
+      "local": false
+    },
+    "theme.list": {
+      "labels": [
+        "Consultar temas",
+        "List themes"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "theme.set": {
+      "labels": [
+        "Guardar tema",
+        "Save theme"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": true,
+      "local": false
+    },
+    "home.open": {
+      "labels": [
+        "Volver a Inicio",
+        "Go home"
+      ],
+      "restricted": true,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "folder.browse": {
+      "labels": [
+        "Explorar carpetas del selector",
+        "Browse folder picker"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "settings.preview": {
+      "labels": [
+        "Probar tema y acento en Ajustes",
+        "Preview theme and accent in Settings"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "plan.draft": {
+      "labels": [
+        "Editar descripción de propuesta",
+        "Edit proposal description"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "project.open": {
+      "labels": [
+        "Abrir carpeta",
+        "Open folder"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "project.clone": {
+      "labels": [
+        "Clonar y abrir",
+        "Clone and open"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "tab.open": {
+      "labels": [
+        "Nueva pestaña",
+        "New tab"
+      ],
+      "restricted": true,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "tab.select": {
+      "labels": [
+        "Activar pestaña",
+        "Activate tab"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "tab.close": {
+      "labels": [
+        "Cerrar pestaña y terminar su sesión libre",
+        "Close tab and end its free session"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "settings.list": {
+      "labels": [
+        "Consultar preferencias",
+        "Inspect preferences"
+      ],
+      "restricted": true,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "settings.save": {
+      "labels": [
+        "Guardar preferencias",
+        "Save settings"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "background.show": {
+      "labels": [
+        "Elegir paisaje",
+        "Select scene"
+      ],
+      "restricted": true,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "app.quit": {
+      "labels": [
+        "Salir de Trama",
+        "Exit Trama"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "catalog.filter": {
+      "labels": [
+        "Filtrar catálogo",
+        "Filter catalog"
+      ],
+      "restricted": true,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "jobs.open": {
+      "labels": [
+        "Abrir tareas programadas",
+        "Open scheduled tasks"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "issue.open": {
+      "labels": [
+        "Abrir formulario de incidencia",
+        "Open issue form"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "editor.open": {
+      "labels": [
+        "Abrir editor local",
+        "Open local editor"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "entry.select": {
+      "labels": [
+        "Seleccionar entrada",
+        "Select entry"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "plan.create": {
+      "labels": [
+        "Iniciar propuesta",
+        "Start proposal"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "plan.attach": {
+      "labels": [
+        "Editar adjuntos del borrador",
+        "Edit draft attachments"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "plan.edit": {
+      "labels": [
+        "Modificar especificación",
+        "Edit specification"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "baseline.start": {
+      "labels": [
+        "Revisar proyecto",
+        "Review project"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "development.start": {
+      "labels": [
+        "Iniciar o recuperar desarrollo",
+        "Start or resume development"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": true,
+      "local": false
+    },
+    "progress.jump": {
+      "labels": [
+        "Ir a tarea",
+        "Jump to task"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "session.start": {
+      "labels": [
+        "Nueva sesión libre",
+        "New free session"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "session.resume": {
+      "labels": [
+        "Retomar sesión",
+        "Resume session"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "session.close": {
+      "labels": [
+        "Terminar sesión libre o fallida",
+        "End free or failed session"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "history.search": {
+      "labels": [
+        "Buscar sesiones",
+        "Search sessions"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "history.filter": {
+      "labels": [
+        "Filtrar recientes",
+        "Filter recent sessions"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "alert.open": {
+      "labels": [
+        "Abrir aviso prioritario",
+        "Open highest priority alert"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "terminal.focus": {
+      "labels": [
+        "Enfocar terminal",
+        "Focus terminal"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "terminal.scroll": {
+      "labels": [
+        "Desplazar terminal",
+        "Scroll terminal"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "terminal.input": {
+      "labels": [
+        "Enviar entrada a terminal",
+        "Send terminal input"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "clipboard.copy": {
+      "labels": [
+        "Copiar al portapapeles",
+        "Copy to clipboard"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "clipboard.paste": {
+      "labels": [
+        "Pegar en terminal o formulario",
+        "Paste into terminal or form"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "field.select": {
+      "labels": [
+        "Seleccionar texto de campo",
+        "Select field text"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "view.scroll": {
+      "labels": [
+        "Desplazar vista",
+        "Scroll view"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "base.list": {
+      "labels": [
+        "Consultar bases",
+        "List bases"
+      ],
+      "restricted": true,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "base.select": {
+      "labels": [
+        "Elegir base",
+        "Select base"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "base.update": {
+      "labels": [
+        "Actualizar base",
+        "Update base"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "git.configure": {
+      "labels": [
+        "Revisar configuración Git",
+        "Review Git settings"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "branch.create": {
+      "labels": [
+        "Crear rama",
+        "Create branch"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "diff.show": {
+      "labels": [
+        "Mostrar diferencias",
+        "Show diff"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "git.upload": {
+      "labels": [
+        "Revisar y subir rama",
+        "Review and push branch"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "pr.create": {
+      "labels": [
+        "Revisar solicitud de integración",
+        "Review pull request"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "pr.open": {
+      "labels": [
+        "Abrir enlace de solicitud",
+        "Open pull request link"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "conflict.check": {
+      "labels": [
+        "Comprobar conflictos",
+        "Check conflicts"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "conflict.resolve": {
+      "labels": [
+        "Abrir agente para conflictos",
+        "Open conflict agent"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "files.root": {
+      "labels": [
+        "Elegir raíz",
+        "Select root"
+      ],
+      "restricted": true,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "files.list": {
+      "labels": [
+        "Actualizar árbol",
+        "Refresh file tree"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "files.expand": {
+      "labels": [
+        "Expandir o recoger carpeta",
+        "Expand or collapse folder"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "file.open": {
+      "labels": [
+        "Abrir externamente",
+        "Open externally"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "services.filter": {
+      "labels": [
+        "Filtrar puertos",
+        "Filter ports"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "services.refresh": {
+      "labels": [
+        "Actualizar servicios",
+        "Refresh services"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "layout.resize": {
+      "labels": [
+        "Ajustar ancho",
+        "Resize panel"
+      ],
+      "restricted": false,
+      "review": false,
+      "schedule": false,
+      "local": false
+    },
+    "connections.generate": {
+      "labels": [
+        "Generar código en pantalla",
+        "Generate code on screen"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    }
+  }
+}

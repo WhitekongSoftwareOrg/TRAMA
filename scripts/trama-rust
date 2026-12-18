@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Prepara el ejecutable del clon sin cambiar el directorio de apertura.
+set -euo pipefail
+root="$(dirname "$(dirname "$(realpath "$0")")")"
+target="$root/target"
+if ! command -v cargo >/dev/null; then
+    echo 'Falta Cargo para compilar Trama desde el clon.' >&2
+    exit 1
+fi
+mkdir -p "$target"
+(
+    cd "$root"
+    flock 9
+    cargo build --release --locked --target-dir "$target" --no-default-features --features gpui -p trama
+    if [[ ! -x target/openspec-cli/node_modules/.bin/openspec ]] || ! cmp -s package-lock.json target/openspec-cli/package-lock.json; then
+        command -v npm >/dev/null || { echo 'Falta npm para preparar OpenSpec.' >&2; exit 1; }
+        mkdir -p target/openspec-cli
+        cp package.json package-lock.json target/openspec-cli/
+        (cd target/openspec-cli && npm ci --prefer-offline --ignore-scripts --no-fund --no-audit)
+    fi
+) 9>"$target/trama-prepare.lock" >&2
+export PATH="$target/openspec-cli/node_modules/.bin:$PATH"
+exec "$target/release/trama" "$@"

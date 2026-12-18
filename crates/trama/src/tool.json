@@ -1,0 +1,51 @@
+{
+  "name": "schedule_job",
+  "description": "Schedule one local agent task. Start must be in the future with UTC offset.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string"
+      },
+      "instructions": {
+        "type": "string"
+      },
+      "directory": {
+        "type": "string",
+        "description": "Absolute local directory"
+      },
+      "agent": {
+        "type": "string",
+        "enum": [
+          "codex",
+          "claude",
+          "pi",
+          "opencode"
+        ]
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "once",
+          "periodic"
+        ]
+      },
+      "start": {
+        "type": "string",
+        "format": "date-time"
+      },
+      "interval_seconds": {
+        "type": "integer",
+        "minimum": 1,
+        "description": "Required only for periodic"
+      }
+    },
+    "required": [
+      "name",
+      "instructions",
+      "directory",
+      "mode",
+      "start"
+    ]
+  }
+}

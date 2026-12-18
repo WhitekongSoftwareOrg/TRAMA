@@ -1,0 +1,752 @@
+use super::desk::Desks;
+use super::documents::Dialog;
+use super::*;
+use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
+use gpui_kit::component::resizable::{HandleEdge, resize_handle};
+use std::time::Instant;
+
+#[derive(Clone, Copy)]
+pub(super) enum Edge {
+    Activity,
+    Files,
+    Progress,
+}
+impl Render for Edge {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+pub(super) struct Widths {
+    pub left: f32,
+    pub files: f32,
+    pub right: f32,
+}
+impl Default for Widths {
+    fn default() -> Self {
+        Self {
+            left: 316.,
+            files: 252.,
+            right: 248.,
+        }
+    }
+}
+impl Widths {
+    pub fn fit(&mut self, w: f32) {
+        if w < 760. {
+            return;
+        }
+        self.left = self.left.clamp(276., (w - 515.).max(276.));
+        self.right = self.right.clamp(176., (w - self.left - 321.).max(176.));
+        self.files = self.files.clamp(200., (w - self.left - 290.).max(200.))
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(super) enum Tab {
+    Document,
+    File(PathBuf),
+    Shell(String),
+    Free(String),
+    Modify,
+    Diff,
+}
+#[derive(Clone)]
+struct DragTab {
+    source: Tab,
+    label: String,
+    owner: desk::Key,
+}
+impl Render for DragTab {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .bg(Theme::global(cx).colors.list_active)
+            .text_color(rgb(0xffffff))
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .child(self.label.clone())
+    }
+}
+pub(super) fn panel_title(d: &Dialog, en: bool) -> &'static str {
+    match d {
+        Dialog::Plan { form, .. } => form.title(),
+        _ if en => "Differences",
+        _ => "Diferencias",
+    }
+}
+const SCOPES: &str = "project_free_sessions";
+impl Desks {
+    pub(super) fn restore(app: &mut Workspace) -> Self {
+        let mut desks = Self::default();
+        let scopes = app
+            .profile
+            .settings()
+            .get(SCOPES)
+            .and_then(|v| v.as_array());
+        let mut roots = vec![];
+        for tab in &app.tabs {
+            if let Some(s) = &tab.borrow().session
+                && s.mode == "free"
+                && scopes.is_some_and(|v| v.iter().any(|id| id == &s.shell.name))
+            {
+                desks.free.insert(s.shell.name.clone());
+                roots.push(s.folder.clone())
+            }
+        }
+        for root in roots {
+            let _ = app.open(root);
+        }
+        desks
+    }
+    pub(super) fn panel(&self) -> Option<&Dialog> {
+        let d = self.current()?;
+        d.panels.get(d.panel.as_ref()?).map(Box::as_ref)
+    }
+    pub(super) fn panel_mut(&mut self) -> Option<&mut Dialog> {
+        let d = self.current_mut()?;
+        d.panels.get_mut(d.panel.as_ref()?).map(Box::as_mut)
+    }
+    pub(super) fn show_panel(&mut self, id: Tab, dialog: Dialog) {
+        if let Some(d) = self.current_mut() {
+            d.panels.insert(id.clone(), Box::new(dialog));
+            d.panel = Some(id);
+            d.selected = None;
+            d.file = None;
+            d.confirming = false;
+            self.tree_focus = false
+        }
+    }
+}
+impl Desktop {
+    pub(super) fn edge(&self, edge: Edge) -> impl IntoElement {
+        let id = match edge {
+            Edge::Activity => "activity-edge",
+            Edge::Progress => "progress-edge",
+            Edge::Files => "files-edge",
+        };
+        resize_handle(id, Axis::Horizontal)
+            .inside(if matches!(edge, Edge::Progress) {
+                HandleEdge::Leading
+            } else {
+                HandleEdge::Trailing
+            })
+            .on_drag(edge, |edge, _, _, cx| cx.new(|_| *edge))
+    }
+    pub(super) fn resize_side(
+        &mut self,
+        e: &DragMoveEvent<Edge>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let x = f32::from(e.event.position.x);
+        let width = f32::from(w.viewport_size().width);
+        let dims = &mut self.desk.widths;
+        match e.drag(cx) {
+            Edge::Activity => dims.left = x,
+            Edge::Files => dims.files = x - dims.left,
+            Edge::Progress => dims.right = width - x,
+        }
+        dims.fit(width);
+        cx.notify();
+    }
+    pub(super) fn owner_of(&self, i: usize) -> Option<usize> {
+        let tab = self.workspace.tabs.get(i)?.borrow();
+        let s = tab.session.as_ref()?;
+        if !self.desk.free.contains(&s.shell.name) {
+            return None;
+        }
+        self.workspace.tabs.iter().position(|t| {
+            let p = t.borrow();
+            p.is_project() && p.path == s.folder
+        })
+    }
+    pub(super) fn remember_free(&mut self, i: usize) {
+        if let Some(s) = &self.workspace.tabs[i].borrow().session {
+            self.desk.free.insert(s.shell.name.clone());
+        }
+        self.save_scope()
+    }
+    fn save_scope(&mut self) {
+        let mut settings = self.workspace.profile.settings().clone();
+        settings.insert(SCOPES.into(), serde_json::json!(&self.desk.free));
+        if let Err(e) = self.workspace.profile.save(settings) {
+            self.notice = e.to_string()
+        }
+    }
+    pub(super) fn project_session(&mut self, i: usize, w: &mut Window, cx: &mut Context<Self>) {
+        self.content(w, cx);
+        let p = self.workspace.tabs[i].borrow();
+        if let Some(s) = &p.session {
+            match pty::Panel::attach(&s.shell) {
+                Ok(panel) => {
+                    self.bottom = false;
+                    self.terminal = Some(panel);
+                    w.set_window_title(&format!("{} — Trama", s.label()));
+                }
+                Err(e) => self.notice = e.to_string(),
+            }
+        }
+        cx.notify()
+    }
+    fn session_index(&self, name: &str) -> Option<usize> {
+        self.workspace.tabs.iter().position(|t| {
+            t.borrow()
+                .session
+                .as_ref()
+                .is_some_and(|s| s.shell.name == name)
+        })
+    }
+    pub(super) fn poll_desk(&mut self, cx: &mut Context<Self>) -> bool {
+        let mut changed = false;
+        for (key, d) in &mut self.desk.items {
+            for (ix, file) in d.files.iter_mut().enumerate() {
+                if self.desk.active.as_ref() == Some(key)
+                    && d.file == Some(ix)
+                    && self.dialog.is_none()
+                {
+                    changed |= file.tick(cx)
+                } else {
+                    file.pause()
+                }
+            }
+        }
+        if self
+            .desk
+            .probe
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(2))
+        {
+            self.desk.probe = Some(Instant::now());
+            let tracked = self
+                .desk
+                .items
+                .values()
+                .filter_map(|d| d.development.clone())
+                .collect::<Vec<_>>();
+            if !tracked.is_empty() {
+                let server = self.workspace.profile.server.clone();
+                let path = self.workspace.profile.home.join("trama.db");
+                cx.spawn(async move |this, cx| {
+                    let ended = cx
+                        .background_executor()
+                        .spawn(async move {
+                            let Ok(db) = rusqlite::Connection::open_with_flags(
+                                path,
+                                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                            ) else {
+                                return vec![];
+                            };
+                            tracked
+                                .into_iter()
+                                .filter(|n| {
+                                    matches!(crate::clients::alive(&db, &server, n), Ok(false))
+                                })
+                                .collect::<Vec<_>>()
+                        })
+                        .await;
+                    if !ended.is_empty() {
+                        let _ = this.update(cx, |this, cx| {
+                            for d in this.desk.items.values_mut() {
+                                if d.development
+                                    .as_ref()
+                                    .is_some_and(|name| ended.contains(name))
+                                {
+                                    d.development = None
+                                }
+                            }
+                            cx.notify()
+                        });
+                    }
+                })
+                .detach();
+            }
+        }
+        changed
+    }
+    fn active_tab(&self) -> Option<Tab> {
+        let d = self.desk.current()?;
+        if let Some(t) = &self.terminal {
+            return Some(if self.desk.free.contains(&t.name) {
+                Tab::Free(t.name.clone())
+            } else {
+                Tab::Shell(t.name.clone())
+            });
+        }
+        if let Some(id) = &d.panel {
+            return Some(id.clone());
+        }
+        Some(
+            d.file
+                .map_or(Tab::Document, |ix| Tab::File(d.files[ix].path.clone())),
+        )
+    }
+    pub(super) fn strip(&self, i: usize, cx: &mut Context<Self>) -> Div {
+        let d = self.desk.current().unwrap();
+        let p = self.workspace.tabs[i].borrow();
+        let mut all = vec![];
+        if let Some(entry) = p.catalog.current() {
+            all.push((Tab::Document, entry.title.clone()))
+        }
+        for (ix, (label, s)) in d.shells.iter().enumerate() {
+            all.push((Tab::Shell(s.name.clone()), format!("{label} · {}", ix + 1)))
+        }
+        for v in &d.files {
+            all.push((
+                Tab::File(v.path.clone()),
+                format!("{}{}", if v.dirty(cx) { "● " } else { "" }, name(&v.path)),
+            ))
+        }
+        for panel in [Tab::Modify, Tab::Diff] {
+            if let Some(dialog) = d.panels.get(&panel) {
+                all.push((panel, panel_title(dialog, p.english).into()))
+            }
+        }
+        for (j, tab) in self.workspace.tabs.iter().enumerate() {
+            if self.owner_of(j) == Some(i)
+                && let Some(s) = &tab.borrow().session
+            {
+                all.push((
+                    Tab::Free(s.shell.name.clone()),
+                    format!(
+                        "{} · {}",
+                        p.tr("Libre", "Free"),
+                        crate::clients::name(&s.tool)
+                    ),
+                ))
+            }
+        }
+        all.sort_by_key(|(id, _)| d.order.iter().position(|t| t == id).unwrap_or(usize::MAX));
+        let active = self.active_tab();
+        let ids = all.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+        let mut strip = row().flex_1().min_w_0().h_full().items_end();
+        for (ix, (id, label)) in all.into_iter().enumerate() {
+            let select = id.clone();
+            let close = id.clone();
+            let over = id.clone();
+            let order = ids.clone();
+            let chosen = active.as_ref() == Some(&id);
+            let drag = DragTab {
+                owner: self.desk.active.clone().unwrap(),
+                source: id.clone(),
+                label: label.clone(),
+            };
+            let target = Target::Inner(drag.owner.clone(), id.clone(), ids.clone());
+            let element = row()
+                .id(("inner", ix))
+                .h(px(36.))
+                .flex_shrink_0()
+                .items_end()
+                .border_t_2()
+                .border_color(rgb(if chosen { self.palette().2 } else { EDGE }))
+                .child(
+                    KitTab::new()
+                        .folder()
+                        .selected(chosen)
+                        .cursor_pointer()
+                        .child(div().max_w(px(152.)).truncate().text_sm().child(label))
+                        .when(id != Tab::Document, |tab| {
+                            tab.child(
+                                div()
+                                    .id(("dismiss", ix))
+                                    .rounded_sm()
+                                    .px_1()
+                                    .text_sm()
+                                    .hover(|s| s.bg(rgb(0x475569)))
+                                    .child(hero("x-mark").size(px(12.)))
+                                    .on_click(cx.listener(move |this, _, w, cx| {
+                                        cx.stop_propagation();
+                                        this.close_inner(&close, w, cx)
+                                    })),
+                            )
+                        })
+                        .on_click(
+                            cx.listener(move |this, _, w, cx| this.select_inner(&select, w, cx)),
+                        )
+                        .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone())),
+                )
+                .drag_over::<DragTab>(|s, _, _, cx| s.bg(Theme::global(cx).colors.list_active))
+                .on_drop(cx.listener(move |this, drag: &DragTab, _, cx| {
+                    if this.desk.active.as_ref() != Some(&drag.owner) {
+                        return;
+                    }
+                    let mut order = order.clone();
+                    if let Some(from) = order.iter().position(|id| id == &drag.source)
+                        && let Some(to) = order.iter().position(|id| id == &over)
+                        && let Some(d) = this.desk.current_mut()
+                    {
+                        let item = order.remove(from);
+                        order.insert(to, item);
+                        d.order = order;
+                        cx.notify()
+                    }
+                }));
+            strip = strip.child(self.tab_menu(element, target, cx));
+        }
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(strip.id(("open-tabs", i)).overflow_x_scroll())
+    }
+    pub(super) fn select_inner(&mut self, id: &Tab, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = self.desk.current() else { return };
+        match id {
+            Tab::Document => self.content(w, cx),
+            Tab::File(path) => {
+                if let Some(ix) = d.files.iter().position(|v| &v.path == path) {
+                    self.file_tab(ix, w, cx)
+                }
+            }
+            Tab::Shell(name) => {
+                if let Some(ix) = d.shells.iter().position(|(_, s)| s.name == *name) {
+                    self.shell_tab(ix, w, cx)
+                }
+            }
+            Tab::Free(name) => {
+                if let Some(ix) = self.session_index(name) {
+                    self.project_session(ix, w, cx)
+                }
+            }
+            Tab::Modify | Tab::Diff => {
+                self.content(w, cx);
+                let d = self.desk.current_mut().unwrap();
+                if let Some(panel) = d.panels.get(id) {
+                    d.panel = Some(id.clone());
+                    w.set_window_title(panel_title(panel, self.workspace.english));
+                    if let Dialog::Plan { field, .. } = panel.as_ref() {
+                        field.update(cx, |f, cx| f.focus(w, cx))
+                    }
+                }
+            }
+        }
+    }
+    pub(super) fn close_active(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(id) = self.active_tab()
+            && id != Tab::Document
+        {
+            self.close_inner(&id, w, cx);
+            true
+        } else {
+            false
+        }
+    }
+    fn close_inner(&mut self, id: &Tab, w: &mut Window, cx: &mut Context<Self>) {
+        let active = self.active_tab().as_ref() == Some(id);
+        let Some(d) = self.desk.current_mut() else {
+            return;
+        };
+        match id {
+            Tab::Document => return,
+            Tab::File(path) => {
+                let Some(ix) = d.files.iter().position(|v| &v.path == path) else {
+                    return;
+                };
+                if active || d.files[ix].dirty(cx) {
+                    self.file_tab(ix, w, cx);
+                    self.edit_key("w", true, w, cx);
+                    return;
+                }
+                d.files.remove(ix);
+                if let Some(j) = d.file {
+                    d.file = (j != ix).then(|| j - usize::from(j > ix))
+                }
+            }
+            Tab::Shell(name) => {
+                let Some(ix) = d.shells.iter().position(|(_, s)| s.name == *name) else {
+                    return;
+                };
+                d.shells.remove(ix);
+                if let Some(j) = d.selected {
+                    d.selected = (j != ix).then(|| j - usize::from(j > ix))
+                }
+            }
+            Tab::Free(name) => {
+                if let Some(ix) = self.session_index(name) {
+                    if let Err(e) = self.workspace.close_session(ix) {
+                        self.notice = e.to_string();
+                        cx.notify();
+                        return;
+                    }
+                    self.workspace.tabs.remove(ix);
+                    for i in [&mut self.current, &mut self.last].into_iter().flatten() {
+                        if *i > ix {
+                            *i -= 1
+                        }
+                    }
+                    self.desk.free.remove(name);
+                    self.save_scope();
+                }
+            }
+            Tab::Modify | Tab::Diff => {
+                if let Some(dialog) = d.panels.get_mut(id)
+                    && let Dialog::Plan { form, field, .. } = dialog.as_mut()
+                    && (!field.read(cx).value().is_empty() || !form.files.is_empty())
+                    && !d.confirming
+                {
+                    form.error = self
+                        .workspace
+                        .tr(
+                            "Vuelve a pulsar Cerrar para descartar el borrador",
+                            "Click Close again to discard the draft",
+                        )
+                        .into();
+                    d.confirming = true;
+                    self.select_inner(id, w, cx);
+                    return;
+                }
+                d.panels.remove(id);
+            }
+        }
+        if active {
+            self.content(w, cx)
+        }
+        cx.notify()
+    }
+}
+
+#[derive(Clone)]
+enum Target {
+    Global(String),
+    Inner(desk::Key, Tab, Vec<Tab>),
+}
+#[derive(Clone)]
+struct GlobalDrag(String, String);
+impl Render for GlobalDrag {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .bg(Theme::global(cx).colors.list_active)
+            .text_color(rgb(0xffffff))
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .child(self.1.clone())
+    }
+}
+impl Desktop {
+    pub(super) fn global_tabs(&self) -> Vec<usize> {
+        let mut tabs = (0..self.workspace.tabs.len())
+            .filter(|i| self.owner_of(*i).is_none())
+            .collect::<Vec<_>>();
+        tabs.sort_by_key(|i| {
+            self.desk
+                .global_order
+                .iter()
+                .position(|id| *id == self.workspace.tabs[*i].borrow().id)
+                .unwrap_or(usize::MAX)
+        });
+        tabs
+    }
+    pub(super) fn global_tab(&self, i: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.workspace.tabs[i].borrow();
+        let id = p.id.clone();
+        let over = id.clone();
+        let label = p.label();
+        let tab = row()
+            .id(("global", i))
+            .flex_shrink_0()
+            .cursor_pointer()
+            .h(px(36.))
+            .border_t_2()
+            .border_color(rgb(if self.current == Some(i) {
+                self.palette().2
+            } else {
+                EDGE
+            }))
+            .child(
+                KitTab::new()
+                    .selected(self.current == Some(i))
+                    .cursor_pointer()
+                    .label(label.clone())
+                    .suffix(
+                        div()
+                            .id(("close", i))
+                            .px_2()
+                            .rounded_sm()
+                            .hover(|s| s.bg(rgb(0x475569)))
+                            .child(hero("x-mark").size(px(12.)))
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                cx.stop_propagation();
+                                this.close(i, w, cx)
+                            })),
+                    )
+                    .on_click(cx.listener(move |this, _, w, cx| this.switch(Some(i), w, cx)))
+                    .on_drag(GlobalDrag(id.clone(), label), |drag, _, _, cx| {
+                        cx.new(|_| drag.clone())
+                    }),
+            )
+            .drag_over::<GlobalDrag>(|s, _, _, cx| s.bg(Theme::global(cx).colors.list_active))
+            .on_drop(cx.listener(move |this, drag: &GlobalDrag, _, cx| {
+                let mut order = this
+                    .global_tabs()
+                    .iter()
+                    .map(|j| this.workspace.tabs[*j].borrow().id.clone())
+                    .collect::<Vec<_>>();
+                if let Some(from) = order.iter().position(|id| *id == drag.0)
+                    && let Some(to) = order.iter().position(|id| *id == over)
+                {
+                    let moved = order.remove(from);
+                    order.insert(to, moved);
+                    this.desk.global_order = order;
+                    cx.notify()
+                }
+            }));
+        self.tab_menu(tab, Target::Global(id), cx)
+    }
+    fn tab_menu(
+        &self,
+        element: Stateful<Div>,
+        target: Target,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let tr = |a, b| self.workspace.tr(a, b);
+        let close = tr("Cerrar pestaña", "Close tab");
+        let others = tr("Cerrar otras", "Close others");
+        let path = match &target {
+            Target::Global(id) => self.workspace.tabs.iter().find_map(|tab| {
+                let p = tab.borrow();
+                (p.id == *id && p.is_project()).then(|| {
+                    (
+                        tr("Abrir ruta del proyecto", "Open project folder"),
+                        p.path.clone(),
+                    )
+                })
+            }),
+            Target::Inner(_, Tab::File(path), _) => path.parent().map(|dir| {
+                (
+                    tr("Abrir ruta del archivo", "Open containing folder"),
+                    dir.to_owned(),
+                )
+            }),
+            _ => None,
+        };
+        let owner = cx.weak_entity();
+        let middle = target.clone();
+        element
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, _, w, cx| {
+                    cx.stop_propagation();
+                    this.close_target(&middle, false, w, cx)
+                }),
+            )
+            .context_menu(move |mut menu, _, _| {
+                for (title, all) in [(close, false), (others, true)] {
+                    if !all && matches!(target, Target::Inner(_, Tab::Document, _)) {
+                        continue;
+                    }
+                    let owner = owner.clone();
+                    let target = target.clone();
+                    menu = menu.item(PopupMenuItem::new(title).on_click(move |_, w, cx| {
+                        let _ = owner.update(cx, |this, cx| this.close_target(&target, all, w, cx));
+                    }));
+                }
+                if let Some((title, path)) = &path {
+                    let path = path.clone();
+                    let owner = owner.clone();
+                    menu = menu.separator().item(PopupMenuItem::new(*title).on_click(
+                        move |_, _, cx| {
+                            let path = path.clone();
+                            let owner = owner.clone();
+                            cx.spawn(async move |cx| {
+                                let ok = cx
+                                    .background_executor()
+                                    .spawn(async move {
+                                        path.is_dir()
+                                            && std::process::Command::new("xdg-open")
+                                                .arg(path)
+                                                .status()
+                                                .is_ok_and(|s| s.success())
+                                    })
+                                    .await;
+                                if !ok {
+                                    let _ = owner.update(cx, |this, cx| {
+                                        this.notice = this
+                                            .workspace
+                                            .tr(
+                                                "No se pudo abrir la carpeta",
+                                                "Could not open folder",
+                                            )
+                                            .into();
+                                        cx.notify()
+                                    });
+                                }
+                            })
+                            .detach()
+                        },
+                    ));
+                }
+                menu
+            })
+    }
+    fn close_target(
+        &mut self,
+        target: &Target,
+        others: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut skipped = false;
+        match target {
+            Target::Global(id) => {
+                let Some(i) = self
+                    .workspace
+                    .tabs
+                    .iter()
+                    .position(|t| t.borrow().id == *id)
+                else {
+                    return;
+                };
+                if !others {
+                    self.close(i, w, cx);
+                    return;
+                }
+                self.switch(Some(i), w, cx);
+                let mut visible = self.global_tabs();
+                visible.sort_unstable();
+                for j in visible.into_iter().rev().filter(|j| *j != i) {
+                    let key = self.workspace.tabs[j].borrow().id.clone();
+                    if self
+                        .desk
+                        .items
+                        .iter()
+                        .any(|((k, _), d)| *k == key && d.has_drafts(cx))
+                    {
+                        skipped = true;
+                        continue;
+                    }
+                    self.close(j, w, cx);
+                }
+            }
+            Target::Inner(owner, id, tabs) => {
+                if self.desk.active.as_ref() != Some(owner) {
+                    return;
+                }
+                if !others {
+                    self.close_inner(id, w, cx);
+                    return;
+                }
+                self.select_inner(id, w, cx);
+                for tab in tabs.iter().filter(|t| *t != id && **t != Tab::Document) {
+                    let Some(d) = self.desk.current() else { return };
+                    if match tab {
+                        Tab::File(path) => d.files.iter().any(|v| v.path == *path && v.dirty(cx)),
+                        Tab::Modify => d.has_plan(cx),
+                        _ => false,
+                    } {
+                        skipped = true;
+                        continue;
+                    }
+                    self.close_inner(tab, w, cx)
+                }
+            }
+        }
+        if skipped {
+            self.notice = self
+                .workspace
+                .tr(
+                    "Se conservaron las pestañas con borradores",
+                    "Tabs with drafts were kept",
+                )
+                .into();
+        }
+        cx.notify()
+    }
+}
