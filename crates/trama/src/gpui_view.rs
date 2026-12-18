@@ -1,5 +1,6 @@
 //! Ventana en evaluación. Comparte proyectos, catálogo, perfil y sesiones con Ratatui.
 mod catalog;
+mod graph;
 mod icons;
 mod shortcuts;
 use icons::hero;
@@ -223,7 +224,7 @@ impl Desktop {
                         }
                         if let Some(i) = this.current {
                             let mut p = this.workspace.tabs[i].borrow_mut();
-                            changed |= p.poll_catalog();
+                            changed |= p.poll_snapshot(true);
                             if let Some(documents::Dialog::Progress(view)) = &mut this.dialog {
                                 p.monitor.tree_visible = true;
                                 if changed {
@@ -1046,31 +1047,47 @@ impl Desktop {
         );
         let mut list = col()
             .id(("catalog", i))
+            .role(Role::ListBox)
             .flex_1()
             .min_h_0()
             .bg(rgb(PANEL))
             .p_2()
-            .gap_1()
             .overflow_y_scroll();
-        for pos in c.page() {
-            let entry = &c.entries[c.visible[pos]];
+        for segment in graph::page(c, &project.graph) {
+            let pos = segment.pos;
+            let entry = segment.entry;
+            let status = project.entry_status(entry);
+            let description = segment.description(project.english, &project.graph.base);
+            let selected = c.pinned.is_none() && c.selected == pos;
             list = list.child(
-                col()
+                row()
                     .id(("entry", pos))
+                    .role(Role::ListBoxOption)
+                    .aria_label(entry.title.clone())
+                    .aria_description(format!("{status} · {description}"))
+                    .aria_selected(selected)
                     .cursor_pointer()
                     .flex_shrink_0()
-                    .p_3()
                     .rounded_md()
-                    .gap_1()
                     .when(c.selected == pos, |s| s.bg(self.selection()))
                     .hover(|s| s.bg(rgb(EDGE)))
+                    .child(segment.margin())
                     .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(entry.title.clone()),
+                        col()
+                            .flex_1()
+                            .min_w_0()
+                            .py_3()
+                            .pr_3()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .line_height(rems(1.25))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(entry.title.clone()),
+                            )
+                            .child(kicker(status)),
                     )
-                    .child(kicker(project.entry_status(entry)))
                     .on_click(cx.listener(move |this, _, w, cx| {
                         this.workspace.tabs[i].borrow_mut().catalog.select(pos);
                         this.desk.show_side = false;

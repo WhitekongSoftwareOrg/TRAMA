@@ -9,7 +9,8 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-type Snapshot = (Vec<catalog::Entry>, HashMap<PathBuf, PathBuf>);
+pub(crate) mod graph;
+type Snapshot = (Vec<catalog::Entry>, HashMap<PathBuf, PathBuf>, graph::Graph);
 
 fn snapshot(
     path: &Path,
@@ -17,6 +18,7 @@ fn snapshot(
     server: &str,
     remote: &crate::status::Remote,
     planning: &HashSet<PathBuf>,
+    resolve_graph: bool,
 ) -> Result<Snapshot> {
     let mut entries = catalog::scan(path)?;
     let db = rusqlite::Connection::open_with_flags(
@@ -24,11 +26,12 @@ fn snapshot(
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )?;
     let mut branches = HashMap::new();
+    let mut graph = graph::Graph::default();
     if entries
         .iter()
         .any(|e| e.documents.iter().any(|d| d.revision.is_some()))
     {
-        return Ok((entries, branches));
+        return Ok((entries, branches, graph));
     }
     let agents = crate::status::agents(&db, path, server)?;
     for item in &mut entries {
@@ -42,18 +45,10 @@ fn snapshot(
     let base = if managed.is_empty() {
         String::new()
     } else {
-        use rusqlite::OptionalExtension;
-        db.query_row(
-            "SELECT ref FROM project_bases WHERE project=?",
-            [path.to_str()],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()?
-        .filter(|v| !v.is_empty())
-        .or_else(|| trama_core::git::current(path))
-        .unwrap_or_default()
+        graph::base_ref(&db, path)?
     };
-    for branch in managed {
+    graph.base = base.clone();
+    for branch in &managed {
         let agent = agents.get(branch.key().to_string_lossy().as_ref()).copied();
         let root = &branch.root;
         let mut entry = match branch.assigned() {
@@ -89,11 +84,12 @@ fn snapshot(
                 .unwrap_or_default();
         }
         if entry.kind != catalog::Kind::Spec {
-            remote.describe(&branch, trama_core::git::short(&base), &mut entry);
+            remote.describe(branch, trama_core::git::short(&base), &mut entry);
             if entry.kind == catalog::Kind::Archive {
                 entry.publication = catalog::Publication::Unknown;
             }
         }
+        graph.associate(entry.key.clone(), branch);
         branches.insert(entry.key.clone(), root.clone());
         if let Some(old) = entries.iter_mut().find(|e| e.key == entry.key) {
             *old = entry
@@ -101,7 +97,14 @@ fn snapshot(
             entries.push(entry)
         }
     }
-    Ok((entries, branches))
+    if resolve_graph && !graph.links.is_empty() {
+        graph.resolve(path, &managed, remote);
+        if managed != crate::branches::list(&db, path)? || graph.base != graph::base_ref(&db, path)?
+        {
+            graph.stale = true;
+        }
+    }
+    Ok((entries, branches, graph))
 }
 
 pub struct Project {
@@ -120,6 +123,7 @@ pub struct Project {
     pub outcome: Option<String>,
     pub path: PathBuf,
     pub catalog: Catalog,
+    pub(crate) graph: graph::Graph,
     // La sesión puede estar en reposo antes del primer documento.
     planning: HashSet<PathBuf>,
     pub files: crate::explorer::Explorer,
@@ -220,6 +224,10 @@ impl Project {
 
     /// Solo la pestaña visible solicita trabajo. Cada resultado vuelve a su propietario.
     pub fn poll_catalog(&mut self) -> bool {
+        self.poll_snapshot(false)
+    }
+
+    pub(crate) fn poll_snapshot(&mut self, resolve_graph: bool) -> bool {
         if let Some(view) = &mut self.jobs {
             return view.poll(&self.database, self.english);
         }
@@ -278,10 +286,16 @@ impl Project {
                 .join()
                 .unwrap_or_else(|_| Err("OpenSpec".into()));
             match result {
-                Ok((entries, branches)) => {
+                Ok((entries, branches, graph)) => {
+                    if graph.stale {
+                        self.next_scan = Instant::now();
+                        return false;
+                    }
                     let recovered = self.warning.take().is_some();
+                    let graph_changed = self.graph != graph;
+                    self.graph = graph;
                     if self.catalog.entries == entries && self.branches == branches {
-                        return recovered;
+                        return recovered || graph_changed;
                     }
                     self.replace_snapshot(entries, branches);
                     if self.files.visible {
@@ -304,7 +318,8 @@ impl Project {
             let remote = self.monitor.remote.clone();
             let planning = self.planning.clone();
             match std::thread::Builder::new().spawn(move || {
-                snapshot(&path, &db, &server, &remote, &planning).map_err(|e| e.to_string())
+                snapshot(&path, &db, &server, &remote, &planning, resolve_graph)
+                    .map_err(|e| e.to_string())
             }) {
                 Ok(job) => self.loading = Some(job),
                 Err(e) => {
@@ -377,8 +392,10 @@ impl Project {
             &self.server,
             &self.monitor.remote,
             &self.planning,
+            false,
         ) {
-            Ok((entries, branches)) => {
+            Ok((entries, branches, graph)) => {
+                self.graph = graph;
                 self.replace_snapshot(entries, branches);
                 self.warning = None;
             }
@@ -592,12 +609,13 @@ impl Workspace {
             return Ok(i);
         }
         let database = self.profile.home.join("trama.db");
-        let (entries, branches) = snapshot(
+        let (entries, branches, graph) = snapshot(
             &path,
             &database,
             &self.profile.server,
             &Default::default(),
             &HashSet::new(),
+            false,
         )?;
         let mut catalog = Catalog {
             entries,
@@ -643,6 +661,7 @@ impl Workspace {
             base: crate::base::Monitor::load(&path, &database)?,
             path,
             catalog,
+            graph,
             files: Default::default(),
             branches,
             planning: HashSet::new(),
@@ -679,6 +698,7 @@ impl Workspace {
         session: Option<crate::sessions::Session>,
     ) -> usize {
         let catalog = Catalog::default();
+        let graph = Default::default();
         let branches = Default::default();
         let database = self.profile.home.join("trama.db");
         let index = self.tabs.len();
@@ -689,6 +709,7 @@ impl Workspace {
             base: Default::default(),
             path,
             catalog,
+            graph,
             files: Default::default(),
             branches,
             planning: HashSet::new(),
