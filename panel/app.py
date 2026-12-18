@@ -17,7 +17,7 @@ from textual.containers import Vertical, Horizontal, Grid, VerticalScroll, Cente
 from textual.widgets import Button, Input, Link, Static
 
 from . import completion, jobs, specs, repository as git
-from .git_ui import GitPanel
+from .git_ui import GitPanel, GitScroll
 from .spec_table import SpecList
 from .agents import DraftDeletion, Store, Tmux
 from .attachments import prepare_inputs
@@ -181,7 +181,8 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         with Horizontal(id="work"):
             with Vertical(id="left"):
                 yield Button("Árbol Git", id="toggle-git-tree", classes="secondary")
-                with VerticalScroll(id="git-scroll"):
+                yield Button("", id="expand-git-tree", classes="secondary")
+                with GitScroll(id="git-scroll"):
                     yield Static("", id="git-history", markup=False)
                 with Vertical(id="catalog"):
                     yield Static("ESPECIFICACIONES", id="specs-label", classes="section")
@@ -407,6 +408,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
                 for side in self.active_page.hidden:
                     self.w(side).display = False
             self.arrange_sidebars()
+        self.w("expand-git-tree").label = self.tr("Reducir" if self.view == "left" else "Ampliar")
         self.draw_alerts()
         self.w("tabstrip").draw()
         compact = not home and self.w("work").has_class("compact")
@@ -866,6 +868,7 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
         tree = self.active_page.git_tree
         self.show(catalog=not tree, git_scroll=tree, map_scroll=not tree, legend=not tree,
                   activity_label=not tree)
+        self.show(expand_git_tree=tree)
         self.w("catalog").disabled = tree
         self.w("toggle-git-tree").label = self.tr("Especificaciones" if tree else "Árbol Git")
 
@@ -1671,6 +1674,12 @@ class Trama(Clipboard, Workspace, RecentPanel, Activity, Language, GitPanel, Pro
     async def on_button_pressed(self, event):
         id = event.button.id
         match id:
+            case "expand-git-tree":
+                self.view = "main" if self.view == "left" else "left"
+                self.layout_panels()
+                self.draw_git_tree()
+                if not self.w("left").display:
+                    (self.terminal if self.agent else self.w("reader")).focus()
             case "toggle-git-tree":
                 self.toggle_git_tree()
             case "prev-tab" | "next-tab":

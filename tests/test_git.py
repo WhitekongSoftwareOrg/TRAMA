@@ -9,7 +9,7 @@ from panel import repository as git, specs
 from panel.agents import Store
 from panel.pulls import ReviewStatus
 from panel.app import Trama
-from panel.git_ui import GitSetup, ReviewPush
+from panel.git_ui import GitSetup, ReviewPush, history_lanes, render_history
 
 
 def change(folder, name):
@@ -382,6 +382,33 @@ class GitUITests(Repo, unittest.IsolatedAsyncioTestCase):
 
 
 class GitTreeTests(Repo, unittest.TestCase):
+    def test_connected_lanes(self):
+        edges = {"merge": ["base", "left"], "left": ["root"], "right": ["root"],
+                 "base": ["root"], "root": []}
+        rows = [line for _, above, node, _ in history_lanes(edges, 2)
+                for line in (above, node) if line]
+        self.assertEqual(rows, ["●─╮", "│ ●", "│ │ ●", "● │ │", "●─┴─╯"])
+
+    def test_graph_columns_and_branch_colors(self):
+        edges = {"aaaaaaa": ["bbbbbbb", "ccccccc"], "ccccccc": ["ddddddd"],
+                 "bbbbbbb": ["ddddddd"], "ddddddd": []}
+        heads = {"main": "aaaaaaa", "topic": "ccccccc"}
+        commits = {oid: git.Commit(subject, "Ana", "2026-12-18")
+                   for oid, subject in zip(edges, ["Merge", "Feature", "Fix", "Start"])}
+        tree = git.GitTree("main", "aaaaaaa", heads, edges, commits, {"main": [], "topic": []},
+                           [], {"main": True, "topic": True}, True)
+        history = render_history(tree, 120, str, expanded=True, colors=("blue", "green"))
+        header, merge, feature, fix, start = history.split("\n")[1:]
+        self.assertIn("main  Merge", merge.plain)
+        self.assertIn("topic  Feature", feature.plain)
+        self.assertEqual(header.plain.index("Asunto"), start.plain.index("Start"))
+        self.assertEqual(fix.plain.index("Fix"), start.plain.index("Start"))
+        self.assertEqual(merge.plain[:4], "●──╮")
+        self.assertEqual(start.plain[:4], "●──╯")
+        self.assertEqual(merge.spans[0].style, "bold blue")
+        self.assertEqual(feature.spans[3].style, "bold green")
+        self.assertTrue(any(span.style == "bold reverse green" for span in feature.spans))
+
     def test_fork_and_merge(self):
         self.configured()
 
@@ -396,8 +423,24 @@ class GitTreeTests(Repo, unittest.TestCase):
         run("merge", "--no-ff", "-qm", "join", "left")
         graph = git.git_tree(self.project)
         left, right = graph.heads["left"], graph.heads["right"]
-        self.assertCountEqual(graph.parents.pop(graph.revision), [left, origin])
-        self.assertEqual(graph.parents, {left: [origin], right: [origin], origin: []})
+        linear = run("rev-parse", "HEAD^1")
+        self.assertEqual(graph.parents[graph.revision], [linear, left])
+        self.assertEqual(graph.parents[linear], [origin])
+        self.assertEqual(graph.commits[linear].subject, "linear")
+        self.assertEqual(graph.commits[left].author, "Cuenta Prueba")
+        self.assertRegex(graph.commits[left].date, r"^\d{4}-\d{2}-\d{2}$")
+        graph.heads["alias"] = left
+        graph.integrated["alias"] = True
+        graph.linked["alias"] = []
+        drawing = render_history(graph, 40, str).plain
+        self.assertEqual(drawing.count("●"), len(graph.parents))
+        for label in ("alias", "left", "right", "join", "linear", "Sin integrar", "Integrada"):
+            self.assertIn(label, drawing)
+        self.assertNotIn("▶", drawing)
+        with patch.object(git, "RECENT_COMMITS", 0):
+            compact = git.git_tree(self.project)
+        self.assertEqual(compact.parents, {graph.revision: [origin, left], left: [origin],
+                                           right: [origin], origin: []})
 
     def test_remote_base_and_refresh(self):
         self.configured()

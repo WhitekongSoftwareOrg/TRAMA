@@ -1,12 +1,11 @@
 """Git configuration, branch indicators and the explicit publication action."""
 import asyncio
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 import re
 
-from rich.cells import set_cell_size, cell_len
+from rich.cells import set_cell_size, cell_len, chop_cells
 from rich.text import Text
 from textual import work
 from textual.containers import Vertical, Horizontal, VerticalScroll
@@ -226,6 +225,163 @@ class BranchContext:
         return revision
 
 
+def history_lanes(edges, spacing):
+    """Walk children before parents. Each active lane waits for one revision."""
+    lanes = []
+
+    def allocate(oid, start=0):
+        try:
+            index = lanes.index(None, start)
+        except ValueError:
+            index = len(lanes)
+            lanes.append(None)
+        lanes[index] = oid
+        return index
+
+    def rails():
+        return (" " * (spacing - 1)).join("│" if lane else " " for lane in lanes)
+
+    def junction(indices, opening):
+        row = list(rails())
+        start, end = indices[0] * spacing, indices[-1] * spacing
+        row[start], row[end] = "├", "╮" if opening else "╯"
+        for x in range(start + 1, end):
+            row[x] = "┼" if row[x] == "│" else "─"
+        for index in indices[1:-1]:
+            row[index * spacing] = "┬" if opening else "┴"
+        return "".join(row)
+
+    for oid, parents in edges.items():
+        incoming = [i for i, lane in enumerate(lanes) if lane == oid]
+        index = incoming[0] if incoming else allocate(oid)
+        above = junction(incoming, False) if len(incoming) > 1 else ""
+        for other in incoming[1:]:
+            lanes[other] = None
+        lanes[index] = parents[0] if parents else None
+        outgoing = [index] + [allocate(parent, index + 1) for parent in parents[1:]]
+        # Attach bends directly to the dot. Only a simultaneous fork and merge
+        # needs an extra row to keep the two sets of edges distinct.
+        opening = junction(outgoing, True) if len(outgoing) > 1 else ""
+        node = list(opening or above or rails())
+        node[index * spacing] = "●"
+        yield oid, above if opening else "", "".join(node), rails()
+        while lanes and lanes[-1] is None:
+            lanes.pop()
+
+
+def graph_line(line, spacing, colors):
+    """Horizontal segments take the colour of the side branch they lead to."""
+    result = Text()
+    for x, glyph in enumerate(line):
+        lane = x // spacing
+        if glyph == "─":
+            lane += 1
+        color = colors[lane % len(colors)]
+        result.append(glyph, "bold " + color if glyph == "●" else color)
+    return result
+
+
+def commit_messages(tree, oid, names, width, color, tr):
+    """Keep short refs, subject and branch state together, folding at field boundaries."""
+    commit = tree.commits.get(oid)
+    subject = (commit.subject if commit else "") or oid[:7]
+    if not names:
+        return [Text(part) for part in chop_cells(subject, width)]
+
+    messages = []
+    statuses = {True: "Integrada", False: "Sin integrar", None: "Sin verificar"}
+    for index, name in enumerate(names):
+        label = " " + name + " "
+        messages.extend(Text().append(part, "bold reverse " + color) for part in chop_cells(label, width))
+        if index == 0:
+            if cell_len(label + " " + subject) <= width:
+                messages[-1].append(" " + subject)
+            else:
+                messages.extend(Text(part) for part in chop_cells(subject, width))
+        if tree.heads.get(name) != oid:
+            continue
+        status = tr(statuses[tree.integrated[name]])
+        links = [item.native_key for item in tree.linked[name]] or [tr("Sin especificación")]
+        info = " · ".join([status, *links])
+        if messages[-1].cell_len + 2 + cell_len(info) <= width:
+            messages[-1].append("  " + info, "dim")
+        else:
+            fields = [info] if cell_len(info) <= width else [status, *links]
+            for field in fields:
+                messages.extend(Text(part, "dim") for part in chop_cells(field, width))
+    return messages
+
+
+def render_history(tree, width, tr, expanded=False, *,
+                   colors=("bright_blue", "bright_magenta", "green", "yellow", "red")):
+    columns = expanded and width >= 64
+    longest = max((cell_len(c.author) for c in tree.commits.values()), default=0)
+    author_width = min(26, width // 4, max(12, longest))
+    subject_end = width - author_width - 23 if columns else width
+    spacing = 2 if width < 50 else 3
+    rows = list(history_lanes(tree.parents, spacing))
+    graph_width = max(len(node) for _, _, node, _ in rows)
+    if graph_width + 12 > subject_end:
+        spacing = 1
+        rows = list(history_lanes(tree.parents, spacing))
+        graph_width = max(len(node) for _, _, node, _ in rows)
+    # Reserve a fixed gutter, including on rows with fewer active branches.
+    gutter = max(7, graph_width + 2) if columns else graph_width + 1
+    message_width = max(8, subject_end - gutter)
+    labels = {oid: [] for oid in tree.parents}
+    for name, oid in tree.heads.items():
+        labels[oid].append(name)
+    text = Text().append("\n".join(chop_cells(tr("Rama base") + " · " + tree.base, width)), "bold")
+    if not tree.revision:
+        text.append("\n" + tr("Sin verificar"))
+    if columns:
+        text.append("\n" + set_cell_size(tr("Grafo"), gutter) + set_cell_size(tr("Asunto"), message_width)
+                    + "  " + set_cell_size(tr("Autor"), author_width) + "  " +
+                    set_cell_size(tr("Fecha"), 10) + "  Hash", "bold dim")
+
+    for oid, above, node, rails in rows:
+        if above:
+            text.append("\n").append(graph_line(above, spacing, colors))
+        dot = graph_line(node.ljust(gutter), spacing, colors)
+        continuation = graph_line(rails.ljust(gutter), spacing, colors)
+        color = colors[(node.index("●") // spacing) % len(colors)]
+        commit = tree.commits.get(oid)
+        names = labels[oid]
+        if oid == tree.revision and tree.base not in names:
+            names.insert(0, tree.base)
+        messages = commit_messages(tree, oid, names, message_width, color, tr)
+        if expanded and not columns and commit:
+            metadata = f"{commit.author} · {commit.date} · {oid[:7]}"
+            messages.extend(Text(part, "dim") for part in chop_cells(metadata, message_width))
+        authors = chop_cells(commit.author, author_width) if columns and commit else []
+        for i in range(max(len(messages), len(authors))):
+            part = messages[i] if i < len(messages) else Text()
+            text.append("\n").append(dot if i == 0 else continuation).append(part)
+            if columns and (i == 0 or i < len(authors)):
+                text.append(" " * (message_width - part.cell_len))
+                author = authors[i] if i < len(authors) else ""
+                text.append("  " + set_cell_size(author, author_width))
+                if i == 0:
+                    text.append("  " + (commit.date if commit else "—".ljust(10)), "dim")
+                    text.append("  " + oid[:7], color)
+    if tree.unassigned:
+        text.append("\n\n" + "\n".join(chop_cells(tr("Sin rama propia"), width)), "bold")
+        for item in tree.unassigned:
+            text.append("\n" + "\n".join(chop_cells("• " + item.native_key, width)))
+    return text
+
+
+class GitScroll(VerticalScroll):
+    history_width = 0
+
+    def on_resize(self):
+        width = self.content_size.width
+        if width and width != self.history_width:
+            self.history_width = width
+            if self.app.active_page.git_tree:
+                self.app.draw_git_tree()
+
+
 class GitPanel:
     tree_request = None
     tree_context = None
@@ -240,37 +396,12 @@ class GitPanel:
         if not tree.parents:
             self.change("git-history", "Repositorio sin commits.")
             return
-        text = Text().append(tr("Rama base") + " · " + tree.base, "bold")
-        if not tree.revision:
-            text.append("\n" + tr("Sin verificar"))
-        labels = {oid: [] for oid in tree.parents}
-        for name, oid in tree.heads.items():
-            labels[oid].append(name)
-        children = Counter(parent for parents in tree.parents.values() for parent in parents)
-        numbers = {oid: i for i, oid in enumerate(tree.parents, 1)}
-        statuses = {True: "Integrada", False: "Sin integrar", None: "Sin verificar"}
-        for oid, parents in tree.parents.items():
-            text.append(f"\n\n● {numbers[oid]}  {oid[:7]}", "bold")
-            if oid == tree.revision:
-                text.append(" · " + tr("Rama base"))
-            if len(parents) > 1:
-                text.append(" · " + tr("Fusión"))
-            if children[oid] > 1:
-                text.append(" · " + tr("Bifurcación"))
-            for name in labels[oid]:
-                text.append("\n├ " + name, "bold")
-                text.append("\n│ " + tr(statuses[tree.integrated[name]]))
-                if not tree.linked[name]:
-                    text.append("\n│ " + tr("Sin especificación"))
-                for item in tree.linked[name]:
-                    text.append("\n│ " + item.native_key)
-            for i, parent in enumerate(parents):
-                text.append(("\n└─▶ " if i == len(parents) - 1 else "\n├─▶ ") + str(numbers[parent]))
-        if tree.unassigned:
-            text.append("\n\n" + tr("Sin rama propia"), "bold")
-            for item in tree.unassigned:
-                text.append("\n• " + item.native_key)
-        self.change("git-history", text)
+        # Reserve the scrollbar gutter so folding stays stable as the height changes.
+        width = max(10, self.w("git-scroll").content_size.width - 1)
+        theme = self.current_theme
+        colors = (theme.primary, theme.secondary, theme.success, theme.warning, theme.error)
+        history = render_history(tree, width, tr, self.view == "left", colors=colors)
+        self.change("git-history", history)
 
     def refresh_git_tree(self):
         context = (self.project, self.base_ref, self.checkout if not self.base_ref else "")

@@ -1938,6 +1938,50 @@ class InterfaceTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(app.w("catalog").display)
             self.assertEqual(snapshot(), before)
 
+    async def test_git_tree_expansion(self):
+        app = self.app()
+        git.configure(self.project, "Cuenta Prueba", "a@test")
+        write_change(self.project)
+        git.git(self.project, "add", ".")
+        git.git(self.project, "commit", "-qm", "Origen")
+        subject = "Cambios en la documentación " * 4
+        git.git(self.project, "commit", "--allow-empty", "-qm", subject)
+        head = git.git(self.project, "rev-parse", "HEAD")
+        async with app.run_test(size=(120, 34)) as pilot:
+            app.open_project(self.project)
+            app.resize_columns("left", 22)
+            await pilot.pause()
+            document = app.last["markdown"]
+            await pilot.click("#toggle-git-tree")
+            await pilot.pause(.3)
+            history = app.w("git-history")
+
+            def rows():
+                return [history.render_line(y).text for y in range(history.size.height)]
+
+            self.assertLessEqual(history.size.width, 22)
+            self.assertIn(subject.replace(" ", ""), "".join(rows()).replace("│", "").replace(" ", ""))
+            await pilot.click("#expand-git-tree")
+            await pilot.pause()
+            self.assertFalse(app.w("center").display)
+            for width in (120, 95, 120):
+                await pilot.resize_terminal(width, 34)
+                await pilot.pause()
+                lines = rows()
+                header = next(line for line in lines if "Hash" in line)
+                commits = [line for line in lines if "●" in line]
+                self.assertEqual(len(commits), 2)
+                for line in commits:
+                    self.assertEqual(line.index("Cuenta Prueba"), header.index("Autor"))
+                    self.assertRegex(line[header.index("Fecha"):], r"^\d{4}-\d{2}-\d{2}  [a-f0-9]{7}")
+                self.assertEqual(commits[0].index(head[:7]), header.index("Hash"))
+            await pilot.click("#expand-git-tree")
+            await pilot.pause()
+            self.assertTrue(app.w("center").display)
+            self.assertEqual(app.last["markdown"], document)
+            self.assertLessEqual(history.size.width, 22)
+            self.assertEqual(git.git(self.project, "rev-parse", "HEAD"), head)
+
     async def test_git_tree_compact_and_errors(self):
         app = self.app()
         long_name = "topic-" + "abcdefghij" * 6
