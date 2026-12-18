@@ -32,12 +32,16 @@ impl Desktop {
     }
     pub(super) fn selection_actions(
         &self,
+        i: usize,
         p: &crate::workspace::Project,
+        available: f32,
         cx: &mut Context<Self>,
     ) -> Div {
         let c = &p.catalog;
         let mut bar = row().gap_1();
-        for (k, label, visible) in [
+        let actions = [
+            ("update", p.tr("Actualizar Git", "Update Git"), true),
+            ("diff", p.tr("Diferencias", "Differences"), true),
             ("publish", p.tr("Subir", "Push"), p.worktree().is_some()),
             ("pr", "PR", p.worktree().is_some()),
             (
@@ -62,6 +66,12 @@ impl Desktop {
                 c.current()
                     .is_some_and(|e| e.kind == trama_core::catalog::Kind::Change),
             ),
+            ("terminal", "Terminal", true),
+            (
+                "r",
+                p.tr("Revisar con Codex", "Review with Codex"),
+                p.can_review(),
+            ),
             (
                 "delete",
                 p.tr("Borrar", "Delete"),
@@ -72,11 +82,22 @@ impl Desktop {
                 p.tr("Completar", "Complete"),
                 crate::completion::Request::from_project(p).is_some(),
             ),
-        ] {
+        ];
+        // Reserve room for each icon, button padding and the translated labels.
+        let labelled_width: f32 = actions
+            .iter()
+            .filter(|(_, _, visible)| *visible)
+            .map(|(_, label, _)| 52. + 8. * label.chars().count() as f32)
+            .sum();
+        for (k, label, visible) in actions {
             if visible {
                 bar = bar.child(
                     action_button(k)
                         .icon(hero(match k {
+                            "update" => "arrow-path",
+                            "diff" => "arrows-right-left",
+                            "terminal" => "command-line",
+                            "r" => "magnifying-glass",
                             "publish" => "cloud-arrow-up",
                             "pr" => "share",
                             "d" => "play",
@@ -92,10 +113,25 @@ impl Desktop {
                                 && self.desk.current().is_some_and(|d| d.development.is_some()),
                             |b| b.disabled(true).cursor_default(),
                         )
-                        .label(label)
-                        .on_click(
-                            cx.listener(move |this, _, w, cx| this.document_action(k, w, cx)),
-                        ),
+                        .when(
+                            k == "update"
+                                && (p.worktree().is_none()
+                                    || self.desk.current().is_some_and(|d| d.update.is_some())),
+                            |b| b.disabled(true).cursor_default(),
+                        )
+                        .when(available < 440., |b| b.small())
+                        .when(
+                            available >= labelled_width || (k == "d" && available >= 500.),
+                            |b| b.label(label),
+                        )
+                        .when(available < labelled_width, |b| {
+                            b.accessibility_label(label).tooltip(label)
+                        })
+                        .on_click(cx.listener(move |this, _, w, cx| match k {
+                            "update" => this.advance_spec(i, cx),
+                            "terminal" => this.toggle(w, cx),
+                            _ => this.document_action(k, w, cx),
+                        })),
                 )
             }
         }

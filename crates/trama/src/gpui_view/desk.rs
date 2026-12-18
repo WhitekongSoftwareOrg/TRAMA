@@ -1,9 +1,6 @@
 use super::*;
 use crate::{shell::Shell, workspace::Project};
-use gpui_kit::component::{
-    Disableable,
-    input::{Editor, EditorState, LineDecoration, LineDecorationProvider},
-};
+use gpui_kit::component::input::{Editor, EditorState, LineDecoration, LineDecorationProvider};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, thread::JoinHandle};
 use trama_core::edit::Draft;
 pub(super) type Key = (String, PathBuf);
@@ -33,7 +30,7 @@ pub(super) struct Desk {
     pub(super) shells: Vec<(String, Shell)>,
     pub(super) selected: Option<usize>,
     tree: Option<crate::explorer::Explorer>,
-    update: Option<JoinHandle<String>>,
+    pub(super) update: Option<JoinHandle<String>>,
     status: String,
     pub(super) order: Vec<tabs::Tab>,
     pub(super) panels: HashMap<tabs::Tab, Box<documents::Dialog>>,
@@ -157,7 +154,7 @@ impl Desktop {
         }
         changed
     }
-    fn advance_spec(&mut self, i: usize, cx: &mut Context<Self>) {
+    pub(super) fn advance_spec(&mut self, i: usize, cx: &mut Context<Self>) {
         let p = self.workspace.tabs[i].borrow();
         let d = self.desk.items.entry(key(&p)).or_default();
         if d.update.is_some() || p.worktree().is_none() {
@@ -364,68 +361,6 @@ impl Desktop {
             .border_b_1()
             .border_color(rgb(EDGE))
             .child(bar.child(tabs));
-        if p.catalog.current().is_some() {
-            let mut controls = row()
-                .px_2()
-                .gap_1()
-                .h(px(38.))
-                .child(
-                    action_button("update")
-                        .small()
-                        .icon(hero("arrow-path"))
-                        .label(tr("Actualizar Git", "Update Git"))
-                        .when(p.worktree().is_none() || d.update.is_some(), |b| {
-                            b.disabled(true).cursor_default()
-                        })
-                        .on_click(cx.listener(move |this, _, _, cx| this.advance_spec(i, cx))),
-                )
-                .child(
-                    action_button("diff")
-                        .small()
-                        .icon(hero("arrows-right-left"))
-                        .label(tr("Diferencias", "Differences"))
-                        .on_click(
-                            cx.listener(|this, _, w, cx| this.document_action("diff", w, cx)),
-                        ),
-                );
-            if p.can_review() {
-                controls = controls.child(
-                    action_button("review")
-                        .small()
-                        .ghost()
-                        .label(tr("Revisar con Codex", "Review with Codex"))
-                        .on_click(cx.listener(|this, _, w, cx| this.document_action("r", w, cx))),
-                )
-            }
-            let expanded = self.desk.files_expanded(&p);
-            controls = controls
-                .child(div().flex_1())
-                .child(
-                    action_button("files")
-                        .small()
-                        .icon(hero(if expanded {
-                            "chevron-left"
-                        } else {
-                            "chevron-right"
-                        }))
-                        .label(if expanded {
-                            tr("Contraer archivos", "Collapse files")
-                        } else {
-                            tr("Expandir archivos", "Expand files")
-                        })
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            this.set_files_visible(!expanded, w, cx)
-                        })),
-                )
-                .child(
-                    action_button("terminal")
-                        .small()
-                        .icon(hero("command-line"))
-                        .label("Terminal")
-                        .on_click(cx.listener(|this, _, w, cx| this.toggle(w, cx))),
-                );
-            out = out.child(controls.id("spec-controls").overflow_x_scroll())
-        }
         if let Some(error) = &d.launch_error {
             out = out.child(
                 row()

@@ -136,12 +136,37 @@ impl Desktop {
             _ => (),
         }
     }
+    pub(super) fn files_toggle(&self, p: &Project, cx: &mut Context<Self>) -> Button {
+        let expanded = self.desk.files_expanded(p);
+        let label = if expanded {
+            p.tr("Contraer archivos", "Collapse files")
+        } else {
+            p.tr("Expandir archivos", "Expand files")
+        };
+        action_button("files")
+            .small()
+            .ghost()
+            .icon(hero(if expanded {
+                "chevron-left"
+            } else {
+                "chevron-right"
+            }))
+            .accessibility_label(label)
+            .tooltip(label)
+            .on_click(cx.listener(move |this, _, w, cx| this.set_files_visible(!expanded, w, cx)))
+    }
     pub(super) fn explorer(&self, i: usize, p: &Project, cx: &mut Context<Self>) -> Div {
         let mut tools = row()
-            .gap_2()
-            .px_3()
+            .gap_1()
+            .px_1()
             .py_2()
-            .child(kicker(p.tr("ARCHIVOS", "FILES")));
+            .child(self.files_toggle(p, cx))
+            .child(
+                kicker(p.tr("ARCHIVOS", "FILES"))
+                    .flex_1()
+                    .min_w_0()
+                    .truncate(),
+            );
         let managed = p.worktree().is_some();
         let original = !managed || p.files.original;
         for root in [false, true] {
