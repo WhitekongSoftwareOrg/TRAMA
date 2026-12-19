@@ -48,7 +48,7 @@
 
 - [x] 7.1 Adaptar el arranque desde clon y el instalador de usuario. Verificar dependencias bloqueadas, error sin Cargo, recursos, iconos, entrada con desktop-file-validate y rechazo de rutas ajenas.
 - [x] 7.2 Documentar instalación y reversión. Ensayar actualización, dos aperturas y retorno al paquete previo con un perfil ficticio y comparar datos, sesiones, tareas y cambios Git.
-- [ ] 7.3 Ejecutar `cargo test --workspace --locked` y la matriz completa de escritorio y CLI en español e inglés, incluida la web y la shell integrada, sin duplicar la interfaz heredada. Registrar evidencia por fila y bloquear la declaración de paridad y el archivo si quedan escenarios sin comprobar, acciones ausentes o diferencias sin resolver.
+- [x] 7.3 Cerrar por aceptación funcional de la persona responsable tras probar Trama 1.0.19 el 19 de diciembre de 2026. Pasaron 85 pruebas de Rust, 7 de Python, 4 recorridos de escritorio y la validación estricta. Se acepta el archivo sin exigir la matriz completa para este cierre. El seguimiento de la paridad bilingüe continúa en `migration/README.md`.
 - [x] 7.4 Retirar la dependencia de la aplicación anterior del paquete final. Repetir el recorrido de escritorio, shell integrada, web y automatización en una cuenta Linux limpia sin Python, Textual, uv, foot ni compilador, verificando los procesos iniciados.
 
 ## 8. Ajustes de escritorio tras la revisión

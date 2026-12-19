@@ -84,7 +84,7 @@ Trama debe (SHALL) comprobar en segundo plano la base elegida de cada proyecto a
 
 ### Requirement: Actualizar únicamente la base elegida
 
-Trama debe (SHALL) permitir actualizar la base del proyecto desde la barra superior mediante avance directo y conservar las ramas y los directorios de las especificaciones existentes.
+Trama debe (SHALL) permitir actualizar la base del proyecto desde Actividad en GPUI mediante avance directo y conservar las ramas y los directorios de las especificaciones existentes.
 
 #### Scenario: Base activa
 - **WHEN** se pulsa actualizar con la base activa limpia y commits nuevos en su origen
@@ -97,3 +97,8 @@ Trama debe (SHALL) permitir actualizar la base del proyecto desde la barra super
 #### Scenario: Actualización insegura
 - **WHEN** los historiales divergen, hay cambios pendientes en la copia que habría que modificar, la base está ocupada en otra copia o es una rama de especificación
 - **THEN** se explica el impedimento y se conservan los commits y los archivos locales.
+
+#### Scenario: Actualización de la especificación
+- **WHEN** se pulsa Actualizar Git en una especificación con rama registrada
+- **THEN** solo se admite el avance directo seguro desde el remoto de esa rama y se conserva la base
+- **AND** se informa si no hay remoto, la copia cambió, hay trabajo pendiente o las ramas divergen.

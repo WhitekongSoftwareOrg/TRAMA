@@ -10,7 +10,6 @@ import subprocess
 from panel.agent_protocol import ACTIONS, LOCAL_ONLY
 
 MIGRATION = "migrar-trama-a-escritorio-rust"
-# Los dos cambios de referencia ya están archivados en el catálogo vigente.
 VIEWS = ("escritorio",)
 
 
@@ -29,27 +28,22 @@ def inventory():
         for req in requirements:
             baseline[cap, req["name"]] = req
     counts = len(specs), sum(len(req["scenarios"]) for req in baseline.values())
-    if counts != (24, 492):
-        raise ValueError(f"Revisar la referencia de 24 capacidades y 492 escenarios: {counts}")
-    changes = {}
-    for change in (MIGRATION,):
-        for delta in openspec("show", change, "--type", "change")["deltas"]:
-            req = delta["requirement"]
-            key = delta["spec"], req["name"]
-            if delta["operation"] != ("MODIFIED" if key in baseline else "ADDED"):
-                raise ValueError(key)
-            changes[change, key] = req
+    if counts != (25, 536):
+        raise ValueError(f"Revisar la referencia de 25 capacidades y 536 escenarios: {counts}")
+    # Solo se conserva el texto anterior que cambió. null identifica altas de la migración.
+    history = json.loads(Path(__file__).with_name("baseline.json").read_text())
+    previous = {tuple(key): text for *key, text in history}
     for (cap, name), req in baseline.items():
-        expected = changes.get((MIGRATION, (cap, name)), req)
         for scenario in req["scenarios"]:
-            match = next(s for s in expected["scenarios"] if s["name"] == scenario["name"])
-            yield "vigente", [cap, name, scenario["name"]], scenario["rawText"], match["rawText"], VIEWS
-    for (change, key), req in changes.items():
-        for scenario in req["scenarios"]:
-            if change == MIGRATION and any(s["name"] == scenario["name"]
-                                           for s in baseline.get(key, {}).get("scenarios", [])):
-                continue
-            yield change, [*key, scenario["name"]], req["text"], scenario["rawText"], VIEWS
+            key = [cap, name, scenario["name"]]
+            expected = scenario["rawText"]
+            original = previous.pop(tuple(key), expected)
+            if original is None:
+                yield MIGRATION, key, req["text"], expected, VIEWS
+            else:
+                yield "vigente", key, original, expected, VIEWS
+    if previous:
+        raise ValueError(f"Escenarios de referencia ausentes: {list(previous)}")
 
     for path in sorted(Path("tests").glob("test_*.py")):
         for cls in ast.parse(path.read_text()).body:

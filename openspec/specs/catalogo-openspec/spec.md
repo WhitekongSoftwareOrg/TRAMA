@@ -111,16 +111,16 @@ Trama debe (SHALL) distinguir la entrada abierta y el cursor de teclado con marc
 
 ### Requirement: Editar el Markdown del documento abierto
 
-Trama debe (SHALL) ofrecer el botón «Editar» en la barra del documento para abrir el texto fuente completo en un editor multilínea dentro de la terminal. La edición manual debe estar disponible para archivos locales editables de cambios activos y especificaciones vigentes, con controles de teclado y ratón en el idioma de la interfaz.
+Trama debe (SHALL) mostrar los documentos directamente en el editor multilínea de GPUI sin botón Editar. La edición manual debe estar disponible para archivos locales editables de cambios activos y especificaciones vigentes, con controles de teclado y ratón en el idioma de la interfaz.
 
 #### Scenario: Edición de un requisito de un cambio activo
-- **WHEN** se abre el segundo de dos documentos de requisitos y se activa «Editar» con un clic o con Intro sobre el botón
+- **WHEN** se abre el segundo de dos documentos de requisitos en GPUI
 - **THEN** el editor recibe el foco y muestra el Markdown de ese segundo documento con sus marcadores, líneas en blanco y sangría originales
 - **AND** escribir «m», pulsar Intro y pegar otra línea modifica únicamente el borrador, sin iniciar un agente, abrir otra aplicación ni escribir en disco.
 
 #### Scenario: Edición manual y modificación asistida
 - **WHEN** se consulta una especificación vigente local con permisos de escritura
-- **THEN** «Editar» permite corregir directamente su archivo y muestra qué archivo se va a editar
+- **THEN** el editor permite corregir directamente su archivo y muestra qué archivo se va a editar
 - **AND** «Modificar» o M desde la previsualización conserva el flujo del agente para proponer un cambio con las diferencias.
 
 #### Scenario: Documentos protegidos y ausencia de archivo
@@ -129,12 +129,12 @@ Trama debe (SHALL) ofrecer el botón «Editar» en la barra del documento para a
 - **AND** si todavía no hay documento, el mensaje de espera tampoco se puede editar.
 
 #### Scenario: Interfaz en inglés
-- **WHEN** se abre un documento editable con la interfaz en inglés y se activa «Edit»
+- **WHEN** se abre un documento editable con la interfaz en inglés y se accede al editor
 - **THEN** se ofrecen «Save» y «Cancel» y se conserva el idioma original del documento.
 
 ### Requirement: Guardar o descartar la edición manual
 
-Trama debe (SHALL) escribir solo al elegir «Guardar» y únicamente en el archivo abierto en su copia de trabajo. Tras guardar o cancelar, debe volver a la previsualización del mismo documento y conservar la selección. Los cambios pendientes deben quedar protegidos frente a salidas involuntarias.
+Trama debe (SHALL) escribir solo al elegir «Guardar» y únicamente en el archivo abierto en su copia de trabajo. Tras guardar o cancelar, debe volver al editor integrado del mismo documento y conservar la selección. Los cambios pendientes deben quedar protegidos frente a salidas involuntarias.
 
 #### Scenario: Guardar en la copia seleccionada
 - **WHEN** existen dos copias de la misma propuesta y se cambia `# Reservas` por `# Butacas` en la copia de la rama del cambio y se pulsa «Guardar»
@@ -533,7 +533,9 @@ Trama debe (SHALL) actualizar el catálogo, el mapa y el lector tras el intento 
 
 ### Requirement: Alternar entre la lista y el árbol Git
 
-Trama debe (SHALL) abrir cada proyecto nuevo en la lista y ofrecer en el propio panel un botón accesible por teclado y ratón que indique la vista de destino. Al alternar debe sustituir una vista por la otra en el mismo espacio y conservar el contexto de lectura por pestaña.
+Si se conserva el modo heredado con árbol Git, Trama debe (SHALL) en ese modo abrir cada proyecto nuevo en la lista y ofrecer en el propio panel un botón accesible por teclado y ratón que indique la vista de destino. Al alternar debe sustituir una vista por la otra en el mismo espacio y conservar el contexto de lectura por pestaña.
+
+GPUI debe (SHALL) conservar la lista sin ofrecer el árbol Git. Los escenarios de árbol siguientes solo describen el modo heredado opcional.
 
 #### Scenario: Ida y vuelta desde la segunda página
 - **WHEN** se pulsa «Árbol Git» en la segunda página de Cambios con una búsqueda activa, un diseño abierto y el cursor en otra fila
@@ -555,7 +557,9 @@ Trama debe (SHALL) abrir cada proyecto nuevo en la lista y ofrecer en el propio 
 
 ### Requirement: Representar ramas y especificaciones en el historial
 
-Trama debe (SHALL) dibujar un árbol de solo lectura con la base seleccionada, las ramas locales y sus conexiones de historial verificables mediante carriles continuos, nodos de commit y etiquetas de rama junto al asunto. Debe identificar las especificaciones asociadas de todo el proyecto con independencia del filtro, la búsqueda y la página de la lista.
+Si se conserva el modo heredado con árbol Git, Trama debe (SHALL) en ese modo dibujar un árbol de solo lectura con la base seleccionada, las ramas locales y sus conexiones de historial verificables. Debe identificar las especificaciones asociadas de todo el proyecto con independencia del filtro, la búsqueda y la página de la lista.
+
+GPUI debe (SHALL) conservar la lista sin ofrecer el árbol Git. Los escenarios de árbol siguientes solo describen el modo heredado opcional.
 
 #### Scenario: Bifurcación y fusión
 - **WHEN** de un mismo commit parten dos ramas de cambios y solo una vuelve a la base mediante un commit de fusión
@@ -582,7 +586,9 @@ Trama debe (SHALL) dibujar un árbol de solo lectura con la base seleccionada, l
 
 ### Requirement: Distinguir la integración en la base del árbol
 
-Trama debe (SHALL) identificar la base elegida y mostrar para cada rama comparada «Integrada», «Sin integrar» o «Sin verificar» según la evidencia disponible sobre su trabajo actual. Debe renovar la comparación al abrir el árbol, al actualizar el catálogo o al cambiar la base.
+Si se conserva el modo heredado con árbol Git, Trama debe (SHALL) en ese modo identificar la base elegida y mostrar para cada rama comparada «Integrada», «Sin integrar» o «Sin verificar» según la evidencia disponible sobre su trabajo actual. Debe renovar la comparación al abrir el árbol, al actualizar el catálogo o al cambiar la base.
+
+GPUI debe (SHALL) conservar la lista sin ofrecer el árbol Git. Los escenarios de árbol siguientes solo describen el modo heredado opcional.
 
 #### Scenario: Publicación y tareas independientes de la integración
 - **WHEN** una rama limpia apunta a un antepasado de la base y otra publicada tiene un commit posterior a la bifurcación que sigue fuera de la base

@@ -12,11 +12,15 @@ mkdir -p target
 .venv/bin/python -m migration.reference > target/reference.json
 ```
 
-La matriz parte del catálogo de 24 capacidades y 492 escenarios. Cada clave identifica contenido, idioma y vista. Se verifica la ventana GPUI en español e inglés, incluida la shell integrada y la web local, y se comprueba la CLI sin ventana. Ratatui queda disponible como opción heredada sin duplicar la matriz. Conserva el texto anterior junto al esperado tras los deltas de instalación. También incluye los recorridos del manual, los métodos de prueba y las entradas de automatización. Para cada caso registra el identificador de prueba en `test`, el resultado en `result` y la evidencia en `evidence`. Ejecuta `.venv/bin/python -m migration.matrix --check target/matrix.json` para detectar filas omitidas o sin acreditar. Solo se acepta el resultado `ok`. El inventario inicial queda pendiente.
+La matriz lee 25 capacidades y 536 escenarios del catálogo vigente. `baseline.json` distingue los 492 escenarios anteriores de las 44 altas de la migración y conserva los textos modificados. Cada clave identifica contenido, idioma y vista. Se verifica la ventana GPUI en español e inglés, incluida la shell integrada y la web local, y se comprueba la CLI sin ventana. Ratatui queda disponible como opción heredada sin duplicar la matriz. Conserva el texto anterior junto al esperado tras los deltas de instalación. También incluye los recorridos del manual, los métodos de prueba y las entradas de automatización. Para cada caso registra el identificador de prueba en `test`, el resultado en `result` y la evidencia en `evidence`. Ejecuta `.venv/bin/python -m migration.matrix --check target/matrix.json` para detectar filas omitidas o sin acreditar. Solo se acepta el resultado `ok`. El inventario inicial queda pendiente.
 
 La referencia ejecuta dos veces la versión Python con entornos independientes bajo la copia de trabajo. Cada proceso recibe exclusivamente las variables definidas por el ensayo. Se aíslan HOME, XDG_DATA_HOME, directorio temporal, servidor tmux y configuración Git. Los dos repositorios se inicializan sin commits. Los proveedores ficticios devuelven sus argumentos. Se normalizan las rutas y se compara el contenido de la guía sin el identificador aleatorio de la respuesta. El ensayo falla ante cualquier diferencia.
 
-## Cambios que siguen abiertos
+## Seguimiento de paridad
+
+La aceptación funcional de la 1.0.19 permitió archivar la migración el 19 de diciembre de 2026. Queda por completar la comparación de escritorio y CLI en español e inglés, incluida la web y la shell integrada. Para acreditar paridad deben coincidir los recorridos y existir evidencia por fila, sin acciones ausentes ni diferencias sin resolver.
+
+## Cambios de referencia
 
 Las filas vigentes procedentes de `ocultar-archivados-en-cambios` comprueban que Todas conserva el historial, mientras Cambios y sus subpestañas excluyen los archivados incluso con búsqueda, mapa y cierre de la última propuesta. El manual anterior incluye archivados en Cambios. Conservamos ambas expectativas separadas hasta la integración.
 
@@ -75,7 +79,7 @@ El informe parcial acredita CLI y navegación en ambos idiomas. La comprobación
 
 ## Comprobar la referencia temporal de GTK y VTE
 
-El ejecutable de prueba está en `target/debug/trama`. Usa un perfil desechable y evita iniciarlo con tus datos personales mientras siga abierta la migración. El arranque recupera tareas pendientes de ese perfil. El esquema anterior a las tablas de tareas se respalda en `trama-pre-jobs-*.db` con permisos 0600 antes de actualizarlo en una transacción exclusiva.
+El ejecutable de prueba está en `target/debug/trama`. Usa un perfil desechable para las pruebas. El arranque recupera tareas pendientes de ese perfil. El esquema anterior a las tablas de tareas se respalda en `trama-pre-jobs-*.db` con permisos 0600 antes de actualizarlo en una transacción exclusiva.
 
 Para las pruebas gráficas se requieren Xvfb, xauth, xdotool, xclip y las bibliotecas GTK 4.10 o posterior y VTE GTK4. Ejecuta desde la raíz con SQLite que incluya `sqlite3_serialize` y la instalación de desarrollo descrita arriba.
 
@@ -221,7 +225,7 @@ The footer link opens this instance in a browser. Manual access requires matchin
 
 ## Límites de la vista previa
 
-La validación de OpenSpec comprueba la estructura del cambio. La aceptación funcional se comprueba por separado con `migration.matrix --check`. Una fila sin evidencia bloquea la declaración de paridad. La suite de regresión de GPUI se ejecuta desde la raíz con el binario predeterminado recién compilado y Node disponible para comprobar el módulo WebAssembly servido por la aplicación.
+La validación de OpenSpec comprueba la estructura del cambio. La paridad exhaustiva se comprueba por separado con `migration.matrix --check`. Una fila sin evidencia bloquea la declaración de paridad. La suite de regresión de GPUI se ejecuta desde la raíz con el binario predeterminado recién compilado y Node disponible para comprobar el módulo WebAssembly servido por la aplicación.
 
 ```sh
 cargo build --workspace --locked

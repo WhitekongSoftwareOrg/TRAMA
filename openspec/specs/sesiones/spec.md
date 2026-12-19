@@ -23,14 +23,14 @@ Al pulsar «＋ Sesión libre» o Ctrl+N, Trama debe (SHALL) permitir elegir un 
 - **THEN** las terminales son independientes y conservan sus procesos.
 
 #### Scenario: Elección desde la barra superior o el teclado
-- **WHEN** la persona pulsa el botón superior «＋ Sesión libre» o Ctrl+N en una pestaña de proyecto
+- **WHEN** la persona pulsa el botón del proyecto «＋ Sesión libre» o Ctrl+N en una pestaña de proyecto
 - **THEN** Trama muestra «Proyecto actual» y «Carpeta de Trama» con sus respectivas rutas y permite elegir con ratón o teclado
 - **AND** muestra el agente preseleccionado y permite cambiarlo con ratón o teclado antes de confirmar la carpeta
 - **AND** espera la elección sin abrir pestañas ni iniciar procesos, aunque se haya elegido un destino anteriormente.
 
 #### Scenario: Proyecto con una especificación en otra copia de trabajo
 - **WHEN** la persona consulta una especificación con un worktree propio y elige «Proyecto actual»
-- **THEN** se activa una única pestaña nueva de sesión libre y el agente arranca en la raíz del proyecto de la pestaña de origen, fuera del worktree de la especificación
+- **THEN** se activa una única pestaña nueva de sesión libre, interna al proyecto en GPUI, y el agente arranca en la raíz del proyecto de la pestaña de origen, fuera del worktree de la especificación
 - **AND** al volver a la pestaña de origen se conserva la especificación seleccionada.
 
 #### Scenario: Carpeta común desde distintos proyectos
@@ -78,6 +78,15 @@ Al pulsar «＋ Sesión libre» o Ctrl+N, Trama debe (SHALL) permitir elegir un 
 #### Scenario: Agente retirado antes de confirmar
 - **WHEN** el ejecutable seleccionado deja de estar disponible entre la elección y la confirmación
 - **THEN** Trama identifica el agente que no pudo abrir, conserva la vista de origen y no crea una pestaña ni un registro de sesión ni ejecuta otro agente.
+
+#### Scenario: Selector compacto de sesión libre
+- **WHEN** se inicia la elección de una sesión libre desde GPUI
+- **THEN** aparece un diálogo pequeño centrado sobre la vista atenuada con los agentes y destinos disponibles y se puede cancelar sin abandonar la vista.
+
+#### Scenario: Distinguir el destino de las pestañas libres
+- **WHEN** se abre una sesión libre de proyecto y otra en la carpeta de Trama
+- **THEN** en GPUI la primera es accesible en todas las especificaciones del proyecto y la segunda en la barra global
+- **AND** al recuperar sesiones se conserva su alcance y cerrar una no afecta a la otra.
 
 ### Requirement: Recordar el agente de las sesiones libres
 
@@ -139,6 +148,10 @@ Trama debe (SHALL) iniciar o recuperar una terminal de comandos por proyecto con
 #### Scenario: Reutilización al cambiar de modo
 - **WHEN** se cambia de directorio en la shell, se vuelve al documento y se abre la terminal en el otro modo
 - **THEN** se recuperan el mismo proceso y directorio y solo hay una vista de esa shell.
+
+#### Scenario: Shell de una especificación
+- **WHEN** se abre Terminal en GPUI con una rama asociada
+- **THEN** la shell se abre en esa copia de trabajo y se conserva al cambiar de especificación.
 
 ### Requirement: Transmitir entradas válidas
 
@@ -214,7 +227,7 @@ Trama debe (SHALL) terminar solo la sesión de la pestaña libre cerrada explíc
 
 ### Requirement: Acceder a la resolución de incidencias del proyecto
 
-Trama debe (SHALL) ofrecer «Resolver incidencia» junto a «＋ Sesión libre» en la barra superior del proyecto activo, con acceso por teclado y ratón y sin exigir una especificación seleccionada ni una PR.
+Trama debe (SHALL) ofrecer «Resolver incidencia» junto a «＋ Sesión libre» en la barra interna del proyecto activo en GPUI, con acceso por teclado y ratón y sin exigir una especificación seleccionada ni una PR.
 
 #### Scenario: Proyecto sin cambios abiertos
 - **WHEN** la persona activa «Resolver incidencia» en un proyecto sin cambios abiertos

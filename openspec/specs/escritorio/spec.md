@@ -1,10 +1,10 @@
-# Trama de escritorio
+# escritorio Specification
 
 ## Purpose
 
 Permitir trabajar en una ventana propia de Linux con las mismas funciones, datos y garantías que en la referencia anterior, salvo las excepciones especificadas.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Trabajar en una ventana propia
 
@@ -56,7 +56,7 @@ Trama debe (SHALL) tratar la ventana como la interfaz local de la instancia para
 - **AND** si el puerto local no está disponible, la ventana sigue operativa e informa del fallo.
 
 #### Scenario: Salida con dos instancias
-- **WHEN** se confirma la salida de una ventana con una sesión tmux y un navegador autorizado mientras otra instancia sigue abierta
+- **WHEN** se confirma la salida de una ventana con una sesión de la terminal integrada y un navegador autorizado mientras otra instancia sigue abierta
 - **THEN** se liberan los canales de la primera, se invalidan sus autorizaciones y su sesión se puede recuperar al volver a abrirla
 - **AND** la segunda instancia conserva sus conexiones y su estado.
 
