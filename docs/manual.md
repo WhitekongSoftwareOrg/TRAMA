@@ -269,7 +269,7 @@ La segunda variante incluye una terminal y agentes simulados en un servidor temp
 
 ## Fondos del selector de proyectos
 
-En Inicio de escritorio, una banda de Möbius azul hielo se dibuja localmente detrás del panel translúcido. La cuadrícula y los bordes discontinuos se mueven en bucle sin conexión. Al abrir un proyecto se detiene el dibujo y **F1** lo reanuda.
+En Inicio de escritorio, una banda de Möbius azul hielo se dibuja localmente detrás del panel translúcido. Solo caracteres ASCII forman la superficie, los bordes y el cruce. Los signos avanzan por la cinta en un bucle continuo, incluso sin conexión, y entre ellos se ve el fondo. Al abrir un proyecto se detiene el dibujo y **F1** lo reanuda.
 
 En modo terminal, las pantallas de proyectos, selección de carpeta y clonación muestran las 15 escenas de [bas3line/ascii](https://github.com/bas3line/ascii) incluidas en `ascii.rest` 0.4.0, bajo [licencia MIT](../panel/scenes/LICENSE). Cambian cada diez segundos, con el nombre de la escena y el crédito en la esquina inferior derecha. La animación se detiene dentro del proyecto.
 
