@@ -3,7 +3,7 @@ use rusqlite::{Connection, OpenFlags};
 use std::collections::HashSet;
 #[derive(Clone, Default, PartialEq)]
 pub struct Record {
-    pub(super) tool: String,
+    pub(crate) tool: String,
     pub(super) id: String,
     pub(super) title: String,
     pub(super) folder: PathBuf,

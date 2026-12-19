@@ -1,6 +1,9 @@
 use super::*;
 use gpui_kit::component::Disableable;
 use trama_core::catalog::{Group, PAGE};
+
+pub(super) const CHANGE_GROUPS: [Group; 2] = [Group::All, Group::Working];
+
 impl Desktop {
     pub(super) fn find(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(i) = self.current else { return };
@@ -264,29 +267,29 @@ impl Desktop {
             tools = tools.child(Input::new(field))
         }
         if c.filter == Filter::Changes {
-            tools = tools.child(
-                TabBar::new("groups")
-                    .segmented()
-                    .xsmall()
-                    .children(Group::OPTIONS.map(|g| {
-                        KitTab::new()
-                            .label(match g {
-                                Group::Push => p.tr("Por subir", "To push"),
-                                Group::Pr => p.tr("Sin PR", "No PR"),
-                                _ => g.label(p.english),
-                            })
-                            .cursor_pointer()
-                    }))
-                    .selected_index(c.group as usize)
-                    .on_click(cx.listener(move |this, index: &usize, w, cx| {
-                        this.workspace.tabs[i]
-                            .borrow_mut()
-                            .catalog
-                            .subgroup(Group::OPTIONS[*index]);
-                        this.focus.focus(w, cx);
-                        cx.notify();
-                    })),
-            );
+            tools =
+                tools.child(
+                    TabBar::new("groups")
+                        .segmented()
+                        .xsmall()
+                        .children(CHANGE_GROUPS.map(|group| {
+                            KitTab::new().label(group.label(p.english)).cursor_pointer()
+                        }))
+                        .selected_index(
+                            CHANGE_GROUPS
+                                .iter()
+                                .position(|g| *g == c.group)
+                                .unwrap_or_default(),
+                        )
+                        .on_click(cx.listener(move |this, index: &usize, w, cx| {
+                            this.workspace.tabs[i]
+                                .borrow_mut()
+                                .catalog
+                                .subgroup(CHANGE_GROUPS[*index]);
+                            this.focus.focus(w, cx);
+                            cx.notify();
+                        })),
+                );
         }
         let mut bar = row()
             .px_2()

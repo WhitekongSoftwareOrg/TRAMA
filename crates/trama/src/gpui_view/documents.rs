@@ -1014,7 +1014,12 @@ impl Desktop {
                             .rounded_md()
                             .when(i == h.index, |s| s.bg(self.selection()))
                             .hover(|s| s.bg(rgb(EDGE)))
-                            .child(item.label())
+                            .child(
+                                row()
+                                    .gap_2()
+                                    .children(icons::agent(&item.tool))
+                                    .child(div().min_w_0().truncate().child(item.label())),
+                            )
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.conversations.index = i;
                                 this.resume(w, cx)
@@ -1057,7 +1062,14 @@ impl Desktop {
                                     .icon(hero("chevron-left"))
                                     .accessibility_label(tr("Anterior", "Previous")),
                             )
-                            .child(div().flex_1().text_center().child(picker.agent()))
+                            .child(
+                                row()
+                                    .flex_1()
+                                    .justify_center()
+                                    .gap_2()
+                                    .children(icons::agent(picker.agents.selected[0]))
+                                    .child(picker.agent()),
+                            )
                             .child(
                                 button("right", "", false)
                                     .icon(hero("chevron-right"))
@@ -1305,6 +1317,7 @@ impl Desktop {
                         .child(
                             action_button("submit-plan")
                                 .primary()
+                                .children(icons::agent(form.tool))
                                 .label(format!(
                                     "{} {}",
                                     tr("Enviar a", "Send to"),
@@ -1382,6 +1395,7 @@ impl Desktop {
                         r.child(
                             action_button("resolve")
                                 .primary()
+                                .children(icons::agent(tool))
                                 .label(format!(
                                     "{} {}",
                                     tr("Resolver con", "Resolve with"),

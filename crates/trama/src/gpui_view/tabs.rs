@@ -316,7 +316,12 @@ impl Desktop {
                 .map_or(Tab::Document, |ix| Tab::File(d.files[ix].path.clone())),
         )
     }
-    pub(super) fn spec_link(&self, title: String, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn spec_link(
+        &self,
+        title: String,
+        agents: Vec<&str>,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let active = self.active_tab() == Some(Tab::Document);
         let colors = &Theme::global(cx).colors;
         let hover = colors.button_primary_hover;
@@ -344,7 +349,10 @@ impl Desktop {
             .when(!active, |link| {
                 link.hover(move |s| s.bg(hover).text_color(foreground))
             })
-            .child(hero("document-text").size(px(16.)).flex_shrink_0())
+            .when(agents.is_empty(), |s| {
+                s.child(hero("document-text").size(px(16.)).flex_shrink_0())
+            })
+            .children(agents.into_iter().filter_map(icons::agent))
             .child(
                 div()
                     .id("spec-title")
@@ -406,6 +414,12 @@ impl Desktop {
                 label: label.clone(),
             };
             let target = Target::Inner(drag.owner.clone(), id.clone(), ids.clone());
+            let icon = match &id {
+                Tab::Shell(name) | Tab::ProjectSession(name) => {
+                    self.alerts.session_tool(name).and_then(icons::agent)
+                }
+                _ => None,
+            };
             let element = row()
                 .id((if project { "project-session" } else { "inner" }, ix))
                 .h(px(36.))
@@ -416,6 +430,7 @@ impl Desktop {
                 .child(
                     KitTab::new()
                         .folder()
+                        .when_some(icon, |t, icon| t.prefix(icon))
                         .selected(chosen)
                         .cursor_pointer()
                         .child(div().max_w(px(152.)).truncate().text_sm().child(label))
@@ -632,6 +647,13 @@ impl Desktop {
         let id = p.id.clone();
         let over = id.clone();
         let label = p.label();
+        let tools = if let Some(session) = &p.session {
+            vec![session.tool.as_str()]
+        } else if p.is_project() {
+            self.alerts.tools_for(&p, None)
+        } else {
+            Vec::new()
+        };
         let tab = row()
             .id(("global", i))
             .flex_shrink_0()
@@ -646,6 +668,13 @@ impl Desktop {
             .child(
                 KitTab::new()
                     .selected(self.current == Some(i))
+                    .when(!tools.is_empty(), |t| {
+                        t.prefix(
+                            row()
+                                .gap_1()
+                                .children(tools.into_iter().filter_map(icons::agent)),
+                        )
+                    })
                     .cursor_pointer()
                     .label(label.clone())
                     .suffix(

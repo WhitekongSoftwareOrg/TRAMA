@@ -832,7 +832,9 @@ impl Desktop {
                     "1" | "2" | "3" | "4" if k.modifiers.alt => {
                         let id = (key.as_bytes()[0] - b'1') as usize;
                         if ctrl {
-                            c.subgroup(trama_core::catalog::Group::OPTIONS[id])
+                            if let Some(&group) = catalog::CHANGE_GROUPS.get(id) {
+                                c.subgroup(group)
+                            }
                         } else {
                             c.search(
                                 [Filter::All, Filter::Changes, Filter::Specs, Filter::Pending][id],
@@ -922,6 +924,12 @@ impl Desktop {
             let pos = segment.pos;
             let entry = segment.entry;
             let status = project.entry_status(entry);
+            let agents = self.alerts.tools_for(&project, Some(entry));
+            let names = agents
+                .iter()
+                .map(|t| crate::clients::name(t))
+                .collect::<Vec<_>>()
+                .join(", ");
             let copy = project.tr("Copiar nombre", "Copy name");
             let description = segment.description(project.english, &project.graph.base);
             let selected = !session_active && c.pinned.is_none() && c.selected == pos;
@@ -930,7 +938,7 @@ impl Desktop {
                     .id(("entry", pos))
                     .role(Role::ListBoxOption)
                     .aria_label(entry.title.clone())
-                    .aria_description(format!("{status} · {description}"))
+                    .aria_description(format!("{status} · {description} {names}"))
                     .aria_selected(selected)
                     .cursor_pointer()
                     .flex_shrink_0()
@@ -968,6 +976,21 @@ impl Desktop {
                             .child(
                                 row()
                                     .gap_1()
+                                    .when(!agents.is_empty(), |r| {
+                                        r.child(
+                                            row()
+                                                .gap_1()
+                                                .id(("agents", pos))
+                                                .children(
+                                                    agents.into_iter().filter_map(icons::agent),
+                                                )
+                                                .tooltip(move |w, cx| {
+                                                    component::tooltip::Tooltip::new(names.clone())
+                                                        .build(w, cx)
+                                                }),
+                                        )
+                                    })
+                                    .child(kicker(status))
                                     .when(
                                         entry.agent == trama_core::catalog::AgentState::Working,
                                         |r| {
@@ -977,8 +1000,7 @@ impl Desktop {
                                                     .color(rgb(0xf9b151).into()),
                                             )
                                         },
-                                    )
-                                    .child(kicker(status)),
+                                    ),
                             ),
                     )
                     .child(

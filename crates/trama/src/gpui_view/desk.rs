@@ -435,7 +435,11 @@ impl Desktop {
             bar = self.with_activity_button(bar, cx);
         }
         if let Some(entry) = p.catalog.current() {
-            bar = bar.child(self.spec_link(entry.title.clone(), cx));
+            bar = bar.child(self.spec_link(
+                entry.title.clone(),
+                self.alerts.tools_for(&p, Some(entry)),
+                cx,
+            ));
         }
         let tabs = row()
             .id("inner-tabs")

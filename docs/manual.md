@@ -210,6 +210,16 @@ Pulsa el icono de los dos cuadrados para copiar el nombre de una especificación
 
 La línea azul representa la base seleccionada. Sigue la curva de color hasta el círculo de cada rama. Un círculo hueco indica que sigue abierta. Si hay un punto en el centro, Trama aún no ha podido verificar la integración. Cuando la rama se integra, el círculo se rellena y la curva vuelve a un anillo del color del destino. En la captura, la curva turquesa de **precios** vuelve a la línea naranja de **entradas**. La curva de **entradas** vuelve a la línea azul de **main**. Pasa el ratón por el gráfico para consultar los nombres y el estado.
 
+### Identificar a los agentes
+
+En **Actividad**, pasa el ratón por los iconos junto al estado de una especificación para leer los nombres de los agentes que tienen una sesión abierta. El icono permanece mientras la sesión está en reposo. El indicador naranja gira solo mientras el agente trabaja. La pestaña del proyecto reúne los iconos de sus agentes sin repetirlos.
+
+![Proyecto de ejemplo con Pi en la especificación butacas y dos agentes en pagos](agentes-actividad.png)
+
+En **F9 → Agentes**, cada selector muestra el icono del agente elegido. El menú ofrece los agentes instalados. Las capturas usan sesiones simuladas para ilustrar los cinco clientes.
+
+![Selector de agentes en Ajustes](agentes-ajustes.png)
+
 ## Validar y fusionar una especificación
 
 Si una especificación importada no tiene rama propia, usa **B** para crearla. En **Actividad**, pasa el ratón por el icono de verificación de la fila para ver la rama de destino. También encontrarás **Validar** en **Sigue la trama**, en la vista ampliada de progreso y junto a **Diferencias** en el árbol de la rama.

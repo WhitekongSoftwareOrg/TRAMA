@@ -4,6 +4,10 @@ use crate::settings::{ACCENTS, FONTS, PALETTES};
 use gpui_kit::component::setting::{
     SettingField, SettingGroup, SettingItem, SettingPage, Settings as KitSettings, SettingsState,
 };
+use gpui_kit::component::{
+    Disableable,
+    menu::{DropdownMenu, PopupMenuItem},
+};
 pub(super) struct Preferences {
     pub values: Settings,
     state: Entity<SettingsState>,
@@ -202,12 +206,7 @@ impl Desktop {
                 5 => std::iter::once("auto".to_owned())
                     .chain((6..=48).map(|n| format!("{n} pt")))
                     .collect(),
-                _ => s
-                    .agents
-                    .available
-                    .iter()
-                    .map(|tool| crate::clients::name(tool).to_string())
-                    .collect(),
+                _ => unreachable!("agent fields use their own menu"),
             };
             let disabled = choices.is_empty();
             let options = choices
@@ -239,16 +238,7 @@ impl Desktop {
                                 }
                             }
                             5 => s.size = v.trim_end_matches(" pt").parse().unwrap_or_default(),
-                            _ => {
-                                if let Some(tool) = s
-                                    .agents
-                                    .available
-                                    .iter()
-                                    .find(|tool| crate::clients::name(tool) == v.as_ref())
-                                {
-                                    s.agents.selected[i - 6] = tool
-                                }
-                            }
+                            _ => unreachable!("agent fields use their own menu"),
                         }
                         cx.notify()
                     });
@@ -330,8 +320,55 @@ impl Desktop {
             "Los permisos totales permiten a nuevos agentes interactivos de todos los proyectos ejecutar comandos y modificar archivos fuera del proyecto sin confirmación.",
             "Full permissions allow new interactive agents across all projects to run commands and modify files outside the project without confirmation.",
         );
+        let agent_field = |i: usize| {
+            let view = cx.weak_entity();
+            let available = s.agents.available.clone();
+            let selected = s.agents.selected[i - 6];
+            let label = values[i].clone();
+            let field = SettingField::render(move |_, _, _| {
+                let view = view.clone();
+                let available = available.clone();
+                action_button(("agent-picker", i))
+                    .outline()
+                    .disabled(available.is_empty())
+                    .accessibility_label(label.clone())
+                    .child(
+                        row()
+                            .gap_2()
+                            .children(icons::agent(selected))
+                            .child(label.clone())
+                            .child(hero("chevron-down").small()),
+                    )
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                        for &tool in &available {
+                            let name = crate::clients::name(tool);
+                            let view = view.clone();
+                            menu = menu.item(
+                                PopupMenuItem::element(move |_, _| {
+                                    row().gap_2().children(icons::agent(tool)).child(name)
+                                })
+                                .accessibility_label(name)
+                                .checked(tool == selected)
+                                .on_click(move |_, _, cx| {
+                                    let _ = view.update(cx, |this, cx| {
+                                        let Some(p) = &mut this.prefs else { return };
+                                        p.row = i;
+                                        p.typing = false;
+                                        p.values.agents.selected[i - 6] = tool;
+                                        cx.notify();
+                                    });
+                                }),
+                            );
+                        }
+                        menu
+                    })
+            });
+            SettingItem::new(labels[i], field)
+                .id(("pref", i))
+                .disabled(s.agents.available.is_empty())
+        };
         let agents = SettingGroup::new()
-            .items((6..10).map(field))
+            .items((6..10).map(agent_field))
             .item(field(10).description(warning));
         let settings = KitSettings::new("preferences")
             .state(&p.state)

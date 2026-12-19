@@ -260,6 +260,7 @@ impl Alert {
 }
 #[derive(Default)]
 pub struct Alerts {
+    live: Vec<Record>,
     tracking: HashMap<String, Track>,
     items: Vec<Alert>,
     next: Option<Instant>,
@@ -281,6 +282,13 @@ impl Alerts {
         }
         if self.worker.as_ref().is_some_and(|h| h.is_finished()) {
             let samples = self.worker.take().unwrap().join().unwrap_or_default();
+            let live: Vec<_> = samples
+                .iter()
+                .filter(|s| !s.finished)
+                .map(|s| s.record.clone())
+                .collect();
+            changed |= self.live != live;
+            self.live = live;
             for sample in samples {
                 let n = sample.record.live.clone().unwrap();
                 let track = self.tracking.entry(n.clone()).or_default();
@@ -348,6 +356,44 @@ impl Alerts {
         }
         changed
     }
+    #[cfg(feature = "gpui")]
+    pub fn session_tool(&self, name: &str) -> Option<&str> {
+        self.live
+            .iter()
+            .find(|r| r.live.as_deref() == Some(name))
+            .map(|r| r.tool.as_str())
+    }
+
+    #[cfg(feature = "gpui")]
+    pub fn tools_for(
+        &self,
+        project: &crate::workspace::Project,
+        entry: Option<&trama_core::catalog::Entry>,
+    ) -> Vec<&str> {
+        let mut tools = Vec::new();
+        for r in &self.live {
+            if r.project != project.path || tools.contains(&r.tool.as_str()) {
+                continue;
+            }
+            if let Some(entry) = entry {
+                let matches = if let Some(branch) = r.key.strip_prefix("branch/") {
+                    project
+                        .graph
+                        .links
+                        .get(&entry.key)
+                        .is_some_and(|link| link.name == branch)
+                } else {
+                    !r.key.is_empty() && entry.key == project.path.join("openspec").join(&r.key)
+                };
+                if !matches {
+                    continue;
+                }
+            }
+            tools.push(r.tool.as_str());
+        }
+        tools
+    }
+
     pub fn has_action(&self) -> bool {
         self.actions.iter().any(|h| h.is_finished())
     }
@@ -572,6 +618,60 @@ mod tests {
         fs::write(change.join("proposal.md"), "# Azul")?;
         fs::remove_file(log)?;
         assert!(alerts.open(0, &mut app).is_err());
+        Ok(())
+    }
+
+    #[cfg(feature = "gpui")]
+    #[test]
+    fn icons_follow_sessions_and_project_keys() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path().join("repo");
+        let key = root.join("openspec/changes/azul");
+        std::fs::create_dir_all(&key)?;
+        std::fs::write(key.join("proposal.md"), "# Azul")?;
+        let profile = trama_storage::Profile::open(&temp.path().join("profile"))?;
+        let mut app = Workspace::new(profile, root.clone())?;
+        let i = app.open(root.clone())?;
+        let mut project = app.tabs[i].borrow_mut();
+        project.graph.links.insert(
+            key,
+            crate::workspace::graph::Link {
+                name: "spec/123".into(),
+                ..Default::default()
+            },
+        );
+        let mut alerts = Alerts::default();
+        for (session, tool, spec) in [
+            ("a", "pi", "changes/azul"),
+            ("b", "pi", "branch/spec/123"),
+            ("c", "codex", "branch/spec/123"),
+            ("d", "claude", "changes/otra"),
+            ("e", "agy", ""),
+        ] {
+            alerts.live.push(Record {
+                tool: tool.into(),
+                key: spec.into(),
+                live: Some(session.into()),
+                project: root.clone(),
+                ..Default::default()
+            });
+        }
+        alerts.live.push(Record {
+            project: temp.path().join("other"),
+            key: "changes/azul".into(),
+            tool: "opencode".into(),
+            ..Default::default()
+        });
+        let entry = project.catalog.current().unwrap();
+        assert_eq!(alerts.tools_for(&project, Some(entry)), ["pi", "codex"]);
+        assert_eq!(
+            alerts.tools_for(&project, None),
+            ["pi", "codex", "claude", "agy"]
+        );
+        assert_eq!(alerts.session_tool("b"), Some("pi"));
+        assert_eq!(alerts.session_tool("terminal"), None);
+        alerts.live.clear();
+        assert!(alerts.tools_for(&project, Some(entry)).is_empty());
         Ok(())
     }
 

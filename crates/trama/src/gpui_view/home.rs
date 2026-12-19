@@ -353,7 +353,12 @@ impl Desktop {
                         |s| s.bg(selection),
                     )
                     .hover(move |s| s.bg(selection))
-                    .child(item.label())
+                    .child(
+                        row()
+                            .gap_2()
+                            .children(icons::agent(&item.tool))
+                            .child(div().min_w_0().truncate().child(item.label())),
+                    )
                     .on_click(cx.listener(move |this, _, w, cx| {
                         if this.home.history.home_rows().get(i).copied() == Some(&record) {
                             this.home.history.index = i;

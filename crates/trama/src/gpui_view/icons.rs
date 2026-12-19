@@ -92,3 +92,47 @@ pub(super) fn progress(line: &str) -> gpui_kit::Div {
         .child(hero(name).small())
         .child(div().flex_1().child(label.to_owned()))
 }
+
+// Conservar el color original de las marcas y compartir la imagen entre filas.
+pub(super) fn agent(tool: &str) -> Option<gpui_kit::Div> {
+    use super::*;
+    use std::sync::{Arc, LazyLock};
+    macro_rules! asset {
+        ($format:ident, $file:literal) => {{
+            static ICON: LazyLock<Arc<Image>> = LazyLock::new(|| {
+                Arc::new(Image::from_bytes(
+                    ImageFormat::$format,
+                    include_bytes!(concat!("agents/", $file)).to_vec(),
+                ))
+            });
+            ICON.clone()
+        }};
+    }
+    let image = match tool {
+        "codex" => asset!(Png, "codex.png"),
+        "claude" => asset!(Svg, "claude.svg"),
+        "pi" => asset!(Svg, "pi.svg"),
+        "opencode" => asset!(Svg, "opencode.svg"),
+        "agy" => asset!(Svg, "agy.svg"),
+        _ => return None,
+    };
+    // El SVG de Pi incluye un margen transparente del 20 % a cada lado.
+    let side = if tool == "pi" { 26. } else { 16. };
+    Some(
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(16.))
+            .flex_shrink_0()
+            .child(img(image).size(px(side)).flex_shrink_0()),
+    )
+}
+
+#[test]
+fn every_client_has_an_icon() {
+    for tool in crate::clients::TOOLS {
+        assert!(agent(tool).is_some(), "{tool}");
+    }
+    assert!(agent("shell").is_none());
+}

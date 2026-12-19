@@ -18,7 +18,7 @@
   <a href="openspec/README.md">OpenSpec de Trama</a>
 </p>
 
-**Trama 1.0.15** abre una ventana nativa de Linux con Rust y GPUI Kit. Tras instalarla, busca **Trama** en el menú de aplicaciones. El botón **Atajos** reúne las combinaciones de teclado. La [nota de versión](migration/1.0.15.md) explica cómo seguir las fusiones de especificaciones en Actividad. La comprobación de paridad sigue abierta.
+**Trama 1.0.16** abre una ventana nativa de Linux con Rust y GPUI Kit. Tras instalarla, busca **Trama** en el menú de aplicaciones. El botón **Atajos** reúne las combinaciones de teclado. La [nota de versión](migration/1.0.16.md) presenta los iconos de los agentes y los filtros de Actividad. La comprobación de paridad sigue abierta.
 
 ![Trama con la propuesta de reserva de butacas, su rama Git y tres de cinco tareas completadas](docs/especificacion.png)
 
@@ -227,13 +227,7 @@ Puedes informar de un fallo sin seleccionar una especificación. Usa **N** para 
 
 ### Filtrar Cambios por estado
 
-Cada vez que entras en **Cambios**, **Todos** muestra los borradores y las propuestas activas. Las propuestas archivadas siguen disponibles en **Todas**, incluso si queda trabajo por subir. Elige un filtro con un clic o con **Tab** e **Intro**. La lista y el mapa se actualizan juntos y el documento sigue abierto aunque su fila desaparezca.
-
-- **Trabajando** muestra los cambios con un agente activo. Si Claude Code está editando *Reservar butacas*, también verás esa rama en **Pendientes de subir**.
-- **Pendientes de subir** incluye las ediciones locales y los commits que quedan por publicar. Una rama que solo está atrasada queda fuera.
-- **Sin PR** muestra ramas sincronizadas con trabajo pendiente de integrar cuando el proveedor confirma que no tienen solicitud asociada. Si *Avisar de vacantes* cumple esas condiciones y *Validar entradas* ya tiene una PR abierta, solo aparece la primera. Una solicitud cerrada sin fusionar tampoco cuenta como ausencia.
-
-Si falla la consulta al proveedor, puedes seguir leyendo todos los cambios en **Todos**.
+En **Actividad → Cambios**, elige **Todos** para ver los borradores y las propuestas activas o **Trabajando** para ver solo los cambios con un agente activo. También puedes usar **Ctrl+Alt+1** y **Ctrl+Alt+2**, respectivamente. La lista y el mapa se actualizan juntos. El documento sigue abierto aunque su fila desaparezca. Las propuestas archivadas siguen disponibles en **Todas**.
 
 ## Agentes en paralelo
 
