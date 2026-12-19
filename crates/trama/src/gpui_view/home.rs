@@ -461,12 +461,23 @@ fn contrast_in_all_themes() {
         let bg = rgb(u32::from_str_radix(&palette[0][1..], 16).unwrap());
         let fill = panel_fill(bg);
         assert!(fill.a < 1.);
+        let gap = bg.blend(fill);
+        let tones = ribbon::ICE.map(|color| rgb(color).blend(fill));
+        assert!(
+            tones
+                .iter()
+                .any(|&tone| (luminance(tone) - luminance(gap)).abs() > 0.01)
+        );
         for surface in [
+            gap,
             rgb(0).blend(fill),
             rgb(0xffffff).blend(fill),
             rgb(EDGE),
             rgb(PANEL).blend(rgb(0xffffff).opacity(0.24)),
-        ] {
+        ]
+        .into_iter()
+        .chain(tones)
+        {
             let contrast = (luminance(rgb(INK)) + 0.05) / (luminance(surface) + 0.05);
             minimum = minimum.min(contrast);
             assert!(contrast >= 4.5, "{}: {contrast}", palette[0]);
