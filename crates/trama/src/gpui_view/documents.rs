@@ -410,6 +410,20 @@ impl Desktop {
                 {
                     self.dialog = None;
                     self.switch(self.current, w, cx)
+                } else if matches!(k, "down" | "up" | "left" | "right" | "tab" | "escape") {
+                    let i = self.services.index;
+                    let entries = self.services.entries();
+                    let headers = if entries.get(i).is_some_and(|r| r.docker) {
+                        if entries.first().is_some_and(|r| r.docker) {
+                            3
+                        } else {
+                            2
+                        }
+                    } else {
+                        1
+                    };
+                    self.service_scroll
+                        .scroll_to_item(if i == 0 { 0 } else { i + headers });
                 }
                 cx.notify();
                 return true;
@@ -485,9 +499,29 @@ impl Desktop {
             }
 
             Dialog::Publication(panel) => match (k, ctrl) {
-                ("escape" | "f10", _) => true,
+                ("escape" | "f10", _) => {
+                    if let Some(c) = &mut self.control {
+                        c.publication_finished(&mut self.workspace, None)
+                    }
+                    true
+                }
                 ("s", true) => {
-                    panel.confirm(&self.workspace.tabs[self.current.unwrap()].borrow());
+                    let allowed = self
+                        .control
+                        .as_ref()
+                        .is_none_or(|c| c.publication_allowed(&self.workspace, self.current));
+                    let ok = allowed
+                        && panel.confirm(&self.workspace.tabs[self.current.unwrap()].borrow());
+                    if !allowed {
+                        panel.ready = false;
+                        panel.message = self
+                            .workspace
+                            .tr("Permiso caducado", "Authorization expired")
+                            .into();
+                    }
+                    if let Some(c) = &mut self.control {
+                        c.publication_finished(&mut self.workspace, Some(ok))
+                    }
                     if let Some(d) = self.desk.current_mut() {
                         d.due = None;
                     }
@@ -802,6 +836,7 @@ impl Desktop {
                             | Dialog::Free(_)
                             | Dialog::Alerts(..)
                             | Dialog::Connections
+                            | Dialog::Services
                     ),
                 |body| {
                     body.track_focus(&self.focus)
@@ -933,50 +968,174 @@ impl Desktop {
                 })
             }
             Dialog::Services => {
+                use gpui_kit::assets::IconName;
                 let p = &self.services;
                 if p.ready() {
                     w.set_window_title(p.title())
                 }
-                let body = body.child(div().text_xl().child(p.title()));
-                if let Some(text) = p.prompt() {
+                let tool = |key: &'static str, icon, label: &'static str| {
+                    action_button(key)
+                        .small()
+                        .ghost()
+                        .icon(hero(icon))
+                        .accessibility_label(label)
+                        .tooltip(label)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.dialog_key(
+                                if key == "close-services" {
+                                    "escape"
+                                } else {
+                                    key
+                                },
+                                false,
+                                w,
+                                cx,
+                            );
+                        }))
+                };
+                let prompt = p.prompt();
+                let header = row()
+                    .gap_2()
+                    .flex_shrink_0()
+                    .child(
+                        div()
+                            .text_color(rgb(self.palette().2))
+                            .child(IconName::Server),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(p.title()),
+                    )
+                    .when(prompt.is_none(), |s| {
+                        s.child(tool("r", "arrow-path", tr("Actualizar", "Refresh")))
+                    })
+                    .child(tool(
+                        "close-services",
+                        "x-mark",
+                        if prompt.is_some() {
+                            tr("Cancelar", "Cancel")
+                        } else {
+                            tr("Cerrar", "Close")
+                        },
+                    ));
+                let body = body.child(header);
+                if let Some(text) = prompt {
                     return body
                         .child(
-                            text.rsplit_once('\n')
-                                .map_or(text.as_str(), |(s, _)| s)
-                                .to_owned(),
+                            col()
+                                .id("stop-details")
+                                .flex_1()
+                                .min_h_0()
+                                .overflow_y_scroll()
+                                .child(
+                                    text.rsplit_once('\n')
+                                        .map_or(text.as_str(), |(s, _)| s)
+                                        .to_owned(),
+                                ),
                         )
                         .child(
                             row()
                                 .gap_3()
+                                .flex_wrap()
                                 .child(button("escape", tr("Cancelar", "Cancel"), true))
                                 .child(button("confirm", tr("Detener", "Stop"), false)),
                         );
                 }
-                let mut list = col().flex_1().id("services-list").overflow_y_scroll();
-                for (i, label) in p
-                    .rows()
-                    .into_iter()
-                    .enumerate()
-                    .skip(p.index.saturating_sub(4))
-                {
+                let entries = p.entries();
+                let mut list = col()
+                    .flex_1()
+                    .min_h_0()
+                    .id("services-list")
+                    .track_scroll(&self.service_scroll)
+                    .overflow_y_scroll()
+                    .gap_1();
+                for docker in [false, true] {
+                    let count = entries.iter().filter(|r| r.docker == docker).count();
+                    let (icon, label, tint) = if docker {
+                        (IconName::Container, "Docker", 0x58baff)
+                    } else {
+                        (IconName::Network, tr("Red", "Network"), 0x61d6b3)
+                    };
                     list = list.child(
-                        div()
-                            .id(("service", i))
-                            .cursor_pointer()
-                            .p_2()
-                            .rounded_md()
-                            .when(i == p.index, |s| s.bg(self.selection()))
-                            .hover(|s| s.bg(rgb(EDGE)))
-                            .child(label)
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.services.index = i;
-                                this.dialog_key("enter", false, w, cx);
-                            })),
+                        row()
+                            .gap_2()
+                            .pt_3()
+                            .pb_1()
+                            .flex_shrink_0()
+                            .child(div().text_color(rgb(tint)).text_lg().child(icon))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .flex_1()
+                                    .child(label),
+                            )
+                            .child(kicker(count.to_string())),
                     );
+                    if count == 0 && p.ready() {
+                        list = list.child(kicker(if docker {
+                            tr("Sin contenedores visibles", "No visible containers")
+                        } else {
+                            tr("Sin puertos visibles", "No visible ports")
+                        }));
+                    }
+                    for (i, entry) in entries
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, r)| r.docker == docker)
+                    {
+                        let glyph = if docker {
+                            IconName::Container
+                        } else {
+                            IconName::EthernetPort
+                        };
+                        list = list.child(
+                            row()
+                                .id(("service", i))
+                                .cursor_pointer()
+                                .flex_shrink_0()
+                                .p_2()
+                                .gap_2()
+                                .rounded_md()
+                                .when(i == p.index, |s| s.bg(self.selection()))
+                                .hover(|s| s.bg(rgb(EDGE)))
+                                .child(div().text_color(rgb(tint)).child(glyph))
+                                .child(
+                                    col()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .gap_1()
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(entry.title.clone()),
+                                        )
+                                        .when(!entry.details.is_empty(), |s| {
+                                            s.child(kicker(entry.details.clone()))
+                                        })
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(rgb(self.palette().2))
+                                                .child(entry.action),
+                                        ),
+                                )
+                                .on_click(cx.listener(move |this, _, w, cx| {
+                                    this.services.index = i;
+                                    this.dialog_key("enter", false, w, cx);
+                                })),
+                        );
+                    }
                 }
                 body.child(
                     row()
                         .gap_2()
+                        .flex_wrap()
+                        .flex_shrink_0()
                         .child(button(
                             if p.all { "left" } else { "dev" },
                             tr("Desarrollo", "Development"),
@@ -986,9 +1145,7 @@ impl Desktop {
                             if p.all { "all" } else { "right" },
                             tr("Todos", "All"),
                             p.all,
-                        ))
-                        .child(button("r", tr("Actualizar", "Refresh"), false))
-                        .child(button("escape", tr("Cerrar", "Close"), false)),
+                        )),
                 )
                 .child(list)
                 .child(kicker(p.info()))

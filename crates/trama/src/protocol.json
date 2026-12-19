@@ -1318,6 +1318,18 @@
       "required": [],
       "additionalProperties": false,
       "properties": {}
+    },
+    "services.request_stop": {
+      "type": "object",
+      "required": [
+        "service"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "service": {
+          "type": "string"
+        }
+      }
     }
   },
   "policy": {
@@ -1995,6 +2007,16 @@
       "labels": [
         "Generar código en pantalla",
         "Generate code on screen"
+      ],
+      "restricted": true,
+      "review": true,
+      "schedule": false,
+      "local": false
+    },
+    "services.request_stop": {
+      "labels": [
+        "Solicitar la parada del servicio",
+        "Request service stop"
       ],
       "restricted": true,
       "review": true,

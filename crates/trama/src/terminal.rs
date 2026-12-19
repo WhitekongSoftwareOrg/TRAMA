@@ -64,6 +64,13 @@ pub fn run(mut app: Workspace) -> Result<()> {
     let mut browsing = false;
     let mut services = crate::services::Panel::default();
     let mut showing_services = false;
+    let mut resizing_services = false;
+    let mut service_width = app
+        .profile
+        .settings()
+        .get("services")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(32);
     let mut alerts = crate::sessions::alerts::Alerts::default();
     let mut showing_alerts = false;
     let mut progress: Option<crate::activity::Progress> = None;
@@ -125,7 +132,18 @@ pub fn run(mut app: Workspace) -> Result<()> {
                     c.sections.push(section)
                 }
             }
+            c.plan_files = plan
+                .as_ref()
+                .filter(|_| attachment.is_none())
+                .map(|(form, _)| form.files.len());
             c.all_ports = services.all;
+            c.widths.clear();
+            let cols = u64::from(term.size()?.width);
+            if showing_services && cols >= 64 && services.prompt().is_none() {
+                let max = cols - 33;
+                c.widths
+                    .insert("services", (22, max, service_width.clamp(22, max)));
+            }
             c.tick(
                 &mut app,
                 current.checked_sub(1),
@@ -147,7 +165,8 @@ pub fn run(mut app: Workspace) -> Result<()> {
             use crate::agent::control::Effect;
             let effect = c.effect.take();
             if let Some(
-                Effect::Editor(i, _)
+                Effect::Progress(i, _)
+                | Effect::Editor(i, _)
                 | Effect::Plan(i, _)
                 | Effect::Services(i, _)
                 | Effect::Diff(i, _),
@@ -162,6 +181,19 @@ pub fn run(mut app: Workspace) -> Result<()> {
                 views[current].nav.cursor = p.catalog.selected;
             }
             match effect {
+                Some(Effect::Resize(_, cols)) => service_width = cols,
+                Some(Effect::EditPlan(edit)) => {
+                    if let Some((form, field)) = &mut plan
+                        && let Some(text) = edit.apply(form)
+                    {
+                        *field = tui_textarea::TextArea::default();
+                        field.set_block(Block::bordered().title(form.title()));
+                        field.insert_str(text);
+                    }
+                }
+                Some(Effect::Background(selected)) => scene = selected,
+                Some(Effect::Quit) => break,
+                Some(Effect::Progress(_, view)) => progress = Some(view),
                 Some(Effect::Connections) => {
                     pairing = true;
                     connections.generate()
@@ -196,7 +228,7 @@ pub fn run(mut app: Workspace) -> Result<()> {
                 Some(crate::agent::control::Effect::Preferences) => {
                     prefs = crate::settings::Settings::load(app.profile.settings())
                 }
-                Some(crate::agent::control::Effect::Shell(i, shell)) => {
+                Some(Effect::Shell(i, shell) | Effect::Created(i, shell, _)) => {
                     current = i + 1;
                     last = current;
                     editing = false;
@@ -790,7 +822,15 @@ pub fn run(mut app: Workspace) -> Result<()> {
  frame.render_widget(Paragraph::new(format!("↑ ↓   Enter   Esc    {}",alerts.error)),hint)
  }else if showing_services{
  let p=&services;
- let [header,body,hint]=Layout::vertical([Constraint::Length(1),Constraint::Min(1),Constraint::Length(1)]).areas(frame.area());
+ let mut area=frame.area();
+ if area.width>=64 && p.prompt().is_none() {
+     render(frame);
+     let width = service_width.clamp(22,u64::from(area.width)-33) as u16;
+     area.x=area.right()-width;
+     area.width=width;
+     frame.render_widget(ratatui::widgets::Clear,area);
+ }
+ let [header,body,hint]=Layout::vertical([Constraint::Length(1),Constraint::Min(1),Constraint::Length(1)]).areas(area);
  let tabs=if p.all{app.tr(" Desarrollo     [Todos]"," Development    [All]")}else{app.tr("[Desarrollo]     Todos","[Development]    All")};
  frame.render_widget(Paragraph::new(format!("{tabs}   F12 {}   R ↻    Esc",p.title())).cyan(),header);
  if let Some(text)=p.prompt(){
@@ -1151,6 +1191,37 @@ render(frame);
             }
         }
         if showing_services {
+            if let Event::Mouse(m) = event {
+                use event::{MouseButton, MouseEventKind};
+                match m.kind {
+                    MouseEventKind::Down(MouseButton::Left)
+                        if service_hit
+                            .is_some_and(|(area, _)| area.x > 1 && m.column + 1 == area.x) =>
+                    {
+                        resizing_services = true;
+                        continue;
+                    }
+                    MouseEventKind::Drag(MouseButton::Left) if resizing_services => {
+                        let cols = u64::from(term.size()?.width);
+                        if cols >= 64 {
+                            service_width = cols
+                                .saturating_sub(u64::from(m.column))
+                                .clamp(22, cols - 33);
+                        }
+                        continue;
+                    }
+                    MouseEventKind::Up(MouseButton::Left) if resizing_services => {
+                        resizing_services = false;
+                        let mut data = app.profile.settings().clone();
+                        data.insert("services".into(), service_width.into());
+                        app.profile.save(data)?;
+                        continue;
+                    }
+                    _ => (),
+                }
+            } else {
+                resizing_services = false;
+            }
             let k = match event {
                 Event::Key(k) => match k.code {
                     KeyCode::Esc => "escape",
@@ -1173,7 +1244,12 @@ render(frame);
                     {
                         services.index = offset + usize::from(m.row - area.y);
                         "enter"
-                    } else if m.row == 0 && m.column < 22 && (m.column < 14) == services.all {
+                    } else if m.row == 0
+                        && service_hit.is_some_and(|(area, _)| {
+                            let x = m.column.checked_sub(area.x.saturating_sub(1));
+                            x.is_some_and(|v| v < 22 && (v < 14) == services.all)
+                        })
+                    {
                         "tab"
                     } else {
                         ""

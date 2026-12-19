@@ -122,6 +122,7 @@ fn ssh(root: &Path) -> Option<Ssh> {
     }
 }
 pub struct Form {
+    pub url: String,
     pub name: String,
     pub email: String,
     pub error: String,
@@ -151,6 +152,7 @@ impl Form {
             .unwrap_or_default();
         let ssh = ssh(root);
         Ok(Self {
+            url: String::new(),
             name: optional(root, &["config", "--get", "user.name"]),
             email: optional(root, &["config", "--get", "user.email"]),
             error: String::new(),
@@ -184,6 +186,12 @@ impl Form {
             return Err(p
                 .tr("Revisa el nombre y el correo", "Check the name and email")
                 .into());
+        }
+        if !self.url.is_empty()
+            && ((!crate::clone::agent_url(&self.url) && !Path::new(&self.url).is_absolute())
+                || !run(root, &["remote"])?.is_empty())
+        {
+            return Err("Git · remote".into());
         }
         let target = &self.options[self.index];
         if p.path != *root || !inside(root) || !refs(root).contains(target) || p.base.applying {
@@ -221,6 +229,7 @@ impl Form {
             }
             run(root,&["config","--local","user.name",self.name.trim()])?;
             run(root,&["config","--local","user.email",email])?;
+            if !self.url.is_empty(){run(root,&["remote","add","origin",&self.url])?;}
             tx.execute("INSERT INTO project_bases(project,ref) VALUES(?,?) ON CONFLICT(project) DO UPDATE SET ref=excluded.ref",params![root.to_str(),target])?;
             Ok(())
         })?;

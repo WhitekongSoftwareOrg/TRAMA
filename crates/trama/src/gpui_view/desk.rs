@@ -20,7 +20,7 @@ pub(super) struct Desks {
     pub(super) probe: Option<std::time::Instant>,
 
     explorer: HashMap<String, Key>,
-    patch: RefCell<Option<(String, Entity<EditorState>)>>,
+    pub(super) patch: RefCell<Option<(String, Entity<EditorState>)>>,
 }
 #[derive(Default)]
 pub(super) struct Desk {

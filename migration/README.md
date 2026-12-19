@@ -12,7 +12,7 @@ mkdir -p target
 .venv/bin/python -m migration.reference > target/reference.json
 ```
 
-La matriz parte del catálogo de 23 capacidades y 444 escenarios. Cada clave identifica contenido, idioma y vista. Conserva el texto anterior junto al esperado tras los deltas de instalación. También incluye los recorridos del manual, los métodos de prueba y las entradas de automatización. Para cada caso registra el identificador de prueba en `test`, el resultado en `result` y la evidencia en `evidence`. Ejecuta `.venv/bin/python -m migration.matrix --check target/matrix.json` para detectar filas omitidas o sin acreditar. Solo se acepta el resultado `ok`. El inventario inicial queda pendiente.
+La matriz parte del catálogo de 23 capacidades y 444 escenarios. Cada clave identifica contenido, idioma y vista. Se verifica la ventana GPUI en español e inglés, incluida la shell integrada y la web local, y se comprueba la CLI sin ventana. Ratatui queda disponible como opción heredada sin duplicar la matriz. Conserva el texto anterior junto al esperado tras los deltas de instalación. También incluye los recorridos del manual, los métodos de prueba y las entradas de automatización. Para cada caso registra el identificador de prueba en `test`, el resultado en `result` y la evidencia en `evidence`. Ejecuta `.venv/bin/python -m migration.matrix --check target/matrix.json` para detectar filas omitidas o sin acreditar. Solo se acepta el resultado `ok`. El inventario inicial queda pendiente.
 
 La referencia ejecuta dos veces la versión Python con entornos independientes bajo la copia de trabajo. Cada proceso recibe exclusivamente las variables definidas por el ensayo. Se aíslan HOME, XDG_DATA_HOME, directorio temporal, servidor tmux y configuración Git. Los dos repositorios se inicializan sin commits. Los proveedores ficticios devuelven sus argumentos. Se normalizan las rutas y se compara el contenido de la guía sin el identificador aleatorio de la respuesta. El ensayo falla ante cualquier diferencia.
 
@@ -65,13 +65,13 @@ En las pruebas se usa `target/debug/trama` directamente. Ejecuta este bloque con
 
 ```sh
 export TRAMA_DESKTOP=gpui
-xvfb-run -a .venv/bin/python -m unittest -v migration.test_startup migration.test_shell migration.test_tabs.Tabs.test_notebook migration.test_tabs.Tabs.test_clone migration.test_tabs.Tabs.test_terminal_tabs migration.gpui
+xvfb-run -a .venv/bin/python -m unittest -v migration.test_startup.Startup.test_window migration.test_tabs.Tabs.test_notebook migration.test_tabs.Tabs.test_clone migration.gpui
 xvfb-run -a .venv/bin/python -m migration.compare --ui > target/report-gpui.json
 unset TRAMA_DESKTOP
 .venv/bin/python -m migration.matrix --check target/report-gpui.json
 ```
 
-El informe parcial acredita CLI y navegación en ambos idiomas. La comprobación de la matriz falla mientras queden casos sin cubrir. Mantén separados los informes de las dos interfaces.
+El informe parcial acredita CLI y navegación en ambos idiomas. La comprobación de la matriz falla mientras queden casos sin cubrir. Las pruebas de compatibilidad de la interfaz de terminal se pueden ejecutar por separado.
 
 ## Comprobar la referencia temporal de GTK y VTE
 
@@ -85,7 +85,8 @@ cargo build --locked --example inspect
 cargo test --workspace --locked --no-default-features --features gtk-reference
 export TRAMA_DESKTOP=gtk
 xvfb-run -a .venv/bin/python -m unittest discover -s migration -v
-.venv/bin/python -m migration.reference test_jobs test_agent_control.Contract
+.venv/bin/python -m migration.reference test_jobs
+.venv/bin/python -m migration.reference --rust-agent
 unset TRAMA_DESKTOP
 .venv/bin/python -m migration.compare > target/report.json
 .venv/bin/python -m migration.matrix --check target/report.json
@@ -208,6 +209,10 @@ Para volver tras actualizar, cierra Trama Rust y ejecuta `scripts/install.sh --r
 | Programar desde Tareas / Schedule from Jobs | Ctrl+S | Ctrl+S |
 | Conexiones privadas / Private connections | Alt+C | Alt+C |
 
+F12 abre Servicios a la derecha en ventanas amplias. Arrastra el borde izquierdo para ajustar el ancho. Trama lo recuerda al volver a abrir la aplicación. En ventanas estrechas el panel ocupa toda la vista. Los filtros Desarrollo y Todos se aplican a Red y mantienen visibles los contenedores Docker. Antes de detener un proceso, comprueba los puertos afectados, incluidos los que oculta el filtro.
+
+F12 opens Services on the right in wide windows. Drag the left edge to resize it. Trama remembers the width when you reopen the app. In narrow windows the panel fills the view. Development and All filter the Network list and keep Docker containers visible. Before stopping a process, check the affected ports, including those hidden by the filter.
+
 El enlace del pie abre el navegador de esta instancia. Una visita manual requiere comprobar el identificador de ocho caracteres y permitir el acceso localmente. Esc lo deniega. La vista de navegador de GPUI permite navegar por carpetas, pestañas, documentos y terminal. Los diálogos todavía tienen una representación limitada. Las decisiones de control de agentes y emparejamiento se toman en la aplicación. La vista de Ratatui usa el búfer de la terminal. F10 cierra los canales locales y deja las sesiones activas disponibles. Cerrar explícitamente una pestaña libre termina solo esa conversación.
 
 Tras reiniciar, pulsa Ctrl+G, elige una sesión con las flechas y pulsa Intro para renovar o revocar el vínculo. Esc vuelve a la vista anterior. El canal de `agent` verifica el proceso de origen y su fase. `agent actions` indica qué operaciones están disponibles. Algunas operaciones de la referencia siguen pendientes. Las revisiones requieren una decisión local para esa solicitud concreta. En Conexiones, G solicita una ruta privada de Tailscale Serve y genera un código temporal de un solo uso solo tras verificar la ruta. El cliente emparejado recibe únicamente confirmación de conexión. El servidor local y las sesiones funcionan sin Tailscale.
@@ -227,14 +232,12 @@ xvfb-run -a -s '-screen 0 1280x820x24' env TRAMA_DESKTOP=gpui .venv/bin/python -
 
 La comparación de la CLI sin vínculo verifica los esquemas, las respuestas JSON, los diagnósticos y los códigos de salida en los dos idiomas. Por sí sola no acredita la ejecución de las acciones con autorización. La prueba `migration.gpui.Projects.test_control` usa un proceso hijo simulado, dos ventanas, dos navegadores y un servidor tmux aislado para comprobar decisiones y revocación.
 
-Estas operaciones de la interfaz anterior siguen sin un controlador Rust para agentes. El catálogo las devuelve como no disponibles.
+La matriz ejecuta el control de agentes en ambos idiomas con un repositorio local y registra la clonación, el cambio de paisaje, la edición de borradores y adjuntos, la creación de propuestas, el salto a una tarea, el filtro y ancho de Servicios, la revisión de paradas y la solicitud de salida. Si falla una ruta, conserva el error en las filas afectadas y continúa con las demás. El informe incompleto sigue bloqueando el archivo.
 
-| Área | Acciones pendientes |
-| --- | --- |
-| Navegación y preferencias | `folder.browse`, `settings.preview`, `project.clone`, `background.show`, `app.quit`, `layout.resize` |
-| Planificación y progreso | `plan.draft`, `plan.create`, `plan.attach`, `progress.jump` |
-| Sesiones y avisos | `session.resume`, `history.search`, `history.filter`, `alert.open` |
-| Terminal, campos y portapapeles | `terminal.focus`, `terminal.scroll`, `terminal.input`, `clipboard.copy`, `clipboard.paste`, `field.select`, `view.scroll` |
-| Git y publicación | `git.configure`, `git.upload`, `pr.create`, `pr.open`, `conflict.check`, `conflict.resolve` |
+GPUI incluye controladores para las acciones del catálogo. La aplicación valida el vínculo, la fase y el destino antes de ejecutar una solicitud. Las acciones de ventana necesitan la pestaña activa y el campo, la sesión o el panel indicado. Un campo ausente o un identificador de otra terminal provoca un error. Las peticiones de subida y creación de una solicitud de integración mantienen una segunda revisión de Git antes de efectuar cambios. El estado de la petición sigue en `awaiting_user` mientras espera esa decisión.
 
-La apertura y el cierre de secciones por agentes tienen cobertura parcial. El protocolo de referencia reserva `services.stop` a la persona. El escenario «Decisión pendiente de la persona» requiere además que un agente pueda solicitar una parada. A falta de una operación separada para solicitarla, el agente recibe el diagnóstico `local`. La revisión de una parada desde F12 sigue siendo local.
+La prueba de catálogo comprueba la disponibilidad declarada, las restricciones por fase y las acciones reservadas a la persona. Las pruebas de interacción cubren un subconjunto. Queda por comprobar cada combinación de campo, proveedor y destino, incluidas las acciones de publicación y resolución iniciadas por agentes.
+
+La apertura y el cierre de secciones por agentes tienen cobertura parcial. El ensayo `migration.reference --rust-agent` ejecuta `test_agent_control.py` en una copia temporal de la referencia que invoca directamente el binario Rust. Esto comprueba el cliente contra el servidor anterior. La prueba de GPUI verifica el servidor Rust.
+
+Una sesión libre vinculada puede pedir una parada con `services.request_stop`. El argumento `service` identifica una escucha como `127.0.0.1:3000 TCP` o un contenedor mediante `docker:` seguido de su identificador completo. La solicitud no se puede programar. La revisión local muestra el identificador de solicitud, el responsable y los puertos afectados. Solo la persona puede aceptar o cancelar. Trama vuelve a comprobar la identidad antes de actuar y verifica el resultado. `services.stop` sigue reservado al control local.

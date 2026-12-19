@@ -2,7 +2,7 @@
 
 ### Requirement: Actualizar únicamente la base elegida
 
-Trama debe (SHALL) permitir actualizar la base del proyecto desde Actividad en GPUI y desde la barra superior en terminal mediante avance directo y conservar las ramas y los directorios de las especificaciones existentes.
+Trama debe (SHALL) permitir actualizar la base del proyecto desde Actividad en GPUI mediante avance directo y conservar las ramas y los directorios de las especificaciones existentes.
 
 #### Scenario: Base activa
 - **WHEN** se pulsa actualizar con la base activa limpia y commits nuevos en su origen

@@ -21,7 +21,15 @@ class Client(unittest.TestCase):
 
     def test_schemas(self):
         protocol = json.loads((ROOT / "crates/trama/src/protocol.json").read_text())
-        self.assertEqual(protocol["actions"], {k: v.schema() for k, v in ACTIONS.items()})
+        expected = {k: v.schema() for k, v in ACTIONS.items()}
+        expected["services.request_stop"] = dict(type="object", required=["service"],
+                                                 additionalProperties=False,
+                                                 properties={"service": {"type": "string"}})
+        self.assertEqual(protocol["actions"], expected)
+        policy = protocol["policy"]["services.request_stop"]
+        self.assertTrue(policy["review"] and policy["restricted"])
+        self.assertFalse(policy["local"] or policy["schedule"])
+        self.assertTrue(protocol["policy"]["services.stop"]["local"])
         self.assertEqual(protocol["errors"], json.loads(json.dumps(ERRORS)))
 
     def test_cli(self):

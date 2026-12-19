@@ -4,8 +4,8 @@ use gpui_kit::component::Disableable;
 
 pub(super) struct CloneDialog {
     pub form: CloneForm,
-    url: Entity<InputState>,
-    folder: Entity<InputState>,
+    pub(super) url: Entity<InputState>,
+    pub(super) folder: Entity<InputState>,
 }
 impl Desktop {
     pub(super) fn clone_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {

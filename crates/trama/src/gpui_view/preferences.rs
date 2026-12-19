@@ -1,4 +1,5 @@
 use super::*;
+use crate::scenes::Scene;
 use crate::settings::Settings;
 use crate::settings::{ACCENTS, FONTS, PALETTES};
 use gpui_kit::component::setting::{
@@ -8,6 +9,63 @@ use gpui_kit::component::{
     Disableable,
     menu::{DropdownMenu, PopupMenuItem},
 };
+use std::{sync::Arc, time::Instant};
+
+pub(super) struct Landscape {
+    scene: Scene,
+    image: Arc<RenderImage>,
+    start: Instant,
+}
+impl Landscape {
+    pub fn from_scene(scene: Scene) -> Self {
+        Self {
+            image: scene.image(),
+            scene,
+            start: Instant::now(),
+        }
+    }
+    pub fn replace(&mut self, scene: Scene, cx: &mut App) {
+        let old = std::mem::replace(self, Self::from_scene(scene));
+        cx.drop_image(old.image, None);
+    }
+    pub fn tick(&mut self, cx: &mut App) -> bool {
+        if self.start.elapsed() < Duration::from_secs(10) {
+            return false;
+        }
+        self.start = Instant::now();
+        if self.scene.next_landscape().is_err() {
+            return false;
+        }
+        cx.drop_image(std::mem::replace(&mut self.image, self.scene.image()), None);
+        true
+    }
+    pub fn banner(&self) -> Div {
+        div()
+            .relative()
+            .h(px(124.))
+            .w_full()
+            .flex_shrink_0()
+            .rounded_lg()
+            .overflow_hidden()
+            .child(
+                img(self.image.clone())
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .bottom_1()
+                    .right_1()
+                    .rounded_md()
+                    .bg(rgba(0x000000cc))
+                    .px_2()
+                    .text_xs()
+                    .text_color(rgb(0xffffff))
+                    .child(self.scene.credit()),
+            )
+    }
+}
 pub(super) struct Preferences {
     pub values: Settings,
     state: Entity<SettingsState>,

@@ -7,7 +7,7 @@ Trama debe (SHALL) permitir expandir y recoger directorios en un árbol y abrir 
 #### Scenario: Apertura de un archivo local
 - **WHEN** se abre una carpeta y se selecciona un archivo
 - **THEN** en escritorio se usa el editor integrado para texto y los visores integrados para imágenes y vídeos compatibles
-- **AND** en terminal, por petición explícita o para formatos no compatibles se solicita su apertura con la aplicación predeterminada usando xdg-open.
+- **AND** por petición explícita o para formatos no compatibles se solicita su apertura con la aplicación predeterminada usando xdg-open.
 
 #### Scenario: Edición segura desde el árbol
 - **WHEN** se edita un archivo de texto en escritorio

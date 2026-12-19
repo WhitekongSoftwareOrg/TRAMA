@@ -202,6 +202,8 @@ pub struct Panel {
     pub en: bool,
     pub conflicts: Vec<String>,
     title: String,
+    body: String,
+    base: Option<String>,
 }
 impl Panel {
     pub fn new(p: &Project, pr: bool) -> Result<Self> {
@@ -221,6 +223,8 @@ impl Panel {
             pr,
             en: p.english,
             conflicts: vec![],
+            body: String::new(),
+            base: None,
             title: p.catalog.current().ok_or("OpenSpec")?.title.clone(),
         };
         if pr {
@@ -280,6 +284,27 @@ impl Panel {
         }
         Ok(false)
     }
+    #[cfg(feature = "gpui")]
+    pub fn draft(&mut self, args: &serde_json::Value) -> Result<()> {
+        if let Some(base) = args["base"].as_str() {
+            if base.is_empty() || base.starts_with('-') || base.chars().any(char::is_control) {
+                return Err("PR · base".into());
+            }
+            self.base = Some(base.into());
+        }
+        if let Some(title) = args["title"].as_str() {
+            if title.trim().is_empty() || title.chars().any(char::is_control) {
+                return Err("PR · title".into());
+            }
+            self.title = title.into();
+        }
+        self.body = args["body"].as_str().unwrap_or_default().into();
+        Ok(())
+    }
+    #[cfg(feature = "gpui")]
+    pub fn checked(&self) -> bool {
+        self.verified.is_some()
+    }
     pub fn text(&self) -> String {
         self.review_text(true)
     }
@@ -290,10 +315,17 @@ impl Panel {
             format!(
                 "{} → {}",
                 s.ctx.branch,
-                self.review.as_ref().map(|r| &r.target).unwrap_or(&s.target)
+                self.review
+                    .as_ref()
+                    .map(|r| &r.target)
+                    .or(self.base.as_ref())
+                    .unwrap_or(&s.target)
             ),
             s.head.clone(),
         ];
+        if self.pr && self.ready {
+            rows.extend([self.title.clone(), self.body.clone()]);
+        }
         if let Some(url) = &self.link {
             rows.push(url.clone())
         }
@@ -342,14 +374,16 @@ impl Panel {
         rows.extend(s.files.iter().map(|(path, _)| path.clone()));
         rows.join("\n")
     }
-    pub fn confirm(&mut self, p: &Project) {
+    pub fn confirm(&mut self, p: &Project) -> bool {
         if !self.ready {
-            return;
+            return false;
         }
         self.ready = false;
         if let Err(e) = self.send(p) {
-            self.message = e.to_string()
+            self.message = e.to_string();
+            return false;
         }
+        true
     }
     fn send(&mut self, p: &Project) -> Result<()> {
         if self.pr {
@@ -357,13 +391,14 @@ impl Panel {
                 return Ok(());
             }
             let s = &self.snapshot;
-            if s.target == s.ctx.branch
-                || s.target.starts_with('-')
-                || run(&s.ctx.tree, &["check-ref-format", "--branch", &s.target])? != s.target
+            let base = self.base.as_ref().unwrap_or(&s.target);
+            if base == &s.ctx.branch
+                || base.starts_with('-')
+                || run(&s.ctx.tree, &["check-ref-format", "--branch", base])? != *base
             {
                 return Err("PR · base".into());
             }
-            let reference = format!("refs/heads/{}", s.target);
+            let reference = format!("refs/heads/{base}");
             let oid = run(
                 &s.ctx.tree,
                 &["ls-remote", "--heads", "--", &s.remote, &reference],
@@ -380,11 +415,12 @@ impl Panel {
         self.snapshot.publish(p)?;
         if self.pr {
             let s = &self.snapshot;
-            let r =
-                self.forge
-                    .as_ref()
-                    .ok_or("PR")?
-                    .create(&s.ctx.branch, &s.target, &self.title)?;
+            let r = self.forge.as_ref().ok_or("PR")?.create(
+                &s.ctx.branch,
+                self.base.as_ref().unwrap_or(&s.target),
+                &self.title,
+                &self.body,
+            )?;
             self.remember(r)?
         }
         self.message = if self.en { "Published" } else { "Publicada" }.into();

@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,7 @@ PROVIDERS = ("codex", "claude", "pi", "opencode", "agy", "tailscale", "gh", "gla
 
 
 @contextmanager
-def profile():
+def profile(*, rust_agent=False):
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".ref-") as directory:
         home = Path(directory)
         tools = home / "bin"
@@ -23,6 +24,16 @@ def profile():
         env = dict(HOME=directory, XDG_DATA_HOME=str(home / "data"), TMUX_TMPDIR=directory,
                    TMPDIR=directory, PATH=f"{tools}:/usr/bin", PYTHONPATH=f"{ROOT}:{ROOT}/tests",
                    TRAMA_TEST_TMUX="1", GIT_CONFIG_NOSYSTEM="1", LANG="C.UTF-8", TERM="xterm-256color")
+        # No dejar que Git descubra el remoto del clon desde un proyecto de prueba.
+        env["GIT_CEILING_DIRECTORIES"] = directory
+        if rust_agent:
+            # La referencia invoca ROOT/trama, incluso con PATH=/usr/bin.
+            # Probar el binario sin pasar por el compilador ni el lanzador del clon.
+            for name in ("panel", "tests", "docs"):
+                shutil.copytree(ROOT / name, home / name, ignore=shutil.ignore_patterns("__pycache__"))
+            (home / "trama").symlink_to(ROOT / "target/debug/trama")
+            env["PYTHONPATH"] = f"{home}:{home}/tests"
+
         def run(*cmd, **kwargs):
             return subprocess.check_output(cmd, cwd=home, env=env, text=True, **kwargs)
         run("git", "config", "--global", "user.name", "Referencia")
@@ -62,7 +73,10 @@ store.db.close()
 
 
 if __name__ == "__main__":
-    if sys.argv[1:]:
+    if sys.argv[1:] == ["--rust-agent"]:
+        with profile(rust_agent=True) as (_, run):
+            print(run(sys.executable, "-m", "unittest", "test_agent_control"))
+    elif sys.argv[1:]:
         with profile() as (_, run):
             print(run(sys.executable, "-m", "unittest", *sys.argv[1:]))
     else:

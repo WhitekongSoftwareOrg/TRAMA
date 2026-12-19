@@ -11,6 +11,7 @@ pub(super) enum Edge {
     Files,
     Diff,
     Progress,
+    Services,
 }
 impl Render for Edge {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -22,6 +23,7 @@ pub(super) struct Widths {
     pub files: f32,
     pub diff: f32,
     pub right: f32,
+    pub services: f32,
 }
 impl Default for Widths {
     fn default() -> Self {
@@ -30,10 +32,32 @@ impl Default for Widths {
             files: 252.,
             diff: 250.,
             right: 248.,
+            services: 384.,
         }
     }
 }
 impl Widths {
+    pub fn service_limit(w: f32) -> f32 {
+        (w - 540.).max(264.)
+    }
+    pub fn service_width(&self, w: f32) -> f32 {
+        if w < 820. {
+            w
+        } else {
+            self.services.clamp(264., Self::service_limit(w))
+        }
+    }
+    pub fn set(&mut self, key: &str, cols: u64) {
+        let n = cols as f32;
+        match key {
+            "services" => self.services = n * 12.,
+            "left" => self.left = n * 10.,
+            "right" => self.right = n * 10.,
+            "files" => self.files = n * 10.,
+            _ => (),
+        }
+    }
+
     pub fn fit(&mut self, w: f32) {
         if w < 760. {
             return;
@@ -104,6 +128,11 @@ impl Desks {
     }
     pub(super) fn restore(app: &mut Workspace) -> Self {
         let mut desks = Self::default();
+        for key in ["left", "right", "files", "services"] {
+            if let Some(cols) = app.profile.settings().get(key).and_then(|v| v.as_u64()) {
+                desks.widths.set(key, cols);
+            }
+        }
         let scopes = app
             .profile
             .settings()
@@ -149,11 +178,12 @@ impl Desktop {
         let id = match edge {
             Edge::Activity => "activity-edge",
             Edge::Progress => "progress-edge",
+            Edge::Services => "services-edge",
             Edge::Files => "files-edge",
             Edge::Diff => "diff-edge",
         };
         resize_handle(id, Axis::Horizontal)
-            .inside(if matches!(edge, Edge::Progress) {
+            .inside(if matches!(edge, Edge::Progress | Edge::Services) {
                 HandleEdge::Leading
             } else {
                 HandleEdge::Trailing
@@ -170,6 +200,14 @@ impl Desktop {
         let width = f32::from(w.viewport_size().width);
         let dims = &mut self.desk.widths;
         match e.drag(cx) {
+            Edge::Services => {
+                let cols = ((width - x) / 12.)
+                    .round()
+                    .clamp(22., (Widths::service_limit(width) / 12.).floor())
+                    as u64;
+                dims.set("services", cols);
+                self.service_drag = Some(cols);
+            }
             Edge::Activity => dims.left = x,
             Edge::Files => dims.files = x - dims.left,
             Edge::Diff => return, // Measured inside the diff pane.

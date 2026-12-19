@@ -221,6 +221,7 @@ fn across_pages() {
 pub struct Progress {
     pub lines: Vec<String>,
     pub links: Vec<(usize, usize)>,
+    checked: Vec<bool>,
     pub selected: usize,
     key: std::path::PathBuf,
 }
@@ -241,6 +242,7 @@ impl Progress {
         }
         self.lines.clear();
         self.links.clear();
+        self.checked.clear();
         let (done, total) = e.tasks();
         let mut tasks = vec![];
         if let Some(doc) = e.documents.iter().find(|d| d.path.ends_with("tasks.md")) {
@@ -249,6 +251,7 @@ impl Progress {
             for event in Parser::new_ext(&doc.text, Options::ENABLE_TASKLISTS) {
                 match event {
                     Event::TaskListMarker(ok) => {
+                        self.checked.push(ok);
                         tasks.push(if ok { "✓  " } else { "○  " }.to_owned());
                         collecting = true
                     }
@@ -358,6 +361,10 @@ impl Progress {
             .selected
             .saturating_add_signed(d)
             .min(self.lines.len().saturating_sub(1))
+    }
+    pub fn select_task(&mut self, index: usize) -> Option<bool> {
+        self.selected = self.links.get(index)?.1;
+        self.checked.get(index).copied()
     }
     pub fn jump(&mut self) {
         for &(a, b) in &self.links {

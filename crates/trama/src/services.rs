@@ -102,12 +102,72 @@ enum Target {
     Process(Owner, Vec<Endpoint>),
     Container(Engine, Container),
 }
-struct Request {
+pub(crate) struct Request {
     key: Key,
     target: Target,
     listener: Option<Listener>,
 }
 impl Request {
+    pub(crate) fn resolve(service: &str) -> Option<Self> {
+        let snapshot = Snapshot::read();
+        let key = if let Some(id) = service.strip_prefix("docker:") {
+            Key::Container(id.to_owned())
+        } else {
+            Key::Port(
+                snapshot
+                    .ports
+                    .as_ref()?
+                    .keys()
+                    .find(|ep| ep.to_string() == service)?
+                    .clone(),
+            )
+        };
+        Some(Self {
+            target: snapshot.target(&key)?,
+            listener: snapshot.listener(&key),
+            key,
+        })
+    }
+    pub(crate) fn description(&self, en: bool) -> String {
+        let (label, scope) = match &self.target {
+            Target::Process(o, ports) => {
+                let warning = if en {
+                    "Stopping the entire process may close these ports"
+                } else {
+                    "Se detendrá el proceso completo y podrían cerrarse estos puertos"
+                };
+                (format!("{} · PID {}\n{warning}", o.name, o.pid), ports)
+            }
+            Target::Container(_, c) => (
+                format!(
+                    "Docker · {} · {} {}",
+                    c.name,
+                    c.id,
+                    if c.remove {
+                        if en {
+                            "Will be removed automatically on exit"
+                        } else {
+                            "Se eliminará automáticamente al salir"
+                        }
+                    } else {
+                        ""
+                    }
+                ),
+                &c.published,
+            ),
+        };
+        let ports = scope
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("{label}\n{ports}")
+    }
+
+    pub(crate) fn stop(self) -> bool {
+        self.execute(false).2
+    }
+
     fn send(&self) -> Result<()> {
         let fd = if let Target::Process(o, _) = &self.target {
             Some(pidfd_open(
@@ -152,7 +212,7 @@ impl Request {
             }),
         }
     }
-    fn execute(self, en: bool) -> (Snapshot, String) {
+    fn execute(self, en: bool) -> (Snapshot, String, bool) {
         if let Err(e) = self.send() {
             let message = match (e.to_string().as_str(), en) {
                 ("changed", true) => "Target or ports changed. Select again.",
@@ -162,7 +222,7 @@ impl Request {
                 (_, true) => "Stop failed or could not be verified.",
                 (_, false) => "Falló la parada o no se pudo verificar.",
             };
-            return (Snapshot::read(), message.into());
+            return (Snapshot::read(), message.into(), false);
         }
         let end = Instant::now() + Duration::from_secs(2);
         loop {
@@ -177,6 +237,7 @@ impl Request {
                         (_, false) => "Contenedor detenido",
                     }
                     .into(),
+                    true,
                 );
             }
             if Instant::now() >= end {
@@ -188,12 +249,20 @@ impl Request {
                         "Sigue ocupado o sin verificar"
                     }
                     .into(),
+                    false,
                 );
             }
             thread::sleep(Duration::from_millis(150))
         }
     }
 }
+pub struct ServiceRow {
+    pub docker: bool,
+    pub title: String,
+    pub details: String,
+    pub action: &'static str,
+}
+
 #[derive(Default)]
 pub struct Panel {
     snapshot: Snapshot,
@@ -269,10 +338,19 @@ impl Panel {
         keys
     }
     pub fn rows(&self) -> Vec<String> {
+        self.entries()
+            .into_iter()
+            .map(|r| {
+                let prefix = if r.docker { "Docker · " } else { "" };
+                format!("{prefix}{}   {}    ·    {}", r.title, r.details, r.action)
+            })
+            .collect()
+    }
+    pub fn entries(&self) -> Vec<ServiceRow> {
         self.keys()
             .iter()
             .map(|key| {
-                let label = match key {
+                let (title, details) = match key {
                     Key::Port(ep) => {
                         let row = self.snapshot.listener(key).unwrap();
                         let owners = row
@@ -287,7 +365,7 @@ impl Panel {
                             })
                             .collect::<Vec<_>>()
                             .join(", ");
-                        format!("{ep}   {owners}")
+                        (ep.to_string(), owners)
                     }
                     Key::Container(id) => {
                         let (c, state) = self
@@ -299,7 +377,10 @@ impl Panel {
                             .iter()
                             .find(|(c, _)| &c.id == id)
                             .unwrap();
-                        format!("Docker · {}  {}  {state}  {}", c.name, c.image, c.mapping)
+                        (
+                            c.name.clone(),
+                            format!("{}  {state}  {}", c.image, c.mapping),
+                        )
                     }
                 };
                 let action = match self.snapshot.target(key) {
@@ -307,38 +388,20 @@ impl Panel {
                     Some(Target::Process(..)) => self.tr("Liberar puerto", "Release port"),
                     None => self.tr("Responsable no verificable", "Unverified owner"),
                 };
-                format!("{label}    ·    {action}")
+                ServiceRow {
+                    docker: matches!(key, Key::Container(_)),
+                    title,
+                    details,
+                    action,
+                }
             })
             .collect()
     }
     pub fn prompt(&self) -> Option<String> {
         let r = self.request.as_ref()?;
-        let (label, scope) = match &r.target {
-            Target::Process(o, ports) => (format!("{} · PID {}", o.name, o.pid), ports),
-            Target::Container(_, c) => (
-                format!(
-                    "Docker · {} · {} {}",
-                    c.name,
-                    c.id,
-                    if c.remove {
-                        self.tr(
-                            "Se eliminará automáticamente al salir",
-                            "Will be removed automatically on exit",
-                        )
-                    } else {
-                        ""
-                    }
-                ),
-                &c.published,
-            ),
-        };
         Some(format!(
-            "{label}\n{}\n{}",
-            scope
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(", "),
+            "{}\n{}",
+            r.description(self.en),
             self.tr(
                 "Ctrl+S Detener    Esc Cancelar",
                 "Ctrl+S Stop    Esc Cancel"
@@ -358,7 +421,10 @@ impl Panel {
                 "confirm" => {
                     let req = self.request.take().unwrap();
                     let en = self.en;
-                    self.pending = Some(thread::spawn(move || req.execute(en)))
+                    self.pending = Some(thread::spawn(move || {
+                        let (snapshot, message, _) = req.execute(en);
+                        (snapshot, message)
+                    }))
                 }
                 _ => (),
             }
@@ -395,5 +461,114 @@ impl Panel {
             _ => (),
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn endpoint(port: u16) -> Endpoint {
+        Endpoint(port, "TCP".into(), "127.0.0.1".into())
+    }
+
+    #[test]
+    fn filter_keeps_docker_visible_in_both_languages() {
+        for en in [false, true] {
+            let mut panel = Panel {
+                en,
+                ..Panel::default()
+            };
+            panel.snapshot.ports = Some(
+                [22, 3000, 5173]
+                    .into_iter()
+                    .map(|n| (endpoint(n), Listener::default()))
+                    .collect(),
+            );
+            let container = Container {
+                id: "a".repeat(64),
+                name: "worker".into(),
+                image: "demo".into(),
+                mapping: String::new(),
+                started: "today".into(),
+                remove: false,
+                published: vec![],
+            };
+            panel.snapshot.docker = Some(Docker {
+                engine: None,
+                rows: vec![(container, "Up".into())],
+            });
+            for all in [false, true, false] {
+                assert_eq!(panel.all, all);
+                let rows = panel.entries();
+                let ports = rows
+                    .iter()
+                    .filter(|r| !r.docker)
+                    .map(|r| r.title.clone())
+                    .collect::<Vec<_>>();
+                let expected = if all {
+                    vec![22, 3000, 5173]
+                } else {
+                    vec![3000, 5173]
+                };
+                assert_eq!(
+                    ports,
+                    expected
+                        .into_iter()
+                        .map(|n| endpoint(n).to_string())
+                        .collect::<Vec<_>>()
+                );
+                let last = rows.last().unwrap();
+                assert!(last.docker);
+                assert_eq!(last.title, "worker");
+                assert!(last.details.contains("demo"));
+                assert!(!panel.key("tab"));
+            }
+        }
+    }
+
+    #[test]
+    fn confirmation_includes_hidden_ports_without_docker() {
+        for en in [false, true] {
+            let mut panel = Panel {
+                en,
+                ..Panel::default()
+            };
+            let listener = Listener {
+                owners: vec![Owner {
+                    name: "test-server".into(),
+                    pid: 42,
+                    start: Some(1),
+                }],
+                unknown: false,
+            };
+            panel.snapshot.ports = Some(Ports::from([
+                (endpoint(3000), listener.clone()),
+                (endpoint(62000), listener),
+            ]));
+            assert_eq!(panel.entries().len(), 1);
+            assert!(panel.info().contains(if en {
+                "Docker unavailable"
+            } else {
+                "Docker no disponible"
+            }));
+            panel.key("enter");
+            let prompt = panel.prompt().unwrap();
+            for label in [
+                "test-server · PID 42",
+                "127.0.0.1:3000 TCP",
+                "127.0.0.1:62000 TCP",
+                if en {
+                    "entire process"
+                } else {
+                    "proceso completo"
+                },
+            ] {
+                assert!(prompt.contains(label), "{prompt}");
+            }
+            assert!(!panel.key("escape"));
+            assert!(panel.prompt().is_none());
+            assert!(panel.pending.is_none());
+        }
     }
 }

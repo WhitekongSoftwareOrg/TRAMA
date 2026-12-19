@@ -26,3 +26,5 @@ echo '{"key":"progreso-17","at":"2030-05-04T17:00:00+02:00","action":"section.op
 "$TRAMA_CLI" agent schedule show ID
 "$TRAMA_CLI" agent schedule cancel ID
 ```
+
+En una sesión libre vinculada, si aparece en el catálogo, puedes solicitar una parada con `services.request_stop`. Usa un único campo `service` con la escucha exacta (por ejemplo `127.0.0.1:3000 TCP`) o `docker:` seguido del identificador completo del contenedor. Consulta el estado con el mismo ID. Solo la persona puede decidir localmente. La solicitud no se puede programar.

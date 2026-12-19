@@ -4,12 +4,12 @@ use std::collections::HashSet;
 #[derive(Clone, Default, PartialEq)]
 pub struct Record {
     pub(crate) tool: String,
-    pub(super) id: String,
+    pub(crate) id: String,
     pub(super) title: String,
     pub(super) folder: PathBuf,
     pub(super) file: Option<PathBuf>,
     pub(super) time: i64,
-    pub(super) live: Option<String>,
+    pub(crate) live: Option<String>,
     pub(super) project: PathBuf,
     pub(super) key: String,
     pub(super) mode: String,
@@ -317,7 +317,7 @@ pub struct History {
     items: Vec<Record>,
     pub query: String,
     pub index: usize,
-    tool: usize,
+    pub(crate) tool: usize,
     pub error: String,
     pending: Option<std::sync::mpsc::Receiver<Vec<Record>>>,
 }

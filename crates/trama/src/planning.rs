@@ -117,13 +117,37 @@ impl Plan {
         profile: &mut Profile,
         text: &str,
     ) -> Result<(Shell, std::path::PathBuf)> {
+        if text.trim().is_empty() && (!self.issue || self.files.is_empty()) {
+            return Err(p.tr("Describe el cambio", "Describe the change").into());
+        }
+        self.launch(p, profile, text)
+    }
+
+    pub fn create_from_agent(
+        &self,
+        p: &Project,
+        profile: &mut Profile,
+        text: &str,
+    ) -> Result<(Shell, std::path::PathBuf)> {
+        if self.issue
+            || !self.origin.is_empty()
+            || (text.trim().is_empty() && self.files.is_empty())
+        {
+            return Err("plan.create".into());
+        }
+        self.launch(p, profile, text)
+    }
+
+    fn launch(
+        &self,
+        p: &Project,
+        profile: &mut Profile,
+        text: &str,
+    ) -> Result<(Shell, std::path::PathBuf)> {
         if self.root != p.path
             || (!self.origin.is_empty() && Self::new(p, true, self.tool)?.origin != self.origin)
         {
             return Err("OpenSpec · selection".into());
-        }
-        if text.trim().is_empty() && (!self.issue || self.files.is_empty()) {
-            return Err(p.tr("Describe el cambio", "Describe the change").into());
         }
         crate::clients::ensure(self.tool, self.en)?;
         let inputs = inputs::prepare(&profile.home, text, &self.files, self.en)?;
