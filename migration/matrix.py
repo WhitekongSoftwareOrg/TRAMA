@@ -10,7 +10,7 @@ import subprocess
 from panel.agent_protocol import ACTIONS, LOCAL_ONLY
 
 MIGRATION = "migrar-trama-a-escritorio-rust"
-ACTIVE = ("ocultar-archivados-en-cambios", "conexiones-remotas-tailscale")
+# Los dos cambios de referencia ya están archivados en el catálogo vigente.
 VIEWS = ("escritorio",)
 
 
@@ -29,10 +29,10 @@ def inventory():
         for req in requirements:
             baseline[cap, req["name"]] = req
     counts = len(specs), sum(len(req["scenarios"]) for req in baseline.values())
-    if counts != (23, 444):
-        raise ValueError(f"Revisar la referencia de 23 capacidades y 444 escenarios: {counts}")
+    if counts != (24, 492):
+        raise ValueError(f"Revisar la referencia de 24 capacidades y 492 escenarios: {counts}")
     changes = {}
-    for change in (MIGRATION, *ACTIVE):
+    for change in (MIGRATION,):
         for delta in openspec("show", change, "--type", "change")["deltas"]:
             req = delta["requirement"]
             key = delta["spec"], req["name"]

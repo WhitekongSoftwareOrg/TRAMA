@@ -1,6 +1,6 @@
 # Comprobación de la migración
 
-En la revisión de paridad de Inicio (tarea 3.4), comprueba la rotación de paisajes cada diez segundos solo en terminal. En GPUI observa la banda de Möbius durante dos ciclos y más de veinte segundos sin red, abre un proyecto y vuelve con F1. El escritorio añade búsqueda de sesiones en el panel y conserva el diálogo F3 independiente.
+En la revisión de paridad de Inicio (tarea 3.4), comprueba la rotación de paisajes cada diez segundos en terminal y en GPUI al activar explícitamente los paisajes. En GPUI observa la banda de Möbius durante dos ciclos y más de veinte segundos sin red, abre un proyecto y vuelve con F1. El escritorio añade búsqueda de sesiones en el panel y conserva el diálogo F3 independiente.
 
 Desde la raíz, con OpenSpec en PATH, uv, Git y tmux disponibles, ejecuta
 
@@ -12,15 +12,15 @@ mkdir -p target
 .venv/bin/python -m migration.reference > target/reference.json
 ```
 
-La matriz parte del catálogo de 23 capacidades y 444 escenarios. Cada clave identifica contenido, idioma y vista. Se verifica la ventana GPUI en español e inglés, incluida la shell integrada y la web local, y se comprueba la CLI sin ventana. Ratatui queda disponible como opción heredada sin duplicar la matriz. Conserva el texto anterior junto al esperado tras los deltas de instalación. También incluye los recorridos del manual, los métodos de prueba y las entradas de automatización. Para cada caso registra el identificador de prueba en `test`, el resultado en `result` y la evidencia en `evidence`. Ejecuta `.venv/bin/python -m migration.matrix --check target/matrix.json` para detectar filas omitidas o sin acreditar. Solo se acepta el resultado `ok`. El inventario inicial queda pendiente.
+La matriz parte del catálogo de 24 capacidades y 492 escenarios. Cada clave identifica contenido, idioma y vista. Se verifica la ventana GPUI en español e inglés, incluida la shell integrada y la web local, y se comprueba la CLI sin ventana. Ratatui queda disponible como opción heredada sin duplicar la matriz. Conserva el texto anterior junto al esperado tras los deltas de instalación. También incluye los recorridos del manual, los métodos de prueba y las entradas de automatización. Para cada caso registra el identificador de prueba en `test`, el resultado en `result` y la evidencia en `evidence`. Ejecuta `.venv/bin/python -m migration.matrix --check target/matrix.json` para detectar filas omitidas o sin acreditar. Solo se acepta el resultado `ok`. El inventario inicial queda pendiente.
 
 La referencia ejecuta dos veces la versión Python con entornos independientes bajo la copia de trabajo. Cada proceso recibe exclusivamente las variables definidas por el ensayo. Se aíslan HOME, XDG_DATA_HOME, directorio temporal, servidor tmux y configuración Git. Los dos repositorios se inicializan sin commits. Los proveedores ficticios devuelven sus argumentos. Se normalizan las rutas y se compara el contenido de la guía sin el identificador aleatorio de la respuesta. El ensayo falla ante cualquier diferencia.
 
 ## Cambios que siguen abiertos
 
-Las filas de `ocultar-archivados-en-cambios` comprueban que Todas conserva el historial, mientras Cambios y sus subpestañas excluyen los archivados incluso con búsqueda, mapa y cierre de la última propuesta. El manual anterior incluye archivados en Cambios. Conservamos ambas expectativas separadas hasta la integración.
+Las filas vigentes procedentes de `ocultar-archivados-en-cambios` comprueban que Todas conserva el historial, mientras Cambios y sus subpestañas excluyen los archivados incluso con búsqueda, mapa y cierre de la última propuesta. El manual anterior incluye archivados en Cambios. Conservamos ambas expectativas separadas hasta la integración.
 
-Las filas de `conexiones-remotas-tailscale` requieren una ruta privada, invitaciones de un uso durante cinco minutos, aislamiento por instancia y ausencia de acceso remoto a datos y acciones. La desconexión invalida los códigos sin terminar tmux. Los dobles comprueban el protocolo y la interfaz. Las pruebas reales de tailnet siguen en el plan de ese cambio.
+Las filas vigentes procedentes de `conexiones-remotas-tailscale` requieren una ruta privada, invitaciones de un uso durante cinco minutos, aislamiento por instancia y ausencia de acceso remoto a datos y acciones. La desconexión invalida los códigos sin terminar tmux. Los dobles comprueban el protocolo y la interfaz. Las pruebas reales de tailnet siguen en el plan de ese cambio.
 
 ```sh
 .venv/bin/python -m migration.reference test_connections test_trama.InterfaceTests.test_archives_excluded_from_all_change_filters test_trama.InterfaceTests.test_last_change_archived

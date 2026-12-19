@@ -269,7 +269,7 @@ def project_routes(rows):
         })
     check_routes(rows, "catalog_route", {
         ("catalogo-openspec", "Buscar en la lista de especificaciones", "Cambio del filtro con una consulta activa"),
-    }, source="ocultar-archivados-en-cambios")
+    })
     check_routes(rows, "history_route", {
         ("catalogo-openspec", "Representar ramas y especificaciones en el historial", "Consulta sin efectos sobre Git"),
     })

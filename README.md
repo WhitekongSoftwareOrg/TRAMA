@@ -18,7 +18,7 @@
   <a href="openspec/README.md">OpenSpec de Trama</a>
 </p>
 
-**Trama 1.0.18** abre una ventana nativa de Linux con Rust y GPUI Kit. Tras instalarla, busca **Trama** en el menú de aplicaciones. El botón **Atajos** reúne las combinaciones de teclado. La [nota de versión](migration/1.0.18.md) explica cómo seleccionar texto, abrir enlaces y desplazarse por las terminales de los agentes. La comprobación de paridad sigue abierta.
+**Trama 1.0.19** abre una ventana nativa de Linux con Rust y GPUI Kit. Tras instalarla, busca **Trama** en el menú de aplicaciones. El botón **Atajos** reúne las combinaciones de teclado. La [nota de versión](migration/1.0.19.md) describe el panel de Servicios (F12) y los controles de agentes. La comprobación de paridad sigue abierta.
 
 ![Trama con la propuesta de reserva de butacas, su rama Git y tres de cinco tareas completadas](docs/especificacion.png)
 

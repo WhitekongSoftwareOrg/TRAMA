@@ -1903,7 +1903,8 @@ while True:
                 break
             time.sleep(.04)
         self.assertEqual(clip.stdout, "Review ABC")
-        xdo("key","Escape")
+        # La ventana de incidencia protege el borrador frente a Escape.
+        xdo("mousemove","--window",win,"715","632","click","1")
         title("Brisa — Trama")
         docs=allow("documents.list",tab=project)["data"]
         doc=docs[0]
@@ -2046,7 +2047,7 @@ while True:
         # Dejar solo la sesión inicial para comprobar su revocación tras reiniciar.
         import hashlib
         server = "trama-" + hashlib.sha256(os.fsencode(profile)).hexdigest()[:12]
-        subprocess.run(["tmux", "-L", server, "kill-session", "-t", "="+created["data"]["session"]],
+        subprocess.run([t.command, "--mux-ctl", server, "kill-session", created["data"]["session"]],
                        env=t.env, check=True)
         child,xdo,win,title=t.desktop()
         self.assertFalse(os.path.exists(link))

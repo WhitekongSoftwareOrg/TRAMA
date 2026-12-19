@@ -5,7 +5,7 @@ from migration.matrix import gaps, matrix
 class Coverage(unittest.TestCase):
     def test_missing_case(self):
         rows = matrix()
-        self.assertEqual(sum(r["source"] == "vigente" for r in rows.values()), 444 * 2)
+        self.assertEqual(sum(r["source"] == "vigente" for r in rows.values()), 492 * 2)
         self.assertEqual({r["view"] for r in rows.values()}, {"escritorio", "cli"})
         for view in ("escritorio", "cli"):
             keys = {lang: {(r["source"], tuple(r["key"])) for r in rows.values()

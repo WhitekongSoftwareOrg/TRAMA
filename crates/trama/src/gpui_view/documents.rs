@@ -84,6 +84,7 @@ impl Desktop {
         })
         .detach();
         input.update(cx, |field, cx| field.focus(w, cx));
+        w.set_window_title(self.workspace.tr("Avisos", "Alerts"));
         self.dialog = Some(Dialog::Alerts(input, ScrollHandle::new()));
         cx.notify()
     }
@@ -383,9 +384,14 @@ impl Desktop {
                 match k {
                     "escape" => {
                         self.dialog = None;
-                        if self.current.is_some() {
+                        if let Some(i) = self.current {
+                            w.set_window_title(&format!(
+                                "{} — Trama",
+                                self.workspace.tabs[i].borrow().label()
+                            ));
                             self.focus.focus(w, cx)
                         } else {
+                            w.set_window_title("Trama");
                             self.input.update(cx, |field, cx| field.focus(w, cx));
                         }
                     }
