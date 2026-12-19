@@ -230,7 +230,9 @@ impl Segment<'_> {
             move |bounds, _, window, _| {
                 // La ordenación es la del catálogo. Cada fila representa una rama, no un commit.
                 let y = f32::from(bounds.size.height) / 2.;
-                let span = (y - 8.).max(0.);
+                // La rama nace abajo y se fusiona arriba, independientemente del orden de la lista.
+                let fork_y = (y - 8.).max(0.);
+                let merge_y = -fork_y;
                 let top = -y;
                 let bottom = y;
                 let p = |x, dy| bounds.origin + point(px(x), px(y + dy));
@@ -269,7 +271,14 @@ impl Segment<'_> {
                         }
                         Track::Child(down) => {
                             path.move_to(p(x, if down { bottom } else { top }));
-                            path.line_to(p(x, if !down && merged_origin { span } else { -span }));
+                            path.line_to(p(
+                                x,
+                                if down && merged_origin {
+                                    merge_y
+                                } else {
+                                    fork_y
+                                },
+                            ));
                         }
                     }
                     stroke(path, lines.colors[lane]);
@@ -278,12 +287,12 @@ impl Segment<'_> {
                     && let Some((x, color)) = origin
                 {
                     let mut path = PathBuilder::stroke(px(2.));
-                    path.move_to(p(x - 3., -span + 4.));
-                    path.line_to(p(x, -span));
-                    path.line_to(p(x + 3., -span + 4.));
+                    path.move_to(p(x - 3., fork_y + 4.));
+                    path.line_to(p(x, fork_y));
+                    path.line_to(p(x + 3., fork_y + 4.));
                     if merged_origin {
-                        path.move_to(p(x, -span));
-                        path.line_to(p(x, span));
+                        path.move_to(p(x, fork_y));
+                        path.line_to(p(x, merge_y));
                     }
                     stroke(path, color);
                 }
@@ -292,34 +301,34 @@ impl Segment<'_> {
                     return;
                 };
                 // Reservar un tramo recto junto al nodo para distinguir salida y retorno.
-                let bend = span.min(18.);
+                let bend = fork_y.min(18.);
                 let mut path = PathBuilder::stroke(px(2.3));
                 if let Some((x, _)) = origin {
-                    path.move_to(p(x, -span));
+                    path.move_to(p(x, fork_y));
                     path.cubic_bezier_to(
-                        p(DOT, -span + bend),
-                        p(x, -span + bend * 0.55),
-                        p(DOT, -span + bend * 0.45),
+                        p(DOT, fork_y - bend),
+                        p(x, fork_y - bend * 0.55),
+                        p(DOT, fork_y - bend * 0.45),
                     );
                 } else {
-                    path.move_to(p(DOT, -10.));
+                    path.move_to(p(DOT, 10.));
                 }
                 path.line_to(p(DOT, 0.));
                 if let Some((x, _)) = destination {
-                    path.line_to(p(DOT, span - bend));
+                    path.line_to(p(DOT, merge_y + bend));
                     path.cubic_bezier_to(
-                        p(x, span),
-                        p(DOT, span - bend * 0.45),
-                        p(x, span - bend * 0.55),
+                        p(x, merge_y),
+                        p(DOT, merge_y + bend * 0.45),
+                        p(x, merge_y + bend * 0.55),
                     );
                 }
                 stroke(path, lines.color);
                 if let Some((x, color)) = origin {
-                    window.paint_quad(node(x, -span, 3., color));
+                    window.paint_quad(node(x, fork_y, 3., color));
                 }
                 if let Some((x, color)) = destination {
-                    window.paint_quad(node(x, span, 5., color));
-                    window.paint_quad(node(x, span, 2.3, super::PANEL));
+                    window.paint_quad(node(x, merge_y, 5., color));
+                    window.paint_quad(node(x, merge_y, 2.3, super::PANEL));
                 }
                 window.paint_quad(node(DOT, 0., 5., lines.color));
                 if destination.is_none() {

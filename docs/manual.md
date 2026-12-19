@@ -208,7 +208,7 @@ Pulsa el icono de los dos cuadrados para copiar el nombre de una especificación
 
 ![Actividad en un proyecto de ejemplo con precios integrada en entradas, entradas integrada en main y el agente trabajando en pagos](actividad.png)
 
-La línea azul representa la base seleccionada. Sigue la curva de color hasta el círculo de cada rama. Un círculo hueco indica que sigue abierta. Si hay un punto en el centro, Trama aún no ha podido verificar la integración. Cuando la rama se integra, el círculo se rellena y la curva vuelve a un anillo del color del destino. En la captura, la curva turquesa de **precios** vuelve a la línea naranja de **entradas**. La curva de **entradas** vuelve a la línea azul de **main**. Pasa el ratón por el gráfico para consultar los nombres y el estado.
+La línea azul representa la base seleccionada. Lee cada rama de abajo hacia arriba. La curva sale del punto inferior, pasa por el círculo de la especificación y, si hay una fusión, vuelve al destino por arriba. Un círculo hueco indica que sigue abierta. Si hay un punto en el centro, Trama aún no ha podido verificar la integración. Cuando la rama se integra, el círculo se rellena y la curva vuelve a un anillo del color del destino. En la captura, la curva turquesa de **precios** vuelve a la línea naranja de **entradas**. La curva de **entradas** vuelve a la línea azul de **main**. Pasa el ratón por el gráfico para consultar los nombres y el estado.
 
 ### Identificar a los agentes
 
