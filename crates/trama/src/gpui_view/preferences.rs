@@ -13,12 +13,18 @@ pub(super) struct Landscape {
 }
 impl Landscape {
     pub fn new() -> Option<Self> {
-        let scene = Scene::first().ok()?;
-        Some(Self {
+        Some(Self::from_scene(Scene::first().ok()?))
+    }
+    pub fn from_scene(scene: Scene) -> Self {
+        Self {
             image: scene.image(),
             scene,
             start: Instant::now(),
-        })
+        }
+    }
+    pub fn replace(&mut self, scene: Scene, cx: &mut App) {
+        let old = std::mem::replace(self, Self::from_scene(scene));
+        cx.drop_image(old.image, None);
     }
     pub fn tick(&mut self, cx: &mut App) -> bool {
         if self.start.elapsed() < Duration::from_secs(10) {

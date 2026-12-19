@@ -195,15 +195,22 @@ impl Forge {
         }
         Err("PR · pagination".into())
     }
-    pub fn create(&self, source: &str, base: &str, title: &str) -> Result<Review> {
+    pub fn create(&self, source: &str, base: &str, title: &str, body: &str) -> Result<Review> {
         if let Some(r) = self.find(source)? {
             return Ok(r);
         }
-        let fields = if self.cli == "gh" {
+        let mut fields = if self.cli == "gh" {
             json!({"head":source,"base":base,"title":title})
         } else {
             json!({"source_branch":source,"target_branch":base,"title":title})
         };
+        if !body.is_empty() {
+            fields[if self.cli == "gh" {
+                "body"
+            } else {
+                "description"
+            }] = json!(body);
+        }
         let row = self.api(&self.endpoint(), Some(fields))?;
         self.parse_row(&row, source)?
             .filter(|r| r.target == base && r.state == "open")

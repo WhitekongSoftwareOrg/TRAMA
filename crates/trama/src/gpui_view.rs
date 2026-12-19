@@ -1,4 +1,5 @@
 //! Ventana en evaluación. Comparte proyectos, catálogo, perfil y sesiones con Ratatui.
+mod agent_ui;
 mod catalog;
 mod icons;
 mod shortcuts;
@@ -97,6 +98,9 @@ struct Desktop {
     activity: std::cell::RefCell<crate::activity::Map>,
     alerts: crate::sessions::alerts::Alerts,
     services: crate::services::Panel,
+    right_scroll: ScrollHandle,
+    service_scroll: ScrollHandle,
+    service_drag: Option<u64>,
     conversations: crate::sessions::History,
     dialog: Option<documents::Dialog>,
     free_focus: Option<FocusHandle>,
@@ -184,7 +188,11 @@ impl Desktop {
                         }
                         if let Some(c) = &mut this.control {
                             use documents::Dialog;
+                            c.desktop = true;
                             c.sections.clear();
+                            if this.desk.items.values().any(|d| d.has_drafts(cx)) {
+                                c.sections.push("unsaved")
+                            }
                             if this.terminal.is_some() {
                                 c.sections.push("terminal")
                             }
@@ -203,10 +211,19 @@ impl Desktop {
                                     Dialog::Free(_) => "free",
                                     Dialog::Diff(_) => "diff",
                                     Dialog::Git { .. } => "git",
+                                    Dialog::Publication(_) => "publication",
                                     Dialog::Plan { .. } => "plan",
                                     _ => "dialog",
                                 })
                             }
+                            c.plan_files = match &this.dialog {
+                                Some(Dialog::Plan {
+                                    form, path: None, ..
+                                }) if this.shortcuts.is_none() && this.web_request.is_none() => {
+                                    Some(form.files.len())
+                                }
+                                _ => None,
+                            };
                             c.all_ports = this.services.all;
                             changed |= c.tick(
                                 &mut this.workspace,
@@ -270,6 +287,9 @@ impl Desktop {
             activity: Default::default(),
             alerts: Default::default(),
             services: Default::default(),
+            right_scroll: ScrollHandle::new(),
+            service_scroll: ScrollHandle::new(),
+            service_drag: None,
             conversations,
             dialog: None,
             free_focus: None,
@@ -1174,6 +1194,7 @@ impl Desktop {
             progress.update(&project);
             let mut steps = col()
                 .id(("steps", c.selected))
+                .track_scroll(&self.right_scroll)
                 .flex_1()
                 .min_h_0()
                 .overflow_y_scroll()
@@ -1337,6 +1358,20 @@ impl Render for Desktop {
                         ),
                 );
         }
+        if let Some(request) = self
+            .control
+            .as_mut()
+            .and_then(|c| c.take_ui(&self.workspace, self.current))
+        {
+            let data = match request.action() {
+                Some((action, args)) => self.agent_ui(action, args, window, cx),
+                None => Err("changed"),
+            };
+            let review = self.publication_ready();
+            if let Some(control) = &mut self.control {
+                control.finish_ui(&mut self.workspace, request, data, review);
+            }
+        }
         if let Some(c) = &mut self.control {
             if let Some(text) = &c.panel {
                 return col()
@@ -1393,7 +1428,8 @@ impl Render for Desktop {
             use gpui_kit::component::input::TextareaState;
             let effect = c.effect.take();
             if let Some(
-                Effect::Editor(i, _)
+                Effect::Progress(i, _)
+                | Effect::Editor(i, _)
                 | Effect::Plan(i, _)
                 | Effect::Services(i, _)
                 | Effect::Diff(i, _),
@@ -1403,6 +1439,50 @@ impl Render for Desktop {
                 self.switch(Some(*i), window, cx);
             }
             match effect {
+                Some(Effect::Resize(key, cols)) => {
+                    self.desk.widths.set(&key, cols);
+                }
+                Some(Effect::EditPlan(edit)) => {
+                    if let Some(documents::Dialog::Plan { form, field, .. }) = &mut self.dialog {
+                        if let Some(text) = edit.apply(form) {
+                            field.update(cx, |f, cx| f.set_value(text, window, cx));
+                        }
+                        field.update(cx, |f, cx| f.focus(window, cx));
+                    }
+                }
+                Some(Effect::Created(i, shell, label)) => {
+                    self.switch(Some(i), window, cx);
+                    self.prepare(i, window, cx);
+                    match pty::Panel::attach(&shell) {
+                        Ok(panel) => {
+                            self.bottom = false;
+                            self.desk
+                                .record(&self.workspace.tabs[i].borrow(), label, shell);
+                            self.terminal = Some(panel);
+                        }
+                        Err(e) => self.notice = e.to_string(),
+                    }
+                }
+                Some(Effect::Background(scene)) => {
+                    if let Some(view) = &mut self.landscape {
+                        view.replace(scene, cx);
+                    } else {
+                        self.landscape = Some(preferences::Landscape::from_scene(scene));
+                    }
+                }
+                Some(Effect::Quit) => {
+                    if !self.pending(None, window, cx) {
+                        self.terminal = None;
+                        window.remove_window();
+                    }
+                }
+                Some(Effect::Progress(i, view)) => {
+                    let mut project = self.workspace.tabs[i].borrow_mut();
+                    project.monitor.tree_visible = true;
+                    window.set_window_title(project.tr("Progreso", "Progress"));
+                    self.dialog = Some(documents::Dialog::Progress(view));
+                    self.focus.focus(window, cx);
+                }
                 Some(Effect::Connections) => {
                     self.connections_view(window, cx);
                     self.connections.generate()
@@ -1427,7 +1507,8 @@ impl Render for Desktop {
                         asking: false,
                     })
                 }
-                Some(Effect::Plan(_, form)) => {
+                Some(Effect::Plan(i, form)) => {
+                    self.prepare(i, window, cx);
                     let field = documents::markdown(window, cx);
                     field.update(cx, |field, cx| field.focus(window, cx));
                     window.set_window_title(form.title());
@@ -1475,6 +1556,7 @@ impl Render for Desktop {
             && !matches!(
                 d,
                 documents::Dialog::Plan { .. }
+                    | documents::Dialog::Services
                     | documents::Dialog::Free(_)
                     | documents::Dialog::Connections
             )
@@ -1563,6 +1645,54 @@ impl Render for Desktop {
         self.desk
             .widths
             .fit(f32::from(window.viewport_size().width));
+        let viewport = f32::from(window.viewport_size().width);
+        let services_open = matches!(self.dialog, Some(documents::Dialog::Services));
+        if let Some(c) = &mut self.control {
+            c.widths.clear();
+            let dims = &self.desk.widths;
+            if services_open && viewport >= 820. && self.services.prompt().is_none() {
+                c.widths.insert(
+                    "services",
+                    (
+                        22,
+                        (tabs::Widths::service_limit(viewport) / 12.) as u64,
+                        (dims.service_width(viewport) / 12.).round() as u64,
+                    ),
+                );
+            } else if let Some(i) = project
+                && self.dialog.is_none()
+                && viewport >= 760.
+            {
+                c.widths.insert(
+                    "left",
+                    (
+                        28,
+                        ((viewport - 515.) / 10.).max(28.) as u64,
+                        (dims.left / 10.).round() as u64,
+                    ),
+                );
+                if self.workspace.tabs[i].borrow().files.visible {
+                    c.widths.insert(
+                        "files",
+                        (
+                            20,
+                            ((viewport - dims.left - 290.) / 10.).max(20.) as u64,
+                            (dims.files / 10.).round() as u64,
+                        ),
+                    );
+                }
+                if viewport - dims.left >= 500. {
+                    c.widths.insert(
+                        "right",
+                        (
+                            18,
+                            ((viewport - dims.left - 321.) / 10.).max(18.) as u64,
+                            (dims.right / 10.).round() as u64,
+                        ),
+                    );
+                }
+            }
+        }
         let sidebar = project.map(|i| self.sidebar(i, cx));
         let compact = window.viewport_size().width < px(760.);
         self.desk.compact = compact;
@@ -1842,6 +1972,39 @@ impl Render for Desktop {
             .relative()
             .child(content.child(root))
             .on_drag_move(cx.listener(Self::resize_side));
+        if services_open {
+            let width = self.desk.widths.service_width(viewport);
+            let drawer = div()
+                .relative()
+                .h_full()
+                .w(px(width))
+                .flex_shrink_0()
+                .border_l_1()
+                .border_color(rgb(EDGE))
+                .shadow_lg()
+                .child(self.dialog_view(&documents::Dialog::Services, window, cx))
+                .when(viewport >= 820., |s| {
+                    s.child(self.edge(tabs::Edge::Services))
+                });
+            let overlay = div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .justify_end()
+                .bg(rgba(0x00000055))
+                .occlude()
+                .child(drawer)
+                .capture_any_mouse_up(cx.listener(|this, _, _, _| {
+                    if let Some(width) = this.service_drag.take() {
+                        let mut data = this.workspace.profile.settings().clone();
+                        data.insert("services".into(), width.into());
+                        if let Err(e) = this.workspace.profile.save(data) {
+                            this.notice = e.to_string();
+                        }
+                    }
+                }));
+            return page.child(deferred(overlay).with_priority(5));
+        }
         let modal = if self.shortcuts.is_some() {
             Some((650., 585., self.shortcut_view(cx)))
         } else if let Some(p) = &self.prefs {

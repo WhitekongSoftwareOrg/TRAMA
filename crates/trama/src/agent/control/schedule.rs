@@ -93,7 +93,7 @@ impl Control {
             if PROTOCOL["policy"][name]["schedule"] != true || args.get("decision").is_some() {
                 return Err("schedule".into());
             }
-            available(&b.scope, name)?;
+            available(&b.scope, name, self.desktop)?;
             let key = r["key"].as_str().ok_or("invalid")?;
             if key.is_empty()
                 || key.chars().count() > 96

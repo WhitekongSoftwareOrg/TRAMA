@@ -26,3 +26,5 @@ echo '{"key":"progreso-17","at":"2030-05-04T17:00:00+02:00","action":"section.op
 "$TRAMA_CLI" agent schedule show ID
 "$TRAMA_CLI" agent schedule cancel ID
 ```
+
+In a linked free session, if listed in the catalog, use `services.request_stop` to request a service stop. Pass a single `service` field containing the exact listener (for example `127.0.0.1:3000 TCP`) or `docker:` followed by the full container ID. Check status with the same ID. Only the local user can decide. This request cannot be scheduled.

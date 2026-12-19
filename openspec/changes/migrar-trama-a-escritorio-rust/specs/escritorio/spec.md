@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Permitir trabajar en una ventana propia de Linux con las mismas funciones, datos y garantías que en la interfaz de terminal.
+Permitir trabajar en una ventana propia de Linux con las mismas funciones, datos y garantías que en la referencia anterior, salvo las excepciones especificadas.
 
 ## ADDED Requirements
 
@@ -21,7 +21,7 @@ Trama debe (SHALL) ofrecer una interfaz gráfica de escritorio desarrollada en R
 
 ### Requirement: Conservar la paridad de funciones
 
-Trama debe (SHALL) permitir desde el escritorio cada acción de usuario disponible antes de la migración salvo el árbol Git y las excepciones explícitas en los deltas de escritorio con sus atajos, condiciones de disponibilidad, efectos, errores y confirmaciones. Los escenarios vigentes se aplican también a la ventana como interfaz principal. Las condiciones propias del terminal anfitrión se verifican en el modo de terminal.
+Trama debe (SHALL) permitir desde el escritorio cada acción de usuario disponible antes de la migración salvo el árbol Git y las excepciones explícitas en los deltas de escritorio con sus atajos, condiciones de disponibilidad, efectos, errores y confirmaciones. Los escenarios vigentes se verifican en GPUI. Se excluyen únicamente las condiciones propias de la interfaz interactiva independiente de terminal. La shell integrada, la web y la CLI siguen dentro del alcance.
 
 #### Scenario: Publicación inicial con verificación pendiente
 - **WHEN** se distribuye la versión 1.0.0 antes de completar la comparación
@@ -29,13 +29,18 @@ Trama debe (SHALL) permitir desde el escritorio cada acción de usuario disponib
 - **AND** la entrega no acredita los escenarios pendientes.
 
 #### Scenario: Comparación de recorridos
-- **WHEN** se reproduce cada escenario funcional con los mismos datos aislados en ambas interfaces, en español e inglés
+- **WHEN** se reproduce cada escenario funcional con los mismos datos aislados en GPUI y en la referencia anterior, en español e inglés
 - **THEN** coinciden los destinos, resultados, cambios persistidos, operaciones externas y restricciones de acceso, salvo las diferencias de arranque y navegación especificadas
 - **AND** ninguna otra acción del catálogo previo queda sin acceso equivalente ni requiere ejecutar la versión anterior.
 
 #### Scenario: Decisión pendiente de la persona
-- **WHEN** un agente autorizado solicita detener un servicio de prueba y la persona rechaza la revisión en la ventana
+- **WHEN** un agente autorizado de una sesión libre solicita detener un servicio de prueba mediante `services.request_stop` y la persona rechaza la revisión en la ventana
 - **THEN** se identifica la petición rechazada, el servicio sigue activo y ninguna otra vista puede reutilizar esa decisión.
+
+#### Scenario: Cambio del responsable durante la revisión
+- **WHEN** la persona acepta una solicitud de parada y el responsable de la escucha ha cambiado desde la revisión
+- **THEN** la solicitud falla sin detener el servicio nuevo ni su anterior responsable
+- **AND** se requiere una solicitud nueva y otra decisión local para actuar.
 
 #### Scenario: Operación en segundo plano
 - **WHEN** se mantiene pendiente una consulta de red y se cambia a otra pestaña para consultar un documento local

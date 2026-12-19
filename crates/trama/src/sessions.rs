@@ -1,5 +1,5 @@
 pub mod alerts;
-mod recent;
+pub(crate) mod recent;
 mod sources;
 use crate::{
     clients::{Choices, Launch, name},

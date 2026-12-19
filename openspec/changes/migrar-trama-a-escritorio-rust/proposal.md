@@ -6,8 +6,8 @@ El lanzador gráfico actual abre Trama dentro de una terminal compatible. La mig
 
 ## What Changes
 
-- Migrar a Rust la interfaz gráfica, la lógica de aplicación, la persistencia, los servicios y las entradas de terminal y automatización. El programa instalado podrá ejecutarse sin Python, Textual, uv ni foot.
-- **BREAKING** Cambiar el arranque por defecto en una sesión gráfica y los prerrequisitos de compilación desde el clon. Ofrecer el modo de terminal explícito y conservarlo por defecto sin entorno gráfico.
+- Migrar a Rust la interfaz gráfica, la lógica de aplicación, la persistencia, los servicios, la terminal integrada y las entradas de automatización. El programa instalado podrá ejecutarse sin Python, Textual, uv ni foot.
+- **BREAKING** Cambiar el arranque por defecto en una sesión gráfica y los prerrequisitos de compilación desde el clon. La interfaz interactiva independiente de terminal queda como opción heredada, sin obligación de mantenimiento ni de paridad. Los comandos de automatización siguen disponibles sin entorno gráfico.
 - Mantener los flujos actuales salvo las excepciones de escritorio especificadas, incluidos teclado, ratón, idiomas, terminal integrada, web local y herramientas de agentes. Verificar la equivalencia por escenario y por acción antes de sustituir la distribución actual.
 - Separar las pestañas principales de las de cada especificación. Usar pestañas internas reordenables para formularios, archivos y agentes. Situar las sesiones libres según el destino elegido. Colocar Actividad bajo una cabecera de ancho completo con el logo de Trama, ajustar los paneles con el ratón y editar directamente con resaltado de sintaxis.
 - Reutilizar los datos locales y las sesiones de tmux sin importación manual ni duplicación de trabajos.
@@ -26,7 +26,7 @@ El lanzador gráfico actual abre Trama dentro de una terminal compatible. La mig
 
 ### New Capabilities
 
-- `escritorio` — Ventana nativa, equivalencia funcional entre interfaces y ciclo de vida de la instancia gráfica.
+- `escritorio` — Ventana nativa, equivalencia funcional con la referencia y ciclo de vida de la instancia gráfica.
 
 ### Modified Capabilities
 

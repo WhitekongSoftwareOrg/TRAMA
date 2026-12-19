@@ -13,24 +13,24 @@
 - [x] 2.3 Proteger el inicio frente a esquemas desconocidos, errores de permisos e interrupciones. Inyectar fallos antes de confirmar escrituras y verificar recuperación sin tareas lanzadas ni datos reemplazados.
 - [x] 2.4 Implementar el despachador compartido y el seguimiento de operaciones. Probar eventos duplicados, destinos cambiados, permisos revocados y respuestas tardías con dos instancias.
 
-## 3. Interfaces y navegación
+## 3. Escritorio y navegación
 
 - [x] 3.1 Implementar la ventana GPUI con GPUI Kit y la selección de modo. Probar menú, comando por defecto, --desktop, --terminal y arranque sin sesión gráfica desde el directorio de prueba.
-- [x] 3.2 Portar la presentación interactiva de terminal y sus atajos. Reproducir el arranque en pseudoterminal de test_reviews.py y comprobar restauración de la terminal al salir.
-- [x] 3.3 Integrar en GPUI Kit y en terminal Inicio, proyectos, clonación, pestañas, paneles y explorador. Probar selección, URL pegada, destino ocupado, cambio de worktree y recuperación de foco al estrechar la ventana.
-- [x] 3.4 Portar a GPUI Kit y comprobar en terminal los ajustes, temas, fuentes, idiomas y fondos. Comprobar vista previa, cancelación, persistencia, rotación y representación de texto sin protocolos gráficos. Actualizar y recorrer el manual de accesos en ambos idiomas.
+- [x] 3.2 Como compatibilidad opcional ya implementada, portar la presentación interactiva de terminal y sus atajos. Reproducir el arranque en pseudoterminal de test_reviews.py y comprobar restauración de la terminal al salir.
+- [x] 3.3 Integrar en GPUI Kit Inicio, proyectos, clonación, pestañas, paneles y explorador. Probar selección, URL pegada, destino ocupado, cambio de worktree y recuperación de foco al estrechar la ventana.
+- [x] 3.4 Portar a GPUI Kit y comprobar en escritorio los ajustes, temas, fuentes, idiomas y fondos. Comprobar vista previa, cancelación, persistencia, rotación y representación de texto sin protocolos gráficos. Actualizar y recorrer el manual de accesos en ambos idiomas.
 
-## 4. OpenSpec y Git en ambas vistas
+## 4. OpenSpec y Git en escritorio
 
-- [x] 4.1 Portar a GPUI Kit y comprobar en terminal el catálogo, filtros, búsqueda, paginación, árbol e historial. Comparar listas y selección con datos activos y archivados, incluida lectura desde otra rama sin checkout.
-- [x] 4.2 Portar a GPUI Kit y comprobar en terminal el editor, guardado, borrado y cierre. Simular modificación externa, cancelación y archivo de una propuesta para comprobar protección del documento y actualización de Vigentes.
+- [x] 4.1 Portar a GPUI Kit y comprobar en escritorio el catálogo, filtros, búsqueda, paginación e historial sin árbol Git. Comparar listas y selección con datos activos y archivados, incluida lectura desde otra rama sin checkout.
+- [x] 4.2 Portar a GPUI Kit y comprobar en escritorio el editor, guardado, borrado y cierre. Simular modificación externa, cancelación y archivo de una propuesta para comprobar protección del documento y actualización de Vigentes.
 - [x] 4.3 Portar revisión inicial, creación y modificación de propuestas y adjuntos. Verificar normalización, límites de entrada y separación entre planificación y desarrollo en un repositorio temporal.
 - [x] 4.4 Portar identidad, SSH, actualización de base y aislamiento por rama. Probar dos cambios simultáneos y comprobar que el índice y las modificaciones ajenas permanecen intactos.
 - [x] 4.5 Portar diferencias, publicación y solicitudes de integración. Simular conflictos, solicitud existente y rechazo del envío, y verificar ausencia de publicación forzada o duplicada.
 
 ## 5. Sesiones, agentes y servicios
 
-- [x] 5.1 Conectar el panel integrado de GPUI y la interfaz de terminal a tmux. Verificar entrada Unicode, portapapeles, redimensionado, cambio de panel y recuperación de la misma shell tras salir.
+- [x] 5.1 Conectar el panel integrado de GPUI a tmux. Verificar entrada Unicode, portapapeles, redimensionado, cambio de panel y recuperación de la misma shell tras salir.
 - [x] 5.2 Portar detección, configuración, permisos y ejecución de cada agente. Comparar argumentos, entorno y reanudación con ejecutables ficticios por proveedor y comprobar el alcance de cada fase.
 - [x] 5.3 Portar sesiones libres, incidencias e historial. Recuperar conversaciones independientes y probar asociaciones perdidas sin reasignar una sesión al proyecto equivocado.
 - [x] 5.4 Integrar progreso, mapa de actividad, avisos y navegación a su destino. Simular preguntas, fin de turno y archivado en segundo plano y verificar orden y selección.
@@ -38,7 +38,7 @@
 
 ## 6. Automatización y conexiones
 
-- [ ] 6.1 Portar --version y agent, incluidas las guías locales, acciones y revisiones. Comparar respuestas JSON, códigos de salida y errores de autorización con test_agent_control.py sin abrir una ventana.
+- [x] 6.1 Portar --version y agent, incluidas las guías locales, acciones y revisiones. Comparar respuestas JSON, códigos de salida y errores de autorización con test_agent_control.py sin abrir una ventana.
 - [x] 6.2 Portar jobs, mcp, tareas periódicas y acciones diferidas. Usar reloj simulado, reinicios y dos instancias para verificar vencimientos, cancelación y ejecución única según test_jobs.py y los contratos de control.
 - [x] 6.3 Portar servidor y vista web local. Reproducir test_web_local.py con navegador autorizado y sin autorizar, puerto bloqueado, origen ajeno y recarga sin repetir entradas.
 - [x] 6.4 Portar Conexiones y el protocolo Tailscale presente. Reproducir test_connections.py con códigos caducados y simultáneos, desconexión y cierre, sin exponer datos del proyecto ni alterar el acceso local.
@@ -48,8 +48,8 @@
 
 - [x] 7.1 Adaptar el arranque desde clon y el instalador de usuario. Verificar dependencias bloqueadas, error sin Cargo, recursos, iconos, entrada con desktop-file-validate y rechazo de rutas ajenas.
 - [x] 7.2 Documentar instalación y reversión. Ensayar actualización, dos aperturas y retorno al paquete previo con un perfil ficticio y comparar datos, sesiones, tareas y cambios Git.
-- [ ] 7.3 Ejecutar `cargo test --workspace --locked` y la matriz completa en español e inglés. Registrar evidencia por fila y bloquear la declaración de paridad y el archivo si quedan escenarios sin comprobar, acciones ausentes o diferencias sin resolver.
-- [x] 7.4 Retirar la dependencia de la aplicación anterior del paquete final. Repetir el recorrido de escritorio, terminal, web y automatización en una cuenta Linux limpia sin Python, Textual, uv, foot ni compilador, verificando los procesos iniciados.
+- [ ] 7.3 Ejecutar `cargo test --workspace --locked` y la matriz completa de escritorio y CLI en español e inglés, incluida la web y la shell integrada, sin duplicar la interfaz heredada. Registrar evidencia por fila y bloquear la declaración de paridad y el archivo si quedan escenarios sin comprobar, acciones ausentes o diferencias sin resolver.
+- [x] 7.4 Retirar la dependencia de la aplicación anterior del paquete final. Repetir el recorrido de escritorio, shell integrada, web y automatización en una cuenta Linux limpia sin Python, Textual, uv, foot ni compilador, verificando los procesos iniciados.
 
 ## 8. Ajustes de escritorio tras la revisión
 
@@ -106,3 +106,13 @@
 
 - [x] 15.1 Preparar el ejecutable 1.0.0, arrancar en GPUI por defecto y documentar las limitaciones conocidas.
 - [x] 15.2 Instalar y comprobar el ejecutable y el lanzador gráfico en la cuenta de usuario.
+
+## 16. Servicios en el escritorio
+
+- [x] 16.1 Mostrar Red y Docker con iconos de GPUI Kit, conservar la confirmación local y comprobar el ajuste y la persistencia del ancho del panel de Servicios.
+- [x] 16.2 Probar la solicitud de parada desde una sesión libre, el rechazo local, el cambio de responsable y la confirmación de un solo uso en español e inglés.
+
+
+## 17. Alcance de escritorio
+
+- [x] 17.1 Generar la matriz bilingüe para GPUI y CLI sin recorridos obligatorios de Ratatui. Comprobar la conservación del inventario de referencia y la detección de filas sin evidencia.

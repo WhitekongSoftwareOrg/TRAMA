@@ -1,5 +1,7 @@
 """Contratos que se pueden contrastar directamente entre los dos ejecutables."""
 import argparse
+from contextlib import contextmanager
+import traceback
 import json
 import os
 from pathlib import Path
@@ -7,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from migration.matrix import MIGRATION, matrix
+from migration.matrix import MIGRATION, VIEWS, matrix
 from migration.reference import ROOT
 
 
@@ -37,6 +39,19 @@ def compare(command, language):
     return records
 
 
+@contextmanager
+def record(cases, test):
+    """Conservar el resto del informe si falla una ruta independiente."""
+    for row in cases:
+        row["test"] = test
+    try:
+        yield
+    except Exception as error:
+        traceback.print_exc(file=sys.stderr)
+        for row in cases:
+            row.update(result="failed", evidence={"error": type(error).__name__, "detail": str(error)})
+
+
 def collect():
     rows = matrix()
     commands = {"--version", "agent help", "mcp initialize", "mcp tools/list", "mcp ping"}
@@ -44,32 +59,33 @@ def collect():
         command = row["key"][0]
         if row["source"] != "cli" or command not in commands:
             continue
-        row["test"] = "migration.compare.compare"
-        before, after = compare(command, row["language"])
-        row["result"] = "ok" if before == after and not after["code"] else "failed"
-        row["evidence"] = {"reference": before, "rust": after}
+        with record([row], "migration.compare.compare"):
+            before, after = compare(command, row["language"])
+            row["result"] = "ok" if before == after and not after["code"] else "failed"
+            row["evidence"] = {"reference": before, "rust": after}
     return rows
 
 
 def check_routes(rows, method, keys, source="vigente"):
     from migration.test_tabs import Tabs
 
-    for view in ("terminal", "escritorio"):
+    for view in VIEWS:
         for language in ("es", "en"):
             cases = [row for row in rows.values() if row["source"] == source
                      and tuple(row["key"]) in keys and row["language"] == language
                      and row["view"] == view]
             if len(cases) != len(keys):
                 raise ValueError("Revisar los escenarios de navegación")
-            route = Tabs()
-            try:
-                route.setUp()
-                evidence = getattr(route, method)(view, language)
-            finally:
-                route.doCleanups()
-            for row in cases:
-                row.update(test=f"migration.test_tabs.Tabs.{method}", evidence=evidence,
-                           result="ok")
+            with record(cases, f"migration.test_tabs.Tabs.{method}"):
+                route = Tabs()
+                try:
+                    route.setUp()
+                    evidence = getattr(route, method)(view, language)
+                finally:
+                    route.doCleanups()
+                for row in cases:
+                    row.update(test=f"migration.test_tabs.Tabs.{method}", evidence=evidence,
+                               result="ok")
 
 
 def navigation(rows):
@@ -97,20 +113,21 @@ def desktop_files(rows):
             key = ["archivos", "Navegar por carpetas", scenario]
             case, = (r for r in rows.values() if r["source"] == source and r["key"] == key
                      and r["language"] == language and r["view"] == "escritorio")
-            route = Projects(method)
-            try:
-                route.setUp()
-                settings = route.route.home / "data/trama/settings.json"
-                settings.parent.mkdir(parents=True)
-                settings.write_text(json.dumps({"language": language}))
-                getattr(route, method)()
-            finally:
-                route.doCleanups()
-            case.update(test=f"migration.gpui.Projects.{method}", result="ok",
-                        evidence=dict(language=language, view="escritorio", checks=checks))
-            if method == "test_files":
-                checks.extend(["conflict", "discard"])
-                case["evidence"]["conflict_test"] = "migration.gpui.Projects.test_integrated_viewer"
+            with record([case], f"migration.gpui.Projects.{method}"):
+                route = Projects(method)
+                try:
+                    route.setUp()
+                    settings = route.route.home / "data/trama/settings.json"
+                    settings.parent.mkdir(parents=True)
+                    settings.write_text(json.dumps({"language": language}))
+                    getattr(route, method)()
+                finally:
+                    route.doCleanups()
+                case.update(test=f"migration.gpui.Projects.{method}", result="ok",
+                            evidence=dict(language=language, view="escritorio", checks=checks))
+                if method == "test_files":
+                    checks.extend(["conflict", "discard"])
+                    case["evidence"]["conflict_test"] = "migration.gpui.Projects.test_integrated_viewer"
 
 
 def desktop_tabs(rows):
@@ -129,22 +146,24 @@ def desktop_tabs(rows):
             ("test_compact_free_dialog",["Selector compacto de sesión libre"],
              ["dialog-bounds","dim-background","cancel","resume-editor"]),
         ]:
-            route=Projects(method)
-            try:
-                route.setUp()
-                route.language=language
-                if method=="test_tab_menus":
-                    settings=route.route.home/"data/trama/settings.json"
-                    settings.parent.mkdir(parents=True)
-                    settings.write_text(json.dumps({"language":language}))
-                getattr(route,method)()
-            finally:
-                route.doCleanups()
-            for scenario in scenarios:
-                case,=(r for r in rows.values() if r["source"]==MIGRATION and r["key"][-1]==scenario
-                       and r["language"]==language and r["view"]=="escritorio")
-                case.update(test=f"migration.gpui.Projects.{method}",result="ok",
-                            evidence=dict(language=language,view="escritorio",checks=checks))
+            cases = [r for r in rows.values() if r["source"] == MIGRATION and r["key"][-1] in scenarios
+                     and r["language"] == language and r["view"] == "escritorio"]
+            if len(cases) != len(scenarios):
+                raise ValueError(scenarios)
+            with record(cases, f"migration.gpui.Projects.{method}"):
+                route = Projects(method)
+                try:
+                    route.setUp()
+                    route.language = language
+                    if method == "test_tab_menus":
+                        settings = route.route.home / "data/trama/settings.json"
+                        settings.parent.mkdir(parents=True)
+                        settings.write_text(json.dumps({"language": language}))
+                    getattr(route, method)()
+                finally:
+                    route.doCleanups()
+                for case in cases:
+                    case.update(result="ok", evidence=dict(language=language, view="escritorio", checks=checks))
 
 
 def desktop_git(rows):
@@ -159,15 +178,81 @@ def desktop_git(rows):
         ]:
             case, = (r for r in rows.values() if r["source"] == MIGRATION and r["key"] == key
                      and r["language"] == language and r["view"] == "escritorio")
-            route = Projects(method)
+            with record([case], f"migration.gpui.Projects.{method}"):
+                route = Projects(method)
+                try:
+                    route.setUp()
+                    route.language = language
+                    getattr(route, method)()
+                finally:
+                    route.doCleanups()
+                case.update(test=f"migration.gpui.Projects.{method}", result="ok",
+                            evidence=dict(language=language, view="escritorio", git="fixture", checks=checks))
+
+
+def agent_routes(rows):
+    from migration.gpui import Projects
+
+    checks = {
+        "folder.browse": ["folder-list", "home"],
+        "history.filter": ["claude", "live-session"],
+        "history.search": ["session-id", "provider"],
+        "session.resume": ["unknown-session", "same-tab"],
+        "git.configure": ["local-name", "local-email"],
+        "settings.preview": ["accent", "cancel", "unchanged-settings"],
+        "field.select": ["description"],
+        "clipboard.paste": ["description", "read-back"],
+        "terminal.focus": ["active-session"],
+        "terminal.scroll": ["active-session", "negative-lines"],
+        "terminal.input": ["active-session", "reject-other"],
+        "clipboard.copy": ["terminal"],
+        "view.scroll": ["service-list", "position"],
+        "issue.open": ["form-title"],
+        "base.select": ["HEAD"],
+        "files.expand": ["children", "reject-parent"],
+        "settings.save": ["accent", "persist"],
+        "session.start": ["project", "pi"],
+        "tab.close": ["return-project"],
+        "services.stop": ["local-only"],
+        "editor.open": ["document", "cancel"],
+        "jobs.open": ["query", "title"],
+        "layout.resize": ["resize-services", "query-width", "persist-width"],
+        "services.filter": ["all", "query-filter"],
+        "background.show": ["home", "outside-home", "invalid-index"],
+        "project.clone": ["deny", "local-clone", "open", "occupied-destination"],
+        "app.quit": ["deny", "accept", "exit", "revoke-link"],
+        "plan.draft": ["requires-form", "editor-text"],
+        "plan.attach": ["add", "invalid-index", "remove"],
+        "plan.create": ["empty", "relative-path", "proposal", "isolated-worktree", "attachment"],
+        "progress.jump": ["out-of-bounds", "checked-task", "progress-dialog"],
+        "services.request_stop": ["missing", "reject", "identity-change", "approve-once", "verify"],
+    }
+    for language in ("es", "en"):
+        cases = [r for r in rows.values() if r["source"] == "cli" and r["language"] == language
+                 and r["key"][0] == "agent run" and r["key"][1] in checks]
+        if len(cases) != len(checks):
+            raise ValueError("Revisar el catálogo de acciones")
+        resize, = (r for r in rows.values() if r["source"] == "vigente" and r["view"] == "escritorio"
+                   and r["language"] == language and r["key"] == ["control-por-agentes",
+                   "Ejecutar con los mismos efectos que la interfaz", "Acción sin atajo propio"])
+        cases.append(resize)
+        for scenario in ("Decisión pendiente de la persona", "Cambio del responsable durante la revisión"):
+            decision, = (r for r in rows.values() if r["source"] == MIGRATION and r["view"] == "escritorio"
+                         and r["language"] == language and r["key"][-1] == scenario)
+            cases.append(decision)
+        with record(cases, "migration.gpui.Projects.test_control"):
+            route = Projects("test_control")
+            route.language = language
             try:
                 route.setUp()
-                route.language = language
-                getattr(route, method)()
+                route.test_control()
             finally:
                 route.doCleanups()
-            case.update(test=f"migration.gpui.Projects.{method}", result="ok",
-                        evidence=dict(language=language, view="escritorio", git="fixture", checks=checks))
+            for case in cases:
+                action = "services.request_stop" if case["source"] == MIGRATION else case["key"][1]
+                verified = checks["services.filter"] + checks["layout.resize"] if case is resize else checks[action]
+                case.update(result="ok", evidence=dict(language=language, view="escritorio",
+                                                       checks=verified))
 
 
 def project_routes(rows):
@@ -176,6 +261,7 @@ def project_routes(rows):
         desktop_files(rows)
         desktop_git(rows)
         desktop_tabs(rows)
+        agent_routes(rows)
         check_routes(rows, "web_route", {
             ("acceso-web-local", "Reservar la vista para el equipo local", "Visita manual desde un navegador nuevo"),
             ("acceso-web-local", "Reservar la vista para el equipo local", "Intento desde otra red u otro sitio"),

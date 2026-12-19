@@ -407,21 +407,26 @@ class Tabs(unittest.TestCase):
         xdo("key", "ctrl+s")
         self.assertEqual(path.read_text(), "# Externo")
         xdo("key", "ctrl+a", "ctrl+c")
-        text = subprocess.check_output([shutil.which("xclip"), "-selection", "clipboard", "-o"],
-                                       timeout=3, env=self.env, text=True)
-        self.assertEqual(text, "Butacas extra")
+
+        def expect_clipboard(expected):
+            # X11 publica la selección después de procesar el atajo en GPUI.
+            deadline = time.monotonic() + 3
+            while True:
+                result = subprocess.run([shutil.which("xclip"), "-selection", "clipboard", "-o"],
+                                        timeout=3, env=self.env, text=True, capture_output=True)
+                if result.returncode == 0 and result.stdout == expected:
+                    return
+                if time.monotonic() >= deadline:
+                    self.fail(f"Portapapeles inesperado: {result.stderr or result.stdout!r}")
+                time.sleep(.04)
+
+        expect_clipboard("Butacas extra")
         xdo("key", "Escape", "ctrl+d")
         if os.getenv("TRAMA_DESKTOP", "gpui") == "gpui":
             title("Brisa — Trama")
         xdo("windowfocus", win)
         xdo("key", "ctrl+y")
-        for _ in range(50):
-            text = subprocess.check_output([shutil.which("xclip"), "-selection", "clipboard", "-o"],
-                                           timeout=3, env=self.env, text=True)
-            if text=="# Externo":
-                break
-            time.sleep(.04)
-        self.assertEqual(text, "# Externo")
+        expect_clipboard("# Externo")
         xdo("key", "F10")
         self.assertEqual(child.wait(timeout=5), 0)
 

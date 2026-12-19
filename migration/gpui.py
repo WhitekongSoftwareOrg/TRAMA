@@ -291,7 +291,7 @@ class Projects(unittest.TestCase):
         xdo("key","Return")
         title("Brisa — Trama")
         xdo("windowsize",win,"1160","740")
-        time.sleep(.45)
+        t.wait_for_tabs(win)
         def click(x,y):
             xdo("mousemove","--window",win,str(x),str(y),"click","1")
             time.sleep(.25)
@@ -918,6 +918,7 @@ esac
  '-c submodule.recurse=false merge --ff-only --no-squash --no-autostash --no-overwrite-ignore '*) echo "$root $*" >>"$HOME/merge";;
  'for-each-ref '*) printf 'refs/heads/main\t\nrefs/heads/develop\t\n';;
 """)
+        t.wait_for_tabs(xdo("getwindowfocus"))
         result = t.home/"merge"
         for count, status in [("1 1",""),("0 1"," M local.md"),("0 1","")]:
             (t.home/"count").write_text(count)
@@ -926,6 +927,11 @@ esac
             time.sleep(.45)
             if count=="1 1" or status:
                 self.assertFalse(result.exists())
+            else:
+                for _ in range(60):
+                    if result.exists():
+                        break
+                    time.sleep(.05)
         self.assertEqual(result.read_text().splitlines(),[f"{t.first} -c submodule.recurse=false merge --ff-only --no-squash --no-autostash --no-overwrite-ignore " + "2".zfill(40)])
         calls = (t.home/"calls").read_text().splitlines()
         fetches = [line for line in calls if " fetch " in line]
@@ -1481,6 +1487,19 @@ esac
         xdo("key","F12")
         title("Servicios")
         time.sleep(.35)
+        import json
+        icons = subprocess.check_output(["import", "-window", win, "-crop", "30x380+709+100",
+                                         "-depth", "8", "rgb:-"])
+        self.assertIn(bytes.fromhex("61d6b3"), icons)
+        self.assertIn(bytes.fromhex("58baff"), icons)
+        xdo("mousemove","--window",win,"698","330","mousedown","1")
+        for pos in ("670", "636"):
+            xdo("mousemove","--window",win,pos,"330")
+            time.sleep(.2)
+        xdo("mouseup","1")
+        time.sleep(.25)
+        settings = json.loads((t.home/"data/trama/settings.json").read_text())
+        self.assertEqual(settings["services"],37)
         xdo("key","Return","Escape")
         title("Servicios")
         self.assertIsNone(children[0].poll())
@@ -1526,15 +1545,20 @@ done
         xdo("key","ctrl+n")
         title("Sesión libre")
         xdo("key","Return")
-        time.sleep(.4)
-        one=xdo("getwindowname",win)
-        self.assertIn("Claude Code",one)
+        def wait_session(label):
+            deadline=time.monotonic()+5
+            while time.monotonic()<deadline:
+                current=xdo("getwindowname",win)
+                if label in current:
+                    return current
+                time.sleep(.05)
+            self.fail(f"{label} · {current}")
+
+        one=wait_session("Claude Code")
         xdo("key","ctrl+n")
         title("Sesión libre")
         xdo("key","Right","Return")
-        time.sleep(.4)
-        two=xdo("getwindowname",win)
-        self.assertIn("Pi",two)
+        two=wait_session("Pi")
         xdo("key","F1")
         title("Trama")
         (t.home/"claude.state").write_text("Waiting for approval")
@@ -1572,11 +1596,73 @@ done
         xdo("key", "F10")
         self.assertEqual(child.wait(timeout=5), 0)
 
+    def check_stop_review(self, call, xdo):
+        t = self.route
+        children = [subprocess.Popen(["sleep", "120"]) for _ in range(2)]
+        for proc in children:
+            self.addCleanup(proc.wait)
+            self.addCleanup(proc.kill)
+        owner = t.home / "service-owner"
+        owner.write_text(str(children[0].pid))
+        for tool, script in {
+            "docker": "exit 1",
+            "ss": r'''pid=$(cat "$HOME/service-owner")
+if kill -0 "$pid" 2>/dev/null; then
+    printf 'tcp LISTEN 0 128 127.0.0.1:3000 0.0.0.0:* users:(("sleep",pid=%s,fd=3))\n' "$pid"
+fi''',
+        }.items():
+            path = t.home / "bin" / tool
+            path.write_text("#!/bin/sh\n" + script + "\n")
+            path.chmod(0o700)
+
+        def wait(request, expected):
+            for _ in range(60):
+                if request["status"] != "pending":
+                    break
+                time.sleep(.05)
+                request = call("status", request["id"])
+            self.assertEqual(request["status"], expected, request)
+            return request["id"]
+
+        def request():
+            reply = call("run", "services.request_stop", body={"service": "127.0.0.1:3000 TCP"})
+            ref = wait(reply, "awaiting_user")
+            time.sleep(.15)
+            return ref
+
+        invalid = call("run", "services.request_stop", body={"service": "127.0.0.1:3001 TCP"})
+        wait(invalid, "failed")
+        rejected = request()
+        xdo("key", "Escape")
+        self.assertEqual(wait(call("status", rejected), "cancelled"), rejected)
+        self.assertIsNone(children[0].poll())
+        changed = request()
+        self.assertNotEqual(changed, rejected)
+        owner.write_text(str(children[1].pid))
+        xdo("key", "ctrl+Return")
+        wait(call("status", changed), "failed")
+        for proc in children:
+            self.assertIsNone(proc.poll())
+        accepted = request()
+        self.assertEqual(call("status", rejected)["status"], "cancelled")
+        xdo("key", "ctrl+Return")
+        self.assertEqual(children[1].wait(timeout=4), -15)
+        wait(call("status", accepted), "succeeded")
+        self.assertIsNone(children[0].poll())
+        owner.write_text(str(children[0].pid))
+
     def test_control(self):
+        from pathlib import Path
         import json
         import datetime
         t=self.route
         profile=self.agents()
+        from migration.reference import ROOT
+        t.env["PATH"] += f":{ROOT}/node_modules/.bin"
+        en = getattr(self, "language", "es") == "en"
+        settings = profile / "settings.json"
+        settings.write_text(json.dumps({**json.loads(settings.read_text()), "language": "en" if en else "es"}))
+        (t.second/"openspec/changes/azul/tasks.md").write_text("- [ ] A\n- [x] B\n")
         (t.home/"bin"/"claude").write_text("""#!/usr/bin/python3
 import time,os,json,subprocess,sys
 from pathlib import Path
@@ -1611,13 +1697,15 @@ while True:
             return data
         child,xdo,win,title=t.desktop()
         xdo("key","ctrl+n")
-        title("Sesión libre")
+        title("Free session" if en else "Sesión libre")
         xdo("key","Return")
         first=call("context")["data"]
         self.assertEqual(first["phase"], "free")
         self.assertIsNone(first["project"])
         self.assertTrue(call("actions")["data"])
         self.assertEqual(call("run","services.stop")["error"]["code"],"local")
+        self.check_stop_review(call, xdo)
+        self.assertEqual(call("run","background.show",body={"index":0})["error"]["code"],"unavailable")
         link=(t.home/"link").read_text()
         other=subprocess.run([t.command,"agent","context"],env=t.env|{"TRAMA_AGENT_LINK":link},capture_output=True,text=True)
         self.assertEqual(other.returncode,1)
@@ -1643,8 +1731,22 @@ while True:
             self.assertEqual(req["status"],"awaiting_user",req)
             time.sleep(.15)
             xdo("key","ctrl+Return")
-            return call("status",req["id"])
+            for _ in range(25):
+                state=call("status",req["id"])
+                if state["status"]!="pending":
+                    return state
+                time.sleep(.04)
+            self.fail(state)
         subprocess.run(["git","init","-q",t.second],env=t.env,check=True)
+        self.assertEqual(allow("git.configure",tab=project,name="Trama Test",email="test@example.org")["data"],{"configured":True})
+        self.assertEqual(subprocess.check_output(["git","-C",t.second,"config","--local","user.name"],env=t.env,text=True).strip(),"Trama Test")
+        xdo("key","F9")
+        title("Settings" if en else "Ajustes")
+        before=settings.read_text()
+        self.assertEqual(allow("settings.preview",tab=project,theme="GitHub Dark",accent="#124ABC")["data"],{"preview":True})
+        xdo("key","Escape")
+        title("Brisa — Trama")
+        self.assertEqual(before,settings.read_text())
         self.assertIn("",allow("base.list",tab=project)["data"]["options"])
         self.assertEqual(allow("base.select",tab=project,ref="")["status"],"succeeded")
         self.assertEqual(allow("base.update",tab=project,ref="refs/heads/foreign")["status"],"failed")
@@ -1656,14 +1758,49 @@ while True:
             time.sleep(.05)
             update=call("status",update["id"])
         self.assertEqual(update["status"],"failed")
+        self.assertEqual(call("run","plan.draft",body={"tab":project,"description":"X"})["error"]["code"], "unavailable")
+        self.assertEqual(allow("issue.open",tab=project)["status"], "succeeded")
+        title("Resolve issue" if en else "Resolver incidencia")
+        self.assertEqual(allow("plan.draft",tab=project,description="Review ABC")["data"], {"edited":True})
+        self.assertEqual(allow("field.select",tab=project,field="description")["data"],{"field":"description"})
+        subprocess.run([shutil.which("xclip"),"-selection","clipboard"],input=b"Review ABC",env=t.env,check=True)
+        self.assertEqual(allow("clipboard.paste",tab=project,field="description")["data"],{"field":"description"})
+        attachment = t.home / "note.md"
+        attachment.write_text("test")
+        self.assertEqual(allow("plan.attach",tab=project,path=str(attachment))["data"], {"count":1})
+        self.assertEqual(allow("plan.attach",tab=project,index=2)["status"], "failed")
+        self.assertEqual(allow("plan.attach",tab=project,index=0)["data"], {"count":0})
+        xdo("key","ctrl+a","ctrl+c")
+        for _ in range(50):
+            clip = subprocess.run([shutil.which("xclip"),"-selection","clipboard","-o"],
+                                  capture_output=True,text=True,env=t.env,timeout=3)
+            if clip.stdout=="Review ABC":
+                break
+            time.sleep(.04)
+        self.assertEqual(clip.stdout, "Review ABC")
+        xdo("key","Escape")
+        title("Brisa — Trama")
         docs=allow("documents.list",tab=project)["data"]
         doc=docs[0]
+        self.assertEqual(allow("progress.jump",tab=project,entry=doc["entry"],index=2)["status"],"failed")
+        jump=allow("progress.jump",tab=project,entry=doc["entry"],index=1)
+        self.assertEqual(jump["data"],{"index":1,"checked":True})
+        title("Progress" if en else "Progreso")
+        xdo("key","Escape")
+        title("Brisa — Trama")
         self.assertEqual(allow("editor.open",tab=project,entry=doc["entry"],document=doc["documents"][0])["status"],"succeeded")
-        title("Editar Markdown")
+        title("Edit Markdown" if en else "Editar Markdown")
         xdo("key","Escape")
         title("Brisa — Trama")
         self.assertEqual(allow("services.filter",tab=project,ports="all")["status"],"succeeded")
-        title("Servicios")
+        title("Services" if en else "Servicios")
+        self.assertIn("position",allow("view.scroll",tab=project,area="service-list",lines=1)["data"])
+        resized=allow("layout.resize",tab=project,panel="services",width=33)
+        self.assertEqual(resized["data"]["width"],33)
+        state=allow("sections.list",tab=project)["data"]
+        self.assertEqual(state["ports"],"all")
+        self.assertEqual(state["widths"]["services"],33)
+        self.assertEqual(json.loads((profile/"settings.json").read_text())["services"],33)
         xdo("key","Escape")
         title("Brisa — Trama")
         files=allow("files.expand",tab=project,root="project",path="openspec",expanded=True)
@@ -1674,14 +1811,37 @@ while True:
         self.assertEqual(allow("files.expand",tab=project,root="project",path="..",expanded=True)["status"],"failed")
         self.assertEqual(allow("settings.save",accent="#223344")["status"],"succeeded")
         self.assertEqual(json.loads((profile/"settings.json").read_text())["accent"],"#223344")
+        self.assertEqual(allow("plan.create",tab=project,description="  ")["status"],"failed")
+        self.assertEqual(allow("plan.create",tab=project,description="ABC",attachments=["note.md"])["status"],"failed")
+        tools = t.home/"bin"
+        self.fake_worktree(tools)
+        (tools/"git").chmod(0o700)
+        try:
+            created=allow("plan.create",tab=project,description="ABC",attachments=[str(attachment)])
+            self.assertEqual(created["status"],"succeeded",created)
+            self.assertEqual(created["data"]["phase"],"create")
+            self.assertTrue(created["data"]["session"])
+            tool,argv,folder,*_=self.starts(1)
+            self.assertEqual(tool,"codex")
+            self.assertTrue(Path(folder).is_relative_to(profile/"worktrees"))
+            self.assertIn("$openspec-propose",str(argv))
+            self.assertIn("note.md",str(argv))
+            self.assertIn("ABC",str(argv))
+        finally:
+            (tools/"git").unlink()
+        xdo("key","F2")
         session=allow("session.start",tab=project,tool="pi",destination="project")
         self.assertEqual(session["status"],"succeeded")
+        dest=session["data"]
+        for action,args in [("terminal.focus",{}),("terminal.scroll",{"lines":-1}),("terminal.input",{"text":"prueba"}),("clipboard.copy",{"source":"terminal"})]:
+            self.assertEqual(allow(action,**dest,**args)["data"],{"session":dest["session"]})
+        self.assertEqual(allow("terminal.input",tab=dest["tab"],session="another",text="x")["status"],"failed")
         self.assertEqual(allow("tab.close",tab=session["data"]["tab"])["status"],"succeeded")
         title("Brisa — Trama")
         req=call("run","jobs.open",body=dict(query="test"))
         self.assertEqual(req["status"],"awaiting_user")
         xdo("key","ctrl+Return")
-        title("Tareas programadas — Trama")
+        title("Scheduled tasks — Trama" if en else "Tareas programadas — Trama")
         self.assertEqual(call("status",req["id"])["status"],"succeeded")
         primary,_=self.authorize_web(child,xdo)
         other_child,xdo2,win2,title2=t.desktop()
@@ -1713,13 +1873,60 @@ while True:
         title("Trama")
         self.assertEqual(call("context")["data"]["instance"],first["instance"])
         xdo("windowfocus",win)
-        xdo("key","F10")
+        self.assertEqual(call("run","background.show",body={"index":0})["data"],{"index":0})
+        for index in (-1, 999999):
+            self.assertEqual(call("run","background.show",body={"index":index})["error"]["code"],"unavailable")
+        source=t.home/"Lago.git"
+        subprocess.run(["git","init","-q","--bare",source],env=t.env,check=True)
+        args=dict(url=source.as_uri(),parent=str(t.cwd))
+        bad = args | {"url": "https://secret@example.org/Lago.git"}
+        self.assertEqual(call("run","project.clone",body=bad)["error"]["code"], "unavailable")
+        request=call("run","project.clone",body=args)
+        self.assertEqual(request["status"],"awaiting_user")
+        time.sleep(.15)
+        xdo("key","Escape")
+        self.assertEqual(call("status",request["id"])["status"],"cancelled")
+        self.assertFalse((t.cwd/"Lago").exists())
+        clone=allow("project.clone",**args)
+        for _ in range(50):
+            if clone["status"]!="pending":
+                break
+            time.sleep(.05)
+            clone=call("status",clone["id"])
+        self.assertEqual(clone["status"],"succeeded",clone)
+        title("Lago — Trama")
+        self.assertTrue((t.cwd/"Lago/.git").is_dir())
+        self.assertEqual(allow("project.clone",**args)["status"],"failed")
+        paths=allow("folder.browse",tab=clone["data"]["tab"],path=str(t.cwd),hidden=False)
+        self.assertIn(str(t.second),paths["data"]["paths"])
+        title("Trama")
+        time.sleep(.5)
+        recent=allow("history.filter",tool="claude")
+        self.assertIn(first["session"],recent["data"]["sessions"])
+        found=allow("history.search",query="")
+        self.assertIn({"id":first["session"],"tool":"claude"},found["data"]["sessions"])
+        self.assertEqual(allow("session.resume",session="missing")["status"],"failed")
+        resumed=allow("session.resume",session=first["session"])
+        self.assertEqual(resumed["data"]["tab"],first["tab"])
+        request=call("run","app.quit")
+        self.assertEqual(request["status"],"awaiting_user")
+        time.sleep(.15)
+        xdo("key","Escape")
+        self.assertEqual(call("status",request["id"])["status"],"cancelled")
+        self.assertEqual(call("run","app.quit")["status"],"awaiting_user")
+        time.sleep(.15)
+        xdo("key","ctrl+Return")
         self.assertEqual(child.wait(timeout=5),0)
         self.assertFalse(os.path.exists(link))
+        # Dejar solo la sesión inicial para comprobar su revocación tras reiniciar.
+        import hashlib
+        server = "trama-" + hashlib.sha256(os.fsencode(profile)).hexdigest()[:12]
+        subprocess.run(["tmux", "-L", server, "kill-session", "-t", "="+created["data"]["session"]],
+                       env=t.env, check=True)
         child,xdo,win,title=t.desktop()
         self.assertFalse(os.path.exists(link))
         xdo("key","ctrl+g")
-        title("Acceso de agentes")
+        title("Agent access" if en else "Acceso de agentes")
         xdo("key","Return")
         time.sleep(.25)
         self.assertTrue(os.path.exists(link))

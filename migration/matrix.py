@@ -1,5 +1,6 @@
 """Inventario reproducible de la referencia. Ejecutar desde la raíz con -m."""
 import argparse
+from collections import Counter
 import ast
 import hashlib
 import json
@@ -10,7 +11,7 @@ from panel.agent_protocol import ACTIONS, LOCAL_ONLY
 
 MIGRATION = "migrar-trama-a-escritorio-rust"
 ACTIVE = ("ocultar-archivados-en-cambios", "conexiones-remotas-tailscale")
-VIEWS = ("terminal", "escritorio")
+VIEWS = ("escritorio",)
 
 
 def openspec(*args):
@@ -65,6 +66,10 @@ def inventory():
                 "mcp tools/call schedule_job", *("agent schedule " + v for v in ("create", "list", "show", "cancel"))]
     for command in commands:
         yield "cli", [command], "panel/__main__.py", command, ("cli",)
+    # Ampliación propia de Rust. La referencia mantiene services.stop como decisión local.
+    yield "cli", ["agent run", "services.request_stop"], MIGRATION, {
+        "required": ["service"], "review": True, "schedule": False, "restricted": True,
+    }, ("cli",)
     for name, action in ACTIONS.items():
         yield "cli", ["agent run", name], "panel/agent_protocol.py", {
             "local": name in LOCAL_ONLY, "es": action.es, "en": action.en,
@@ -103,6 +108,11 @@ if __name__ == "__main__":
     if args.check:
         missing = list(gaps(rows, json.loads(args.check.read_text())))
         if missing:
-            raise SystemExit(f"{len(missing)} casos pendientes. Primero: {missing[0]}")
+            counts = Counter(rows[key]["source"] for key in missing)
+            summary = ", ".join(f"{source} ({count})" for source, count in counts.most_common())
+            first = rows[missing[0]]
+            example = " / ".join([first["view"], first["language"], *first["key"]])
+            raise SystemExit(f"{len(missing)} de {len(rows)} casos pendientes. {summary}.\n"
+                             f"Primer caso pendiente en {example} ({missing[0]})")
     else:
         print(json.dumps(rows, ensure_ascii=False, indent=2))

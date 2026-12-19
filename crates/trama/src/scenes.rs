@@ -26,7 +26,10 @@ impl Scene {
                 .ok_or("night coast")?,
         )
     }
-    fn load(index: usize) -> Result<Self> {
+    pub fn load(index: usize) -> Result<Self> {
+        if index >= ASSETS.len() {
+            return Err("Invalid scene".into());
+        }
         let mut reader = BufReader::new(GzDecoder::new(ASSETS[index].1));
         let mut header = String::new();
         reader.read_line(&mut header)?;

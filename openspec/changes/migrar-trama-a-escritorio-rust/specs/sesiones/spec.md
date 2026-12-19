@@ -71,7 +71,7 @@ Al pulsar «＋ Sesión libre» o Ctrl+N, Trama debe (SHALL) permitir elegir un 
 
 ### Requirement: Acceder a la resolución de incidencias del proyecto
 
-Trama debe (SHALL) ofrecer «Resolver incidencia» junto a «＋ Sesión libre» en la barra interna del proyecto activo en GPUI o en la barra superior en terminal, con acceso por teclado y ratón y sin exigir una especificación seleccionada ni una PR.
+Trama debe (SHALL) ofrecer «Resolver incidencia» junto a «＋ Sesión libre» en la barra interna del proyecto activo en GPUI, con acceso por teclado y ratón y sin exigir una especificación seleccionada ni una PR.
 
 #### Scenario: Proyecto sin cambios abiertos
 - **WHEN** la persona activa «Resolver incidencia» en un proyecto sin cambios abiertos

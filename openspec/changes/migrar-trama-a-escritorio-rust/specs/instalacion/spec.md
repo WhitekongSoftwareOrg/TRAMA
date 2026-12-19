@@ -14,7 +14,7 @@ Trama debe (SHALL) instalar localmente las dependencias bloqueadas que falten al
 
 ### Requirement: Registrar la aplicación
 
-Trama debe (SHALL) instalar el comando, el icono y la entrada de escritorio en las rutas de usuario. El lanzador, `trama --desktop` y `trama` en entorno gráfico deben abrir la ventana Rust. Se deben conservar la interfaz de terminal y los comandos sin interfaz gráfica.
+Trama debe (SHALL) instalar el comando, el icono y la entrada de escritorio en las rutas de usuario. El lanzador, `trama --desktop` y `trama` en entorno gráfico deben abrir la ventana Rust. Se deben conservar los comandos sin interfaz gráfica. La interfaz interactiva de terminal es opcional.
 
 #### Scenario: Instalación en la cuenta local
 - **WHEN** se ejecuta scripts/install.sh con sus dependencias disponibles
@@ -26,7 +26,7 @@ Trama debe (SHALL) instalar el comando, el icono y la entrada de escritorio en l
 
 #### Scenario: Terminal explícita o sin escritorio
 - **WHEN** se ejecuta `trama --terminal` en una terminal interactiva o `trama` en una terminal sin sesión gráfica
-- **THEN** se abre la interfaz de terminal en Rust con los flujos y atajos actuales.
+- **THEN** puede abrirse el modo heredado si está disponible o se informa de la necesidad de una sesión gráfica, sin modificar datos por el error.
 
 #### Scenario: Entradas de automatización
 - **WHEN** se invocan `--version`, `agent`, `jobs` o `mcp` desde el clon o la instalación sin entorno gráfico

@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Workspace, settings::Settings};
+use crate::{Workspace, services::Request as StopRequest, settings::Settings};
 use rusqlite::{Connection, OpenFlags};
 use std::{
     collections::HashMap,
@@ -170,14 +170,56 @@ fn receive(mut socket: UnixStream, sender: SyncSender<Packet>) -> Local<()> {
     writeln!(socket, "{value}")?;
     Ok(())
 }
+struct StopLookup {
+    pending: Pending,
+    worker: thread::JoinHandle<Option<StopRequest>>,
+}
 struct Pending {
+    stop: Option<Box<StopRequest>>,
     current: Option<usize>,
     event: Event,
     args: Value,
     token: String,
     snapshot: Value,
 }
+#[cfg(feature = "gpui")]
+pub struct UiRequest {
+    pending: Pending,
+    valid: bool,
+}
+#[cfg(feature = "gpui")]
+impl UiRequest {
+    pub fn action(&self) -> Option<(&str, &Value)> {
+        self.valid
+            .then_some((&self.pending.event.action, &self.pending.args))
+    }
+}
+pub enum PlanEdit {
+    Draft(String),
+    Attach(PathBuf),
+    Detach(usize),
+}
+impl PlanEdit {
+    pub fn apply(self, form: &mut crate::planning::Plan) -> Option<String> {
+        form.error.clear();
+        match self {
+            Self::Draft(text) => return Some(text),
+            Self::Attach(path) => form.files.push(crate::planning::Attachment::File(path)),
+            Self::Detach(index) if index < form.files.len() => {
+                form.files.remove(index);
+            }
+            Self::Detach(_) => return None,
+        }
+        None
+    }
+}
 pub enum Effect {
+    Resize(String, u64),
+    EditPlan(PlanEdit),
+    Created(usize, crate::shell::Shell, String),
+    Background(crate::scenes::Scene),
+    Quit,
+    Progress(usize, crate::activity::Progress),
     Diff(usize, Box<crate::differences::View>),
     Services(usize, Option<bool>),
     Plan(usize, Box<crate::planning::Plan>),
@@ -189,15 +231,53 @@ pub enum Effect {
     Shell(usize, crate::shell::Shell),
     Preferences,
 }
+enum Operation {
+    Worker(Receiver<bool>),
+    Clone {
+        form: Box<crate::clone::CloneForm>,
+        current: Option<usize>,
+        snapshot: Value,
+    },
+}
 struct Running {
     event: Event,
     token: String,
-    answer: Receiver<bool>,
+    operation: Operation,
     data: Value,
 }
+fn desktop_action(name: &str) -> bool {
+    matches!(
+        name,
+        "history.search"
+            | "history.filter"
+            | "session.resume"
+            | "alert.open"
+            | "terminal.input"
+            | "terminal.focus"
+            | "terminal.scroll"
+            | "clipboard.copy"
+            | "clipboard.paste"
+            | "field.select"
+            | "settings.preview"
+            | "folder.browse"
+            | "view.scroll"
+            | "pr.open"
+            | "conflict.check"
+            | "conflict.resolve"
+            | "git.upload"
+            | "pr.create"
+    )
+}
 pub struct Control {
+    pub desktop: bool,
+    ui: Option<Pending>,
+    #[cfg(feature = "gpui")]
+    publication: Option<Pending>,
     pub sections: Vec<&'static str>,
     pub all_ports: bool,
+    // Visible panels only. Limits and actual widths are expressed in CLI columns.
+    pub widths: HashMap<&'static str, (u64, u64, u64)>,
+    pub plan_files: Option<usize>,
     running: Vec<Running>,
     _root: tempfile::TempDir,
     address: PathBuf,
@@ -211,6 +291,7 @@ pub struct Control {
     workers: Vec<thread::JoinHandle<()>>,
     results: HashMap<(String, String), Value>,
     pending: Option<Pending>,
+    lookup: Option<StopLookup>,
     pub effect: Option<Effect>,
     database: PathBuf,
     instance: String,
@@ -246,6 +327,8 @@ impl Control {
         let c = Self {
             sections: vec![],
             all_ports: false,
+            widths: HashMap::new(),
+            plan_files: None,
             running: Vec::new(),
             _root: root,
             address,
@@ -259,6 +342,11 @@ impl Control {
             workers: vec![],
             results: HashMap::new(),
             pending: None,
+            desktop: false,
+            ui: None,
+            #[cfg(feature = "gpui")]
+            publication: None,
+            lookup: None,
             effect: None,
             database,
             instance: app.instance.clone(),
@@ -397,7 +485,10 @@ impl Control {
             l.scope.phase,
             l.scope.folder.display(),
             PROTOCOL["policy"][&p.event.action]["labels"][usize::from(en)].as_str()?,
-            p.args,
+            p.stop.as_ref().map_or_else(
+                || p.args.to_string(),
+                |stop| format!("{} · {}\n{}", p.event.id, p.args, stop.description(en))
+            ),
             if en {
                 "Ctrl+Enter Allow once    Esc Deny"
             } else {
@@ -405,17 +496,83 @@ impl Control {
             }
         ))
     }
+    fn poll_stop(&mut self, app: &mut Workspace, busy: bool) -> bool {
+        if !self
+            .lookup
+            .as_ref()
+            .is_some_and(|job| job.worker.is_finished())
+        {
+            return false;
+        }
+        let StopLookup {
+            mut pending,
+            worker,
+        } = self.lookup.take().unwrap();
+        let key = (pending.token.clone(), pending.event.id.clone());
+        let target = json!({"instance":self.instance});
+        let valid = !busy
+            && self.pending.is_none()
+            && self.links.get(&pending.token).is_some_and(|b| b.valid(app))
+            && snapshot(app) == pending.snapshot;
+        let reply = if let Some(stop) = worker.join().ok().flatten()
+            && valid
+        {
+            pending.stop = Some(Box::new(stop));
+            self.pending = Some(pending);
+            result("awaiting_user", &key.1, target)
+        } else {
+            let _ = app.dispatcher.decide(&Origin::Local, &pending.event, false);
+            app.dispatcher.remove(&pending.event.target);
+            let mut reply = result("failed", &key.1, target);
+            reply["error"] = diagnostic(if valid { "target" } else { "changed" }, app.english);
+            reply
+        };
+        if let Some(old) = self.results.get_mut(&key) {
+            *old = reply;
+        }
+        true
+    }
     pub fn tick(&mut self, app: &mut Workspace, current: Option<usize>, busy: bool) -> bool {
         let busy = busy || self.panel.is_some();
-        if self.effect.is_some() {
+        if self.effect.is_some() || self.ui.is_some() {
             return true;
         }
-        let mut changed = false;
-        self.running.retain(|r| {
-            let ok = match r.answer.try_recv() {
-                Ok(v) => v,
-                Err(mpsc::TryRecvError::Disconnected) => false,
-                Err(mpsc::TryRecvError::Empty) => return true,
+        let mut changed = self.poll_stop(app, busy);
+        self.running.retain_mut(|r| {
+            let ok = match &mut r.operation {
+                Operation::Clone {
+                    form,
+                    current: origin,
+                    snapshot: previous,
+                } => {
+                    if !self.links.get(&r.token).is_some_and(|b| b.valid(app)) {
+                        false
+                    } else if let Some(path) = form.poll() {
+                        let activate = !busy
+                            && self.pending.is_none()
+                            && self.effect.is_none()
+                            && current == *origin
+                            && snapshot(app) == *previous;
+                        path.canonicalize().as_ref().ok() == Some(&path)
+                            && crate::workspace::project_root(&path) == path
+                            && app.open(path).is_ok_and(|i| {
+                                r.data = json!({"tab":app.tabs[i].borrow().id});
+                                if activate {
+                                    self.effect = Some(Effect::Switch(Some(i)));
+                                }
+                                true
+                            })
+                    } else if form.busy() {
+                        return true;
+                    } else {
+                        false
+                    }
+                }
+                Operation::Worker(answer) => match answer.try_recv() {
+                    Ok(v) => v,
+                    Err(mpsc::TryRecvError::Disconnected) => false,
+                    Err(mpsc::TryRecvError::Empty) => return true,
+                },
             };
             let _ = app.dispatcher.finish(&r.event, ok);
             app.dispatcher.remove(&r.event.target);
@@ -464,7 +621,7 @@ impl Control {
                 self.decide(app, false);
                 changed = true
             }
-            if !busy && self.pending.is_none() {
+            if !busy && self.pending.is_none() && self.lookup.is_none() {
                 changed |= self.due(app, current)
             }
         }
@@ -492,7 +649,7 @@ pub fn launched(n: String) {
     pending.push(n);
     NEW.set(pending)
 }
-fn available(scope: &Scope, name: &str) -> std::result::Result<(), &'static str> {
+fn available(scope: &Scope, name: &str, desktop: bool) -> std::result::Result<(), &'static str> {
     let rule = &PROTOCOL["policy"][name];
     if rule.is_null() {
         return Err("action");
@@ -503,9 +660,17 @@ fn available(scope: &Scope, name: &str) -> std::result::Result<(), &'static str>
     if scope.phase != "free" && rule["restricted"] == true {
         return Err("denied");
     }
+    if desktop_action(name) {
+        return if desktop { Ok(()) } else { Err("unavailable") };
+    }
     if !matches!(
         name,
-        "targets.list"
+        "git.configure"
+            | "targets.list"
+            | "background.show"
+            | "app.quit"
+            | "project.clone"
+            | "progress.jump"
             | "theme.list"
             | "theme.set"
             | "documents.list"
@@ -519,6 +684,11 @@ fn available(scope: &Scope, name: &str) -> std::result::Result<(), &'static str>
             | "editor.open"
             | "issue.open"
             | "plan.edit"
+            | "plan.create"
+            | "plan.attach"
+            | "plan.draft"
+            | "services.request_stop"
+            | "layout.resize"
             | "services.filter"
             | "services.refresh"
             | "connections.generate"
@@ -615,7 +785,13 @@ fn snapshot(app: &Workspace) -> Value {
             .collect::<Vec<_>>()
     ])
 }
-fn discovery(app: &Workspace, b: &Binding, current: Option<usize>, actions: bool) -> Value {
+fn discovery(
+    app: &Workspace,
+    b: &Binding,
+    current: Option<usize>,
+    actions: bool,
+    desktop: bool,
+) -> Value {
     let s = &b.scope;
     if !actions {
         let tab = app
@@ -655,7 +831,7 @@ fn discovery(app: &Workspace, b: &Binding, current: Option<usize>, actions: bool
     Value::Array(PROTOCOL["policy"].as_object().unwrap().iter().map(|(name,rule)|{
  let schema=&PROTOCOL["actions"][name];
  let tab=schema["required"].as_array().unwrap().iter().any(|v|v=="tab");
- let reason=available(s,name).err().or_else(||(tab&&current.is_none()&&name!="tab.select").then_some("project"));
+ let reason=available(s,name,desktop).err().or_else(||(tab&&current.is_none()&&name!="tab.select").then_some("project"));
  let label=&rule["labels"][usize::from(app.english)];
  json!({"id":name,"description":label,"effect":label,"schema":schema,"available":reason.is_none(),"reason":reason.map(|code|diagnostic(code,app.english)),"review":if rule["review"]==true{json!(true)}else if tab||name=="targets.list"{json!("conditional")}else{json!(false)},"schedulable":rule["schedule"]})
  }).collect())
@@ -704,7 +880,7 @@ impl Control {
         }
         if matches!(cmd, "context" | "actions") {
             let mut reply = result("succeeded", &id(), json!({"instance":self.instance}));
-            reply["data"] = discovery(app, b, current, cmd == "actions");
+            reply["data"] = discovery(app, b, current, cmd == "actions", self.desktop);
             return reply;
         }
         if let Some(name) = r["action"].as_str() {
@@ -719,7 +895,37 @@ impl Control {
         if cmd.starts_with("schedule.") {
             return self.schedule(app, token, r);
         }
-        if busy || self.pending.is_some() {
+        let edit_plan = self.plan_files.is_some()
+            && self.panel.is_none()
+            && matches!(r["action"].as_str(), Some("plan.attach" | "plan.draft"));
+        let service_panel = self.sections.contains(&"services")
+            && self.panel.is_none()
+            && matches!(
+                r["action"].as_str(),
+                Some("layout.resize" | "sections.list")
+            );
+        let action = r["action"].as_str().unwrap_or_default();
+        let in_dialog = self.desktop
+            && self.panel.is_none()
+            && match action {
+                "settings.preview" => self.sections.contains(&"settings"),
+                "history.search" | "session.resume" => self.sections.contains(&"sessions"),
+                "view.scroll" => {
+                    self.sections.contains(&"services") && r["args"]["area"] == "service-list"
+                }
+                "conflict.resolve" | "pr.open" | "conflict.check" => {
+                    self.sections.contains(&"publication")
+                }
+                "field.select" | "clipboard.paste" if r["args"].get("field").is_some() => self
+                    .sections
+                    .iter()
+                    .any(|s| matches!(*s, "plan" | "clone" | "sessions" | "git")),
+                _ => false,
+            };
+        if (busy && !edit_plan && !service_panel && !in_dialog)
+            || self.pending.is_some()
+            || self.lookup.is_some()
+        {
             return fail("dialog", en);
         }
         self.dispatch(app, current, token, r, id())
@@ -736,10 +942,37 @@ impl Control {
         let args = &r["args"];
         let b = &self.links[token];
         let s = &b.scope;
-        let tab = match available(s, name).and_then(|_| target(app, s, args)) {
+        let tab = match available(s, name, self.desktop).and_then(|_| target(app, s, args)) {
             Ok(i) => i,
             Err(code) => return fail(code, app.english),
         };
+        if matches!(name, "plan.draft" | "plan.attach")
+            && (self.plan_files.is_none() || tab.is_none() || tab != current)
+        {
+            return fail("unavailable", app.english);
+        }
+        if name == "layout.resize"
+            && (tab != current
+                || !self
+                    .widths
+                    .contains_key(args["panel"].as_str().unwrap_or_default()))
+        {
+            return fail("unavailable", app.english);
+        }
+        if name == "git.configure"
+            && args["url"]
+                .as_str()
+                .is_some_and(|url| !crate::clone::agent_url(url) && !Path::new(url).is_absolute())
+        {
+            return fail("invalid", app.english);
+        }
+        if name == "project.clone"
+            && !args["url"]
+                .as_str()
+                .is_some_and(|url| crate::clone::agent_url(url.trim()))
+        {
+            return fail("unavailable", app.english);
+        }
         let review = PROTOCOL["policy"][name]["review"] == true
             || (name == "section.open" && args["section"] == "terminal")
             || name == "targets.list"
@@ -777,6 +1010,7 @@ impl Control {
         );
         let status = app.dispatcher.submit(event.clone());
         let pending = Pending {
+            stop: None,
             current,
             token: token.into(),
             event,
@@ -784,6 +1018,14 @@ impl Control {
             snapshot: snapshot(app),
         };
         let reply = match status {
+            Ok(Status::Review) if name == "services.request_stop" => {
+                let service = args["service"].as_str().unwrap_or_default().to_owned();
+                self.lookup = Some(StopLookup {
+                    pending,
+                    worker: thread::spawn(move || StopRequest::resolve(&service)),
+                });
+                result("pending", &reference, json!({"instance":self.instance}))
+            }
             Ok(Status::Review) => {
                 self.pending = Some(pending);
                 result(
@@ -824,8 +1066,104 @@ impl Control {
         self.record(&key.1, &reply);
         self.results.insert(key, reply);
     }
+    #[cfg(feature = "gpui")]
+    pub fn take_ui(&mut self, app: &Workspace, current: Option<usize>) -> Option<UiRequest> {
+        let p = self.ui.take()?;
+        let valid = self.links.get(&p.token).is_some_and(|b| {
+            b.valid(app)
+                && p.current == current
+                && p.snapshot == snapshot(app)
+                && target(app, &b.scope, &p.args).is_ok_and(|tab| tab.is_none() || tab == current)
+        });
+        Some(UiRequest { pending: p, valid })
+    }
+    #[cfg(feature = "gpui")]
+    pub fn finish_ui(
+        &mut self,
+        app: &mut Workspace,
+        request: UiRequest,
+        data: std::result::Result<Value, &'static str>,
+        review: bool,
+    ) {
+        let p = request.pending;
+        if data.is_ok() && matches!(p.event.action.as_str(), "git.upload" | "pr.create") && review {
+            let mut reply = result(
+                "awaiting_user",
+                &p.event.id,
+                json!({"instance":self.instance}),
+            );
+            reply["data"] = json!({"step":"git"});
+            self.results
+                .insert((p.token.clone(), p.event.id.clone()), reply);
+            self.publication = Some(p);
+            return;
+        }
+
+        let _ = app.dispatcher.finish(&p.event, data.is_ok());
+        app.dispatcher.remove(&p.event.target);
+        let mut reply = result(
+            if data.is_ok() { "succeeded" } else { "failed" },
+            &p.event.id,
+            json!({"instance":self.instance}),
+        );
+        match data {
+            Ok(v) => reply["data"] = v,
+            Err(e) => reply["error"] = diagnostic(e, app.english),
+        }
+        self.record(&p.event.id, &reply);
+        self.results.insert((p.token, p.event.id), reply);
+    }
+    #[cfg(feature = "gpui")]
+    pub fn publication_allowed(&self, app: &Workspace, current: Option<usize>) -> bool {
+        self.publication.as_ref().is_none_or(|p| {
+            p.current == current
+                && snapshot(app) == p.snapshot
+                && self.links.get(&p.token).is_some_and(|b| b.valid(app))
+        })
+    }
+    #[cfg(feature = "gpui")]
+    pub fn publication_finished(&mut self, app: &mut Workspace, outcome: Option<bool>) {
+        let Some(p) = self.publication.take() else {
+            return;
+        };
+        let _ = app.dispatcher.finish(&p.event, outcome == Some(true));
+        app.dispatcher.remove(&p.event.target);
+        let mut reply = result(
+            match outcome {
+                Some(true) => "succeeded",
+                Some(false) => "failed",
+                None => "cancelled",
+            },
+            &p.event.id,
+            json!({"instance":self.instance}),
+        );
+        if outcome == Some(false) {
+            reply["error"] = diagnostic("failed", app.english)
+        }
+        self.record(&p.event.id, &reply);
+        self.results.insert((p.token, p.event.id), reply);
+    }
     fn execute(&mut self, app: &mut Workspace, current: Option<usize>, p: Pending) -> Value {
-        let data = self.perform(app, current, &p);
+        if desktop_action(&p.event.action) {
+            let reply = result("pending", &p.event.id, json!({"instance":self.instance}));
+            self.ui = Some(p);
+            return reply;
+        }
+        let data = if let Some(stop) = p.stop {
+            let (tx, answer) = mpsc::channel();
+            thread::spawn(move || {
+                let _ = tx.send(stop.stop());
+            });
+            self.running.push(Running {
+                event: p.event.clone(),
+                token: p.token.clone(),
+                operation: Operation::Worker(answer),
+                data: json!({"stopped":true}),
+            });
+            Ok(Value::Null)
+        } else {
+            self.perform(app, current, &p)
+        };
         if data.is_ok() && self.running.iter().any(|r| r.event.id == p.event.id) {
             return result("pending", &p.event.id, json!({"instance":self.instance}));
         }
@@ -854,6 +1192,84 @@ impl Control {
         let tab = target(app, s, args)?;
         let mut prefs = Settings::load(app.profile.settings());
         match name {
+            "plan.draft" => {
+                self.plan_files.ok_or("changed")?;
+                self.effect = Some(Effect::EditPlan(PlanEdit::Draft(
+                    args["description"].as_str().ok_or("invalid")?.into(),
+                )));
+                Ok(json!({"edited": true}))
+            }
+            "plan.attach" => {
+                let count = self.plan_files.ok_or("changed")?;
+                match (args.get("path"), args.get("index")) {
+                    (Some(path), None) => {
+                        let file = Path::new(path.as_str().ok_or("invalid")?);
+                        if !file.is_absolute() || !file.is_file() || fs::File::open(file).is_err() {
+                            return Err("unavailable");
+                        }
+                        self.effect = Some(Effect::EditPlan(PlanEdit::Attach(
+                            file.canonicalize().map_err(|_| "target")?,
+                        )));
+                        Ok(json!({"count": count + 1}))
+                    }
+                    (None, Some(index)) => {
+                        let index = index
+                            .as_u64()
+                            .filter(|n| *n < count as u64)
+                            .ok_or("unavailable")?;
+                        self.effect = Some(Effect::EditPlan(PlanEdit::Detach(index as usize)));
+                        Ok(json!({"count": count - 1}))
+                    }
+                    _ => Err("invalid"),
+                }
+            }
+            "background.show" => {
+                if current.is_some() {
+                    return Err("unavailable");
+                }
+                let index = args["index"].as_u64().ok_or("unavailable")?;
+                let scene =
+                    crate::scenes::Scene::load(index as usize).map_err(|_| "unavailable")?;
+                self.effect = Some(Effect::Background(scene));
+                Ok(json!({"index":index}))
+            }
+            "app.quit" => {
+                if self.sections.contains(&"unsaved") {
+                    return Err("unavailable");
+                }
+                self.effect = Some(Effect::Quit);
+                Ok(json!({"exiting":true}))
+            }
+            "project.clone" => {
+                let raw = args["parent"].as_str().ok_or("invalid")?;
+                let parent = Path::new(raw);
+                let url = args["url"].as_str().ok_or("invalid")?.trim();
+                if !parent.is_absolute()
+                    || !parent.is_dir()
+                    || parent.canonicalize().ok().as_deref() != Some(parent)
+                    || raw != raw.trim()
+                    || !crate::clone::agent_url(url)
+                {
+                    return Err("unavailable");
+                }
+                let mut form = crate::clone::CloneForm::new(parent, app.english);
+                form.url = url.into();
+                form.start();
+                if !form.busy() {
+                    return Err("failed");
+                }
+                self.running.push(Running {
+                    event: p.event.clone(),
+                    token: p.token.clone(),
+                    operation: Operation::Clone {
+                        form: Box::new(form),
+                        current,
+                        snapshot: snapshot(app),
+                    },
+                    data: Value::Null,
+                });
+                Ok(Value::Null)
+            }
             "theme.list" => Ok(
                 json!({"theme":prefs.theme,"themes":crate::settings::PALETTES.keys().collect::<Vec<_>>()}),
             ),
@@ -916,6 +1332,20 @@ impl Control {
                 self.effect = Some(Effect::Removed(i));
                 Ok(json!({"closed":true}))
             }
+            "layout.resize" => {
+                let panel = args["panel"].as_str().ok_or("invalid")?;
+                let &(min, max, _) = self.widths.get(panel).ok_or("unavailable")?;
+                let width = args["width"]
+                    .as_u64()
+                    .filter(|n| *n > 0)
+                    .ok_or("invalid")?
+                    .clamp(min, max);
+                let mut data = app.profile.settings().clone();
+                data.insert(panel.into(), width.into());
+                app.profile.save(data).map_err(|_| "failed")?;
+                self.effect = Some(Effect::Resize(panel.into(), width));
+                Ok(json!({"width":width}))
+            }
             "sections.list" => {
                 let i = tab.ok_or("target")?;
                 let project = app.tabs[i].borrow();
@@ -936,7 +1366,7 @@ impl Control {
                     });
                 }
                 Ok(
-                    json!({"active":active,"sections":sections,"view":if terminal{"terminal"}else if project.jobs.is_some(){"jobs"}else{"specs"},"ports":if self.all_ports{"all"}else{"development"}}),
+                    json!({"active":active,"sections":sections,"widths":self.widths.iter().filter(|_|active).map(|(key,(_,_,v))|(*key,*v)).collect::<HashMap<_,_>>(),"view":if terminal{"terminal"}else if project.jobs.is_some(){"jobs"}else{"specs"},"ports":if self.all_ports{"all"}else{"development"}}),
                 )
             }
             "settings.list" => Ok(
@@ -990,6 +1420,22 @@ impl Control {
                     self.effect = Some(Effect::Switch(Some(i)));
                     return Ok(result);
                 }
+                if name == "git.configure" {
+                    let mut form = crate::base::Form::new(&project).map_err(|_| "project")?;
+                    if let Some(v) = args["name"].as_str() {
+                        form.name = v.into();
+                    }
+                    if let Some(v) = args["email"].as_str() {
+                        form.email = v.into();
+                    }
+                    if let Some(v) = args["ssh"].as_bool() {
+                        *form.enabled.as_mut().ok_or("unavailable")? = v;
+                    }
+                    form.url = args["url"].as_str().unwrap_or_default().into();
+                    form.save(&mut project, &mut app.profile)
+                        .map_err(|_| "failed")?;
+                    return Ok(json!({"configured":true}));
+                }
                 let root = project.path.join("openspec");
                 let mut docs = vec![];
                 let mut selected = None;
@@ -1018,6 +1464,13 @@ impl Control {
                         })
                         .collect::<Vec<_>>();
                     if args["entry"] == key {
+                        if name == "progress.jump"
+                            && args["index"]
+                                .as_u64()
+                                .is_none_or(|v| v >= e.tasks().1 as u64)
+                        {
+                            return Err("unavailable");
+                        }
                         if selected.is_some()
                             || args
                                 .get("origin")
@@ -1046,6 +1499,14 @@ impl Control {
                     c.document = d;
                 }
                 match name {
+                    "progress.jump" => {
+                        let index = args["index"].as_u64().ok_or("invalid")? as usize;
+                        let mut view = crate::activity::Progress::default();
+                        view.update(&project);
+                        let checked = view.select_task(index).ok_or("unavailable")?;
+                        self.effect = Some(Effect::Progress(i, view));
+                        return Ok(json!({"index":index,"checked":checked}));
+                    }
                     "catalog.filter" => {
                         use trama_core::catalog::{Filter, Group};
                         let c = &mut project.catalog;
@@ -1090,6 +1551,49 @@ impl Control {
                                 .map_err(|_| "unavailable")?;
                         self.effect = Some(Effect::Editor(i, Box::new(draft)));
                         return Ok(json!({"entry":args["entry"],"document":args["document"]}));
+                    }
+                    "plan.create" => {
+                        let description = args["description"].as_str().ok_or("invalid")?;
+                        let mut form =
+                            crate::planning::Plan::new(&project, false, prefs.agents.selected[1])
+                                .map_err(|_| "unavailable")?;
+                        if let Some(paths) = args["attachments"].as_array() {
+                            for path in paths {
+                                let path = path.as_str().ok_or("invalid")?;
+                                if !Path::new(path).is_absolute() || !form.attach(path) {
+                                    return Err("unavailable");
+                                }
+                            }
+                        }
+                        if project.closing.is_some()
+                            || description.trim().is_empty() && form.files.is_empty()
+                        {
+                            return Err("unavailable");
+                        }
+                        let (shell, folder) = form
+                            .create_from_agent(&project, &mut app.profile, description)
+                            .map_err(|_| "failed")?;
+                        let reply = json!({"session":shell.name,"phase":"create"});
+                        project.reload();
+                        let key = project
+                            .branches
+                            .iter()
+                            .find(|(_, root)| **root == folder)
+                            .map(|(key, _)| key.clone());
+                        if let Some(key) = key {
+                            project
+                                .catalog
+                                .search(trama_core::catalog::Filter::All, String::new());
+                            if let Some(pos) = project.catalog.position(&key) {
+                                project.catalog.select(pos);
+                            }
+                        }
+                        self.effect = Some(Effect::Created(
+                            i,
+                            shell,
+                            format!("{} · {}", form.title(), crate::clients::name(form.tool)),
+                        ));
+                        return Ok(reply);
                     }
                     "issue.open" | "plan.edit" => {
                         let mut form = crate::planning::Plan::new(
@@ -1198,7 +1702,7 @@ impl Control {
                         self.running.push(Running {
                             event: p.event.clone(),
                             token: p.token.clone(),
-                            answer,
+                            operation: Operation::Worker(answer),
                             data,
                         });
                         return Ok(Value::Null);
@@ -1208,6 +1712,35 @@ impl Control {
                 self.effect = Some(Effect::Switch(Some(i)));
                 Ok(json!({"tab":project.id,"entry":args["entry"],"document":args["document"]}))
             }
+        }
+    }
+}
+
+#[test]
+fn desktop_catalog_respects_scope_and_local_only_actions() {
+    let mut scope = Scope {
+        session: String::new(),
+        project: None,
+        folder: PathBuf::new(),
+        key: String::new(),
+        phase: "free".into(),
+        pid: 0,
+        stamp: String::new(),
+    };
+    for (name, rule) in PROTOCOL["policy"].as_object().unwrap() {
+        scope.phase = "free".into();
+        let local = rule["local"] == true;
+        assert_eq!(
+            available(&scope, name, true),
+            if local { Err("local") } else { Ok(()) },
+            "{name}"
+        );
+        scope.phase = "create".into();
+        if !local && rule["restricted"] == true {
+            assert_eq!(available(&scope, name, true), Err("denied"), "{name}");
+        }
+        if desktop_action(name) {
+            assert_ne!(rule["schedule"], true, "{name}");
         }
     }
 }

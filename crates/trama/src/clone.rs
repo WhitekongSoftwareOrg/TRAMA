@@ -46,6 +46,13 @@ fn repository(url: &str) -> Option<String> {
     Some(name.into())
 }
 
+// Validar antes de mostrar la URL en la revisión o guardarla en una solicitud.
+pub fn agent_url(url: &str) -> bool {
+    repository(url).is_some()
+        && !url::Url::parse(url)
+            .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && !u.username().is_empty())
+}
+
 pub struct CloneForm {
     pub url: String,
     pub parent: String,
@@ -366,6 +373,7 @@ mod tests {
             "https://example.org/equipo/lumbre.git",
             "ssh://git@example.org/lumbre/",
         ] {
+            assert!(agent_url(url));
             assert_eq!(repository(url).as_deref(), Some("lumbre"))
         }
         for url in [
@@ -376,6 +384,8 @@ mod tests {
         ] {
             assert!(repository(url).is_none())
         }
+        assert!(!agent_url("https://secret@example.org/lumbre.git"));
+        assert!(!agent_url("https://example.org/lumbre.git?token=secret"));
         let tmp = tempfile::tempdir()?;
         let mut form = CloneForm::new(tmp.path(), false);
         form.url = "https://example.org/lumbre.git".into();
