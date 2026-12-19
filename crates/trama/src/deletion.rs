@@ -250,10 +250,7 @@ impl Request {
                 [item]
                     if !draft
                         && item.kind == entry.kind
-                        && item.key == root.join("openspec").join(&key) =>
-                {
-                    ()
-                }
+                        && item.key == root.join("openspec").join(&key) => {}
                 // La clave del borrador identifica la rama, nunca una carpeta al azar.
                 other if draft && branch.key() == key && other.len() != 1 => {
                     preserved = items.into_iter().map(|e| e.key).collect();

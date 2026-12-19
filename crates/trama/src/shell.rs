@@ -117,7 +117,11 @@ impl Shell {
     }
 
     pub fn screen(&self, width: u16, height: u16) -> Result<String> {
-        mux::capture(&self.server, &self.name, Some((width.max(1), height.max(1))))
+        mux::capture(
+            &self.server,
+            &self.name,
+            Some((width.max(1), height.max(1))),
+        )
     }
 
     pub fn input(&self, text: &str, paste: bool) -> Result<()> {

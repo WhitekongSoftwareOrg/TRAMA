@@ -1906,7 +1906,7 @@ impl Render for Desktop {
                         ),
                 );
             let body =
-                self.terminal_grid(panel, family, font_size, advance, line_height, accent, cx);
+                self.terminal_grid(panel, family, font_size, (advance, line_height), accent, cx);
             root = root.child(terminal.child(body));
         }
         let label = self

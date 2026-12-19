@@ -559,7 +559,10 @@ fn handle_attach(registry: Arc<Registry>, mut stream: transport::Stream, req: &V
     let req_rows = req["rows"].as_u64().unwrap_or(0) as u16;
 
     let Some(session) = registry.sessions.lock().unwrap().get(name).cloned() else {
-        let _ = protocol::write_json(&mut stream, &json!({"ok": false, "error": "session not found"}));
+        let _ = protocol::write_json(
+            &mut stream,
+            &json!({"ok": false, "error": "session not found"}),
+        );
         return;
     };
 
@@ -581,13 +584,7 @@ fn handle_attach(registry: Arc<Registry>, mut stream: transport::Stream, req: &V
         }
         let initial = snapshot(&mut state.parser);
         state.clients.insert(client_id, tx);
-        (
-            state.rows,
-            state.cols,
-            state.dead,
-            state.exit_code,
-            initial,
-        )
+        (state.rows, state.cols, state.dead, state.exit_code, initial)
     };
 
     let Ok(mut writer_stream) = stream.try_clone() else {
@@ -617,9 +614,7 @@ fn handle_attach(registry: Arc<Registry>, mut stream: transport::Stream, req: &V
         session.state.lock().unwrap().clients.remove(&client_id);
         return;
     }
-    if dead
-        && protocol::write_exit(&mut writer_stream, exit_code.unwrap_or(-1)).is_err()
-    {
+    if dead && protocol::write_exit(&mut writer_stream, exit_code.unwrap_or(-1)).is_err() {
         session.state.lock().unwrap().clients.remove(&client_id);
         return;
     }
@@ -682,7 +677,10 @@ mod snapshot_tests {
         client.process(&snapshot(&mut server));
         assert_eq!(client.screen().contents(), server.screen().contents());
         client.screen_mut().set_scrollback(usize::MAX);
-        assert_eq!(client.screen().contents(), "line-0\nline-1\nline-2\nline-3\nline-4");
+        assert_eq!(
+            client.screen().contents(),
+            "line-0\nline-1\nline-2\nline-3\nline-4"
+        );
         client.screen_mut().set_scrollback(0);
         client.process(b"live");
         assert!(client.screen().contents().ends_with("live"));
@@ -696,8 +694,14 @@ mod snapshot_tests {
         client.process(&snapshot(&mut server));
         assert!(client.screen().alternate_screen());
         assert!(client.screen().bracketed_paste());
-        assert_eq!(client.screen().mouse_protocol_mode(), vt100::MouseProtocolMode::PressRelease);
-        assert_eq!(client.screen().mouse_protocol_encoding(), vt100::MouseProtocolEncoding::Sgr);
+        assert_eq!(
+            client.screen().mouse_protocol_mode(),
+            vt100::MouseProtocolMode::PressRelease
+        );
+        assert_eq!(
+            client.screen().mouse_protocol_encoding(),
+            vt100::MouseProtocolEncoding::Sgr
+        );
         assert_eq!(client.screen().contents(), "agent");
         client.process(b"\x1b[?1049l");
         assert!(!client.screen().alternate_screen());

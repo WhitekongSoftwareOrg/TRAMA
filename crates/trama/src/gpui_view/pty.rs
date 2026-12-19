@@ -221,27 +221,6 @@ pub(super) fn grid_size(
     (rows > 0 && cols > 0).then_some((rows.min(60), cols.min(350)))
 }
 
-#[cfg(test)]
-mod grid_tests {
-    use super::grid_size;
-
-    #[test]
-    fn only_complete_cells_fit_above_the_status_bar() {
-        assert_eq!(grid_size(801., 540., 8., 18.), Some((30, 100)));
-        assert_eq!(grid_size(799., 539., 8., 18.), Some((29, 99)));
-        // La barra de sesiones ocupa 39 píxeles.
-        assert_eq!(grid_size(801., 540. - 39., 8., 18.), Some((27, 100)));
-        assert_eq!(grid_size(801., 501., 9.5, 22.), Some((22, 84)));
-    }
-
-    #[test]
-    fn tiny_panels_do_not_force_three_rows_or_send_zero_sizes() {
-        assert_eq!(grid_size(200., 35., 8., 18.), Some((1, 25)));
-        assert_eq!(grid_size(200., 17., 8., 18.), None);
-        assert_eq!(grid_size(0., 180., 8., 18.), None);
-    }
-}
-
 impl Desktop {
     pub(super) fn paste_terminal(&mut self, cx: &mut Context<Self>) {
         let Some(panel) = &mut self.terminal else {
@@ -280,8 +259,7 @@ impl Desktop {
         panel: &Panel,
         family: String,
         font_size: f32,
-        advance: f32,
-        line_height: f32,
+        (advance, line_height): (f32, f32),
         accent: u32,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -407,5 +385,26 @@ impl Desktop {
                     });
                 }
             })
+    }
+}
+
+#[cfg(test)]
+mod grid_tests {
+    use super::grid_size;
+
+    #[test]
+    fn only_complete_cells_fit_above_the_status_bar() {
+        assert_eq!(grid_size(801., 540., 8., 18.), Some((30, 100)));
+        assert_eq!(grid_size(799., 539., 8., 18.), Some((29, 99)));
+        // La barra de sesiones ocupa 39 píxeles.
+        assert_eq!(grid_size(801., 540. - 39., 8., 18.), Some((27, 100)));
+        assert_eq!(grid_size(801., 501., 9.5, 22.), Some((22, 84)));
+    }
+
+    #[test]
+    fn tiny_panels_do_not_force_three_rows_or_send_zero_sizes() {
+        assert_eq!(grid_size(200., 35., 8., 18.), Some((1, 25)));
+        assert_eq!(grid_size(200., 17., 8., 18.), None);
+        assert_eq!(grid_size(0., 180., 8., 18.), None);
     }
 }

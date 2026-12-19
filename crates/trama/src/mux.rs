@@ -68,10 +68,7 @@ pub struct Attached {
 
 impl Attached {
     pub fn split(self) -> (AttachedReader, AttachedWriter) {
-        (
-            AttachedReader(self.reader),
-            AttachedWriter(self.writer),
-        )
+        (AttachedReader(self.reader), AttachedWriter(self.writer))
     }
 }
 
@@ -433,7 +430,10 @@ pub fn ctl(server: &str, args: &[String]) -> Result<()> {
             kill_session(server, name)
         }
         Some("kill-server") => kill_server(server),
-        _ => Err("Uso: trama --mux-ctl <server> <ls|clients|panes|capture|new|kill-session|kill-server>".into()),
+        _ => Err(
+            "Uso: trama --mux-ctl <server> <ls|clients|panes|capture|new|kill-session|kill-server>"
+                .into(),
+        ),
     }
 }
 
@@ -478,7 +478,10 @@ mod tests {
                 cols: 80,
                 rows: 10,
                 program: "/bin/sh",
-                args: &["-c".into(), "for i in $(seq 1 15); do echo line-$i; done; exec /bin/sh -i".into()],
+                args: &[
+                    "-c".into(),
+                    "for i in $(seq 1 15); do echo line-$i; done; exec /bin/sh -i".into(),
+                ],
                 env: env_map.clone(),
                 remain_on_failed: false,
                 banner: None,
@@ -616,7 +619,10 @@ mod tests {
                 }
                 thread::sleep(Duration::from_millis(25));
             }
-            assert!(!out_file.exists(), "paste should not execute command before Return");
+            assert!(
+                !out_file.exists(),
+                "paste should not execute command before Return"
+            );
             assert!(panel.send("\r", false));
             let deadline = Instant::now() + Duration::from_secs(4);
             while Instant::now() < deadline {
@@ -670,7 +676,9 @@ mod tests {
             thread::sleep(Duration::from_millis(25));
         }
         let screen = s1.screen(116, 30)?;
-        assert!(screen.contains("hola-tui") || std::fs::read_to_string(&out_file)?.contains("hola-tui"));
+        assert!(
+            screen.contains("hola-tui") || std::fs::read_to_string(&out_file)?.contains("hola-tui")
+        );
         assert_eq!(session_info(&server, &s1.name)?.unwrap().cols, 116);
 
         // Probar detección de estado de agente (status::agents) sobre sesión del demonio.
@@ -708,7 +716,10 @@ mod tests {
             }
             thread::sleep(Duration::from_millis(25));
         }
-        assert!(detected, "agent Working state was not detected from mux capture");
+        assert!(
+            detected,
+            "agent Working state was not detected from mux capture"
+        );
 
         kill_server(&server)?;
         let _ = handle.join();

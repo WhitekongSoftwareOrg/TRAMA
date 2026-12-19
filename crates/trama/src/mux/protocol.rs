@@ -61,8 +61,8 @@ pub fn read_frame<R: Read>(r: &mut R) -> io::Result<(Kind, Vec<u8>)> {
 }
 
 pub fn write_json<W: Write>(w: &mut W, value: &Value) -> io::Result<()> {
-    let bytes = serde_json::to_vec(value)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let bytes =
+        serde_json::to_vec(value).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     write_frame(w, Kind::Control, &bytes)
 }
 
