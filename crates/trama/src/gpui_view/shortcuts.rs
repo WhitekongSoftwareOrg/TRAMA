@@ -129,7 +129,12 @@ const GROUPS: &[(&str, &str, &[Shortcut])] = &[
                 "Undo or redo",
             ),
             (
-                "Ctrl+V",
+                "Ctrl+Shift+C",
+                "Copiar selección o vista de terminal",
+                "Copy terminal selection or view",
+            ),
+            (
+                "Ctrl+V / Ctrl+Shift+V",
                 "Pegar texto o imagen en terminal",
                 "Paste text or image in terminal",
             ),

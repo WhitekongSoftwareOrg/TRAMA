@@ -172,9 +172,11 @@ Sigue la trama
 
 ## Copiar y pegar texto
 
+En la terminal de escritorio, pulsa un enlace HTTP o HTTPS subrayado para abrirlo en el navegador. Arrastra sobre el enlace para seleccionarlo sin abrirlo. Usa la rueda o el panel táctil para desplazarte. Si el agente gestiona la rueda, los eventos llegan a la sesión. En la pantalla normal, **Mayús + rueda** y **Mayús + Re Pág / Av Pág** recorren el historial de Trama.
+
 - Selecciona texto con el ratón en el documento o la terminal y pulsa **Ctrl+C**. Si no hay selección, **Ctrl+C** conserva su función de interrupción en la terminal.
-- **Copiar** en la barra del documento copia el Markdown completo. **Copiar vista** en la terminal copia el texto visible. Puedes usar **Ctrl+A** en los campos de edición para seleccionar todo.
-- Pulsa **Ctrl+V** para pegar en un campo, una conversación o la shell. En la terminal también puedes pulsar **Pegar**. Si el emulador intercepta los atajos, prueba **Ctrl+Mayús+V** para pegar desde él.
+- **Copiar** en la barra del documento copia el Markdown completo. En la terminal, **Ctrl+Mayús+C** copia la selección o, si no hay selección, el texto visible. El botón de la cabecera cambia entre **Copiar** y **Copiar vista**. Puedes usar **Ctrl+A** en los campos de edición para seleccionar todo.
+- Pulsa **Ctrl+V** para pegar en un campo, una conversación o la shell. En la terminal también puedes pulsar **Pegar**, **Ctrl+Mayús+V** o **Mayús+Insert**. Si el emulador intercepta los atajos, prueba **Ctrl+Mayús+V** para pegar desde él.
 - El intercambio con el escritorio utiliza **wl-copy** y **wl-paste** en Wayland o **xclip** en X11. Sin estas herramientas, Trama conserva una copia interna y solicita la copia externa mediante OSC 52 si el terminal lo permite.
 
 ## Pegar contenido y adjuntar archivos

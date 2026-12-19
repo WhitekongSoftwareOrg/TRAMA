@@ -55,7 +55,7 @@ impl Session {
                 pixel_width: 0,
                 pixel_height: 0,
             });
-            state.parser.set_size(rows, cols);
+            state.parser.screen_mut().set_size(rows, cols);
             state.rows = rows;
             state.cols = cols;
         }
@@ -172,12 +172,15 @@ impl Registry {
 fn snapshot(parser: &mut vt100::Parser) -> Vec<u8> {
     let mut out = Vec::new();
     let (rows, cols) = parser.screen().size();
-    if !parser.screen().alternate_screen() && rows > 0 && cols > 0 {
-        parser.set_scrollback(usize::MAX);
+    if parser.screen().alternate_screen() {
+        // state_formatted restaura modos de entrada, pero no selecciona la pantalla alternativa.
+        out.extend_from_slice(b"\x1b[?1049h");
+    } else if rows > 0 && cols > 0 {
+        parser.screen_mut().set_scrollback(usize::MAX);
         let sb = parser.screen().scrollback();
         if sb > 0 {
             for k in (1..=sb).rev() {
-                parser.set_scrollback(k);
+                parser.screen_mut().set_scrollback(k);
                 if let Some(row_bytes) = parser.screen().rows_formatted(0, cols).next() {
                     out.extend_from_slice(&row_bytes);
                 }
@@ -187,7 +190,7 @@ fn snapshot(parser: &mut vt100::Parser) -> Vec<u8> {
                 out.extend_from_slice(b"\r\n");
             }
         }
-        parser.set_scrollback(0);
+        parser.screen_mut().set_scrollback(0);
     }
     out.extend_from_slice(&parser.screen().state_formatted());
     out
@@ -572,7 +575,7 @@ fn handle_attach(registry: Arc<Registry>, mut stream: transport::Stream, req: &V
                 pixel_width: 0,
                 pixel_height: 0,
             });
-            state.parser.set_size(req_rows, req_cols);
+            state.parser.screen_mut().set_size(req_rows, req_cols);
             state.rows = req_rows;
             state.cols = req_cols;
         }
@@ -662,5 +665,41 @@ fn handle_attach(registry: Arc<Registry>, mut stream: transport::Stream, req: &V
     }
     if let Ok(h) = writer_handle {
         let _ = h.join();
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+
+    #[test]
+    fn reattach_restores_deep_history_and_live_output() {
+        let mut server = vt100::Parser::new(5, 40, SCROLLBACK);
+        for i in 0..120 {
+            server.process(format!("line-{i}\r\n").as_bytes());
+        }
+        let mut client = vt100::Parser::new(5, 40, SCROLLBACK);
+        client.process(&snapshot(&mut server));
+        assert_eq!(client.screen().contents(), server.screen().contents());
+        client.screen_mut().set_scrollback(usize::MAX);
+        assert_eq!(client.screen().contents(), "line-0\nline-1\nline-2\nline-3\nline-4");
+        client.screen_mut().set_scrollback(0);
+        client.process(b"live");
+        assert!(client.screen().contents().ends_with("live"));
+    }
+
+    #[test]
+    fn reattach_keeps_agent_input_modes() {
+        let mut server = vt100::Parser::new(5, 40, SCROLLBACK);
+        server.process(b"\x1b[?1049h\x1b[?2004h\x1b[?1000h\x1b[?1006hagent");
+        let mut client = vt100::Parser::new(5, 40, SCROLLBACK);
+        client.process(&snapshot(&mut server));
+        assert!(client.screen().alternate_screen());
+        assert!(client.screen().bracketed_paste());
+        assert_eq!(client.screen().mouse_protocol_mode(), vt100::MouseProtocolMode::PressRelease);
+        assert_eq!(client.screen().mouse_protocol_encoding(), vt100::MouseProtocolEncoding::Sgr);
+        assert_eq!(client.screen().contents(), "agent");
+        client.process(b"\x1b[?1049l");
+        assert!(!client.screen().alternate_screen());
     }
 }

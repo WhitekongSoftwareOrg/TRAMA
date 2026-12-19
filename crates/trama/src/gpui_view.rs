@@ -638,22 +638,31 @@ impl Desktop {
                 self.switch(next, window, cx)
             }
             _ if self.terminal.is_some() => {
+                if ctrl
+                    && key.eq_ignore_ascii_case("c")
+                    && self.copy_terminal(k.modifiers.shift, cx)
+                {
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    return;
+                }
+                if ctrl && key.eq_ignore_ascii_case("v") || k.modifiers.shift && key == "insert" {
+                    self.paste_terminal(cx);
+                    cx.stop_propagation();
+                    window.prevent_default();
+                    cx.notify();
+                    return;
+                }
                 let panel = self.terminal.as_mut().unwrap();
-                let paste = ctrl && key == "v";
                 let text = match key {
-                    "v" if paste => cx
-                        .read_from_clipboard()
-                        .map(|item| self.clipboard.desktop(item))
-                        .transpose()
-                        .unwrap_or_else(|err| {
-                            self.notice = format!("Ctrl+V · {err}");
-                            None
-                        })
-                        .unwrap_or_default(),
-                    "pageup" | "pagedown" if k.modifiers.shift => {
+                    "pageup" | "pagedown"
+                        if k.modifiers.shift && !panel.screen().alternate_screen() =>
+                    {
                         panel.scroll(if key == "pageup" { 8 } else { -8 });
                         String::new()
                     }
+                    "pageup" => "\x1b[5~".into(),
+                    "pagedown" => "\x1b[6~".into(),
                     "enter" => "\r".into(),
                     "backspace" => "\x7f".into(),
                     "tab" => "\t".into(),
@@ -679,7 +688,7 @@ impl Desktop {
                     _ if ctrl && key.len() == 1 => char::from(key.as_bytes()[0] & 31).to_string(),
                     _ => k.key_char.clone().unwrap_or_default(),
                 };
-                if !text.is_empty() && !panel.send(&text, paste) {
+                if !text.is_empty() && !panel.send(&text, false) {
                     self.notice = "terminal · busy".into()
                 }
             }
@@ -1693,7 +1702,7 @@ impl Render for Desktop {
                 self.home(window.viewport_size(), cx)
             });
         }
-        if let Some(panel) = &mut self.terminal {
+        if let Some(panel) = &self.terminal {
             let settings = &self.saved;
             let family = settings.family().unwrap_or("DejaVu Sans Mono").to_owned();
             let font_size = if settings.size == 0 {
@@ -1711,7 +1720,6 @@ impl Render for Desktop {
                 .max(1.);
             let screen = panel.screen();
             let (rows, cols) = screen.size();
-            let (y, x) = screen.cursor_position();
             let terminal = col()
                 .min_h_0()
                 .when(self.bottom, |panel| panel.h(relative(0.40)))
@@ -1730,58 +1738,37 @@ impl Render for Desktop {
                         .child(hero("command-line"))
                         .child(div().text_xs().text_color(rgb(accent)).child("Terminal"))
                         .child(kicker(format!("pty    {cols} × {rows}")))
-                        .child(div().flex_1()),
-                );
-            let mut grid = col().relative().size_full().overflow_hidden();
-            for index in 0..rows {
-                grid = grid.child(
-                    div()
-                        .h(px(line_height))
-                        .flex_shrink_0()
-                        .font_family(family.clone())
-                        .text_size(px(font_size))
-                        .line_height(px(line_height))
-                        .whitespace_nowrap()
-                        .child(pty::line(screen, index)),
-                );
-            }
-            if !screen.hide_cursor() && screen.scrollback() == 0 {
-                grid = grid.child(
-                    div()
-                        .absolute()
-                        .left(px(advance * f32::from(x)))
-                        .top(px(line_height * f32::from(y)))
-                        .w(px(2.))
-                        .h(px(line_height - 1.))
-                        .bg(rgb(accent)),
-                )
-            }
-            // GPUI ya ha descontado las barras visibles, la cabecera y el margen inferior.
-            let view = cx.weak_entity();
-            let body = div().flex_1().min_h_0().child(grid).on_children_prepainted(
-                move |bounds, _, cx| {
-                    let Some(area) = bounds.first() else { return };
-                    let Some((new_rows, new_cols)) = pty::grid_size(
-                        area.size.width.into(),
-                        area.size.height.into(),
-                        advance,
-                        line_height,
-                    ) else {
-                        return;
-                    };
-                    if (new_rows, new_cols) != (rows, cols) {
-                        let view = view.clone();
-                        cx.defer(move |cx| {
-                            let _ = view.update(cx, |this, cx| {
-                                if let Some(panel) = &mut this.terminal {
-                                    panel.resize(new_rows, new_cols);
+                        .child(div().flex_1())
+                        .child(
+                            action_button("copy-terminal")
+                                .ghost()
+                                .small()
+                                .label(if panel.has_selection() {
+                                    self.workspace.tr("Copiar", "Copy")
+                                } else {
+                                    self.workspace.tr("Copiar vista", "Copy view")
+                                })
+                                .tooltip("Ctrl+Shift+C")
+                                .on_click(cx.listener(|this, _, w, cx| {
+                                    this.copy_terminal(true, cx);
+                                    this.focus.focus(w, cx);
+                                })),
+                        )
+                        .child(
+                            action_button("paste-terminal")
+                                .ghost()
+                                .small()
+                                .label(self.workspace.tr("Pegar", "Paste"))
+                                .tooltip("Ctrl+Shift+V")
+                                .on_click(cx.listener(|this, _, w, cx| {
+                                    this.paste_terminal(cx);
+                                    this.focus.focus(w, cx);
                                     cx.notify();
-                                }
-                            });
-                        });
-                    }
-                },
-            );
+                                })),
+                        ),
+                );
+            let body =
+                self.terminal_grid(panel, family, font_size, advance, line_height, accent, cx);
             root = root.child(terminal.child(body));
         }
         let label = self

@@ -507,9 +507,9 @@ mod tests {
             parser.process(&bytes);
         }
         assert!(parser.screen().contents().contains("line-15"));
-        parser.set_scrollback(usize::MAX);
+        parser.screen_mut().set_scrollback(usize::MAX);
         assert!(parser.screen().scrollback() > 0);
-        parser.set_scrollback(0);
+        parser.screen_mut().set_scrollback(0);
 
         writer.resize(20, 100)?;
         writer.input(b"echo hello-mux\r", false)?;
